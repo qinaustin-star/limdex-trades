@@ -183,10 +183,9 @@ class RobloxTradingBot:
             print(f"Warning: Could not save item names cache: {e}")
 
     def create_trade_type_mapping(self):
-        """Create mapping between trade type names and compact numbers"""
         mapping = {}
-        for i, trade_type in enumerate(self.trade_types, 1):
-            mapping[trade_type['type']] = str(i)
+        for trade_type in self.trade_types:
+            mapping[trade_type['type']] = trade_type['type']
         return mapping
 
     def validate_opt_secret(self):
@@ -334,16 +333,15 @@ class RobloxTradingBot:
                         print("Converting old sent_trades format to new format...")
                         new_format = {}
                         for user_id in data:
-                            new_format[str(user_id)] = []
+                            new_format[str(user_id)] = ['*']
                         return new_format
                     elif isinstance(data, dict):
-                        # New format: {user_id: [trade_types]}
                         return data
                     else:
-                        print(f"Warning: sent_trades.json contains unexpected data format. Expected list or dict, got {type(data)}")
+                        print(f"Warning: {self.sent_trades_file} contains unexpected data format. Expected list or dict, got {type(data)}")
                         return {}
             else:
-                print(f"sent_trades.json not found. Starting with empty trade history.")
+                print(f"{self.sent_trades_file} not found. Starting with empty trade history.")
         except json.JSONDecodeError as e:
             print(f"Error parsing sent_trades.json (invalid JSON): {e}")
         except Exception as e:
@@ -353,31 +351,31 @@ class RobloxTradingBot:
     def _find_working_file(self):
         """Find a working filename for sent trades storage"""
         original_file = self.sent_trades_file
-        test_files = [
+        candidates = [
+            original_file,
             'sent_trades.json',
             'sent_trades_backup.json',
             'trades.json',
             'trades_backup.json'
         ]
-        
-        for test_file in test_files:
+        for path in candidates:
             try:
-                # Test if we can create/write to this file
-                test_data = {"test": "file_check"}
-                with open(test_file, 'w') as f:
-                    json.dump(test_data, f)
-                # If successful, clean up and use this file
-                os.remove(test_file)
-                self.sent_trades_file = test_file
-                if test_file != original_file:
-                    print(f"[INFO] Using alternative file: {test_file}")
-                return
-            except (PermissionError, OSError):
-                continue
+                if os.path.exists(path):
+                    with open(path, 'a'):
+                        pass
+                    self.sent_trades_file = path
+                    if path != original_file:
+                        print(f"[INFO] Using alternative file: {path}")
+                    return
+                else:
+                    with open(path, 'x') as f:
+                        json.dump({"init": True}, f)
+                    self.sent_trades_file = path
+                    if path != original_file:
+                        print(f"[INFO] Using alternative file: {path}")
+                    return
             except Exception:
                 continue
-        
-        # If all files fail, keep original and let the error handling deal with it
         print(f"[WARNING] Could not find a writable file, using original: {original_file}")
 
     def save_sent_trades(self):
@@ -681,9 +679,10 @@ class RobloxTradingBot:
             
             # Check which trade types we haven't sent to this user yet
             for trade_type_name in user_data['trade_types']:
-                trade_type_number = self.trade_type_mapping.get(trade_type_name, trade_type_name)
-                if not (user_id_str in self.sent_trades and trade_type_number in self.sent_trades[user_id_str]):
-                    available_trade_types.append(trade_type_name)
+                sent = self.sent_trades.get(user_id_str, [])
+                if '*' in sent or trade_type_name in sent:
+                    continue
+                available_trade_types.append(trade_type_name)
             
             # Only include user if they have at least one trade type we haven't sent
             if available_trade_types:
@@ -945,13 +944,12 @@ class RobloxTradingBot:
                 data = response.json()
                 trade_id = data.get('id')
                 
-                # Update sent_trades with compact trade type number
                 if user_id_str not in self.sent_trades:
                     self.sent_trades[user_id_str] = []
-                self.sent_trades[user_id_str].append(trade_type_number)
+                self.sent_trades[user_id_str].append(trade_type)
                 self.save_sent_trades()
                 
-                print(f"Trade #{trade_type_number} sent to {target_username} (Trade ID: {trade_id}, Type: {trade_type})")
+                print(f"Trade {trade_type} sent to {target_username} (Trade ID: {trade_id})")
                 return True
             elif response.status_code == 429:
                     print(f"Rate limited (429) for {target_username}: {response.text}")
@@ -963,7 +961,7 @@ class RobloxTradingBot:
                 if result == True:
                     if user_id_str not in self.sent_trades:
                         self.sent_trades[user_id_str] = []
-                    self.sent_trades[user_id_str].append(trade_type_number)
+                    self.sent_trades[user_id_str].append(trade_type)
                     self.save_sent_trades()
                     return True
                 if result == "TOO_MANY_REQUESTS":
@@ -982,9 +980,9 @@ class RobloxTradingBot:
                     trade_id = data.get('id')
                     if user_id_str not in self.sent_trades:
                         self.sent_trades[user_id_str] = []
-                    self.sent_trades[user_id_str].append(trade_type_number)
+                    self.sent_trades[user_id_str].append(trade_type)
                     self.save_sent_trades()
-                    print(f"Trade #{trade_type_number} sent to {target_username} after retry (Trade ID: {trade_id}, Type: {trade_type})")
+                    print(f"Trade {trade_type} sent to {target_username} after retry (Trade ID: {trade_id})")
                     return True
                 elif retry_response.status_code == 429:
                     print(f"Rate limited (429) for {target_username} on retry: {retry_response.text}")
@@ -995,7 +993,7 @@ class RobloxTradingBot:
                     if rr_result == True:
                         if user_id_str not in self.sent_trades:
                             self.sent_trades[user_id_str] = []
-                        self.sent_trades[user_id_str].append(trade_type_number)
+                        self.sent_trades[user_id_str].append(trade_type)
                         self.save_sent_trades()
                         return True
                     return rr_result if rr_result in ("TOO_MANY_REQUESTS", "TRADE_LIMIT") else False
@@ -1008,7 +1006,7 @@ class RobloxTradingBot:
                                     print(f"Skipping {target_username} (retry): User's privacy settings are too strict to allow trading")
                                     if user_id_str not in self.sent_trades:
                                         self.sent_trades[user_id_str] = []
-                                    self.sent_trades[user_id_str].append(trade_type_number)
+                                    self.sent_trades[user_id_str].append(trade_type)
                                     self.save_sent_trades()
                                     return False
                                 if error.get('code') == 24 and 'on hold' in error.get('message', '').lower():
@@ -1029,7 +1027,7 @@ class RobloxTradingBot:
                                 print(f"Skipping {target_username}: User's privacy settings are too strict to allow trading")
                                 if user_id_str not in self.sent_trades:
                                     self.sent_trades[user_id_str] = []
-                                self.sent_trades[user_id_str].append(trade_type_number)
+                                self.sent_trades[user_id_str].append(trade_type)
                                 self.save_sent_trades()
                                 return False
                             if error.get('code') == 24 and 'on hold' in error.get('message', '').lower():
@@ -1050,13 +1048,12 @@ class RobloxTradingBot:
                     data = retry_response.json()
                     trade_id = data.get('id')
                     
-                    # Update sent_trades with compact trade type number
                     if user_id_str not in self.sent_trades:
                         self.sent_trades[user_id_str] = []
-                    self.sent_trades[user_id_str].append(trade_type_number)
+                    self.sent_trades[user_id_str].append(trade_type)
                     self.save_sent_trades()
                     
-                    print(f"Trade #{trade_type_number} sent to {target_username} after retry (Trade ID: {trade_id}, Type: {trade_type})")
+                    print(f"Trade {trade_type} sent to {target_username} after retry (Trade ID: {trade_id})")
                     return True
                 elif retry_response.status_code == 429:
                     print(f"Rate limited (429) for {target_username} on retry: {retry_response.text}")
@@ -1068,7 +1065,7 @@ class RobloxTradingBot:
                     if rr2_result == True:
                         if user_id_str not in self.sent_trades:
                             self.sent_trades[user_id_str] = []
-                        self.sent_trades[user_id_str].append(trade_type_number)
+                        self.sent_trades[user_id_str].append(trade_type)
                         self.save_sent_trades()
                         return True
                     return rr2_result if rr2_result in ("TOO_MANY_REQUESTS", "TRADE_LIMIT") else False
@@ -1081,7 +1078,7 @@ class RobloxTradingBot:
                                     print(f"Skipping {target_username} (retry): User's privacy settings are too strict to allow trading")
                                     if user_id_str not in self.sent_trades:
                                         self.sent_trades[user_id_str] = []
-                                    self.sent_trades[user_id_str].append(trade_type_number)
+                                    self.sent_trades[user_id_str].append(trade_type)
                                     self.save_sent_trades()
                                     return False
                                 if error.get('code') == 24 and 'on hold' in error.get('message', '').lower():
@@ -1103,8 +1100,9 @@ class RobloxTradingBot:
         print(f"Loaded {total_trades} previously sent trades across {len(self.sent_trades)} users from {self.sent_trades_file}")
         sent_today = 0
         day_start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
-        consecutive_unknown_errors = 0  # Track consecutive unknown errors
-        consecutive_too_many_requests = 0  # Track consecutive "too many trade requests" errors
+        consecutive_unknown_errors = 0
+        consecutive_too_many_requests = 0
+        consecutive_trade_limit = 0
         
         while True:
             try:
@@ -1147,7 +1145,6 @@ class RobloxTradingBot:
                                 print(f"  Retrying {trade_type_name} for {username} due to rate limiting...")
                                 continue  # Continue with the same trade type
                             elif trade_result == "TOO_MANY_REQUESTS":
-                                # Keep retrying on too many requests errors (don't exit)
                                 consecutive_too_many_requests += 1
                                 print(f"  Too many requests error #{consecutive_too_many_requests} for {username}")
                                 
@@ -1161,6 +1158,13 @@ class RobloxTradingBot:
                                     sent_today += 1
                                     consecutive_unknown_errors = 0
                                     consecutive_too_many_requests = 0
+                                    consecutive_trade_limit = 0
+                            elif trade_result == "TRADE_LIMIT":
+                                consecutive_trade_limit += 1
+                                print(f"  Trade limit error #{consecutive_trade_limit} encountered")
+                                if consecutive_trade_limit >= 2:
+                                    print("  Trade limit reached twice consecutively. Exiting.")
+                                    return
                             
                             # Small delay between trade types for the same user
                             time.sleep(1)
@@ -1211,17 +1215,143 @@ if __name__ == "__main__":
     TRADE_CONFIGS = {
         "Upg1": {
             "offering_items": {
-                16477149823: {'qty': 3},
-                19027209: {'qty': 1},
+                1081300: {'qty': 1},
                 # Add more items you want to offer: asset_id: {'qty': quantity}
             },
             "required_items": {
-                15054210: 1,
+                928908332: 2,
+                241542424: 2,
+                # Add more items you want: asset_id: quantity_needed
+            }
+        },
+        "Upg2": {
+            "offering_items": {
+                1081300: {'qty': 1},
+                # Add more items you want to offer: asset_id: {'qty': quantity}
+            },
+            "required_items": {
+                1082932: 2,
+                114706745345742: 2,
+                # Add more items you want: asset_id: quantity_needed
+            }
+        },
+        "Upg3": {
+            "offering_items": {
+                1081300: {'qty': 1},
+                # Add more items you want to offer: asset_id: {'qty': quantity}
+            },
+            "required_items": {
+                928908332: 2,
+                114706745345742: 2,
+                # Add more items you want: asset_id: quantity_needed
+            }
+        },
+        "Upg4": {
+            "offering_items": {
+                1081300: {'qty': 1},
+                # Add more items you want to offer: asset_id: {'qty': quantity}
+            },
+            "required_items": {
+                1082932: 2,
+                241542424: 2,
+                # Add more items you want: asset_id: quantity_needed
+            }
+        },
+        "Upg5": {
+            "offering_items": {
+                1081300: {'qty': 1},
+                # Add more items you want to offer: asset_id: {'qty': quantity}
+            },
+            "required_items": {
+                1082932: 1,
+                928908332: 1,
+                241542424: 2,
+                # Add more items you want: asset_id: quantity_needed
+            }
+        },
+        "Upg6": {
+            "offering_items": {
+                1081300: {'qty': 1},
+                # Add more items you want to offer: asset_id: {'qty': quantity}
+            },
+            "required_items": {
+                1082932: 1,
+                928908332: 1,
+                114706745345742: 2,
+                # Add more items you want: asset_id: quantity_needed
+            }
+        },
+        "Upg7": {
+            "offering_items": {
+                1081300: {'qty': 1},
+                # Add more items you want to offer: asset_id: {'qty': quantity}
+            },
+            "required_items": {
+                1082932: 2,
+                114706745345742: 1,
+                241542424: 1,
+                # Add more items you want: asset_id: quantity_needed
+            }
+        },
+        "Upg8": {
+            "offering_items": {
+                1081300: {'qty': 1},
+                # Add more items you want to offer: asset_id: {'qty': quantity}
+            },
+            "required_items": {
+		928908332: 2,
+                114706745345742: 1,
+                241542424: 1,
+                # Add more items you want: asset_id: quantity_needed
+            }
+        },
+        "Upg9": {
+            "offering_items": {
+                1081300: {'qty': 1},
+                # Add more items you want to offer: asset_id: {'qty': quantity}
+            },
+            "required_items": {
+                1082932: 1,
+		928908332: 1,
+                114706745345742: 1,
+                241542424: 1,
+                # Add more items you want: asset_id: quantity_needed
+            }
+        },
+        "Upg10": {
+            "offering_items": {
+                1081300: {'qty': 1},
+                # Add more items you want to offer: asset_id: {'qty': quantity}
+            },
+            "required_items": {
+                583721561: 1,
+		16477149823: 1,
+                # Add more items you want: asset_id: quantity_needed
+            }
+        },
+        "Upg11": {
+            "offering_items": {
+                1081300: {'qty': 1},
+                # Add more items you want to offer: asset_id: {'qty': quantity}
+            },
+            "required_items": {
+                583721561: 1,
+		564449640: 1,
+                # Add more items you want: asset_id: quantity_needed
+            }
+        },
+        "Upg12": {
+            "offering_items": {
+                1081300: {'qty': 1},
+                # Add more items you want to offer: asset_id: {'qty': quantity}
+            },
+            "required_items": {
+                583721561: 1,
+		9255011: 1,
                 # Add more items you want: asset_id: quantity_needed
             }
         },
 }
-
     bot = RobloxTradingBot(ROBLOX_COOKIE, OPT_SECRET, TRADE_CONFIGS)
     if bot.your_user_id and bot.user_uaids and bot.x_csrf_token:
         bot.run()
