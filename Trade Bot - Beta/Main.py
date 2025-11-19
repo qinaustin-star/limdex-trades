@@ -1,0 +1,1448 @@
+import requests
+import json
+import time
+from datetime import datetime, timedelta
+import os
+import base64
+import pyotp  # pip install pyotp
+from collections import defaultdict
+from selenium import webdriver
+from selenium.webdriver.common.by import By
+from selenium.webdriver.support.ui import Select
+from selenium.webdriver.chrome.options import Options
+from selenium.webdriver.chrome.service import Service
+from webdriver_manager.chrome import ChromeDriverManager
+import re
+import csv
+from urllib.parse import quote
+
+# WARNING: Using this script may violate Roblox's Terms of Service. Use at your own risk.
+# This script automates trading, which is against Roblox ToS. It also uses unofficial APIs and scraping.
+# You are responsible for any account actions or bans.
+
+class RobloxTradingBot:
+    def __init__(self, roblox_cookie, opt_secret=None, trade_configs=None, use_max_trader_rap=False, max_trader_rap=None, use_max_trader_value=False, max_trader_value=None, only_one_trade_per_tradegroup=False):
+        # Ensure we're working in the script's directory
+        self.script_dir = os.path.dirname(os.path.abspath(__file__))
+        os.chdir(self.script_dir)
+        
+        self.roblox_session = requests.Session()
+        self.roblox_session.cookies['.ROBLOSECURITY'] = roblox_cookie
+        self.rolimons_session = requests.Session()
+        self.opt_secret = opt_secret
+        self.trade_configs = trade_configs or {}  # Named trade configurations
+        self.use_max_trader_rap = use_max_trader_rap
+        self.max_trader_rap = max_trader_rap
+        self.use_max_trader_value = use_max_trader_value
+        self.max_trader_value = max_trader_value
+        self.only_one_trade_per_tradegroup = only_one_trade_per_tradegroup
+        
+        # Auto-fetch item names if not provided
+        self.item_names_cache = self.load_item_names_cache()
+        self.auto_fetch_item_names()
+        
+        self.user_uaids = {}  # {asset_id: [uaid1, uaid2, ...]}
+        self.x_csrf_token = self.get_csrf_token()
+        self.sent_trades_file = 'caches/sent_trades.json'
+        self.sent_trades = self.load_sent_trades()
+        self.your_user_id = self.get_user_id()
+        if self.opt_secret:
+            self.validate_opt_secret()
+        self.fetch_user_uaids()
+        self.trade_types = self.generate_trade_types()
+        self.cleanup_old_cache_files()
+
+    def auto_fetch_item_names(self):
+        """Automatically fetch item names for asset IDs in trade configurations with rate limit protection"""
+        print("Auto-fetching item names for trade configurations...")
+        
+        # Collect all unique asset IDs from offering and required items
+        all_asset_ids = set()
+        
+        for config_name, config in self.trade_configs.items():
+            # Add offering items
+            for asset_id, item_info in config.get('offering_items', {}).items():
+                all_asset_ids.add(asset_id)
+            
+            # Add required items
+            for asset_id in config.get('required_items', {}).keys():
+                all_asset_ids.add(asset_id)
+        
+        if not all_asset_ids:
+            print("No asset IDs found in trade configurations")
+            return
+        
+        print(f"Found {len(all_asset_ids)} unique asset IDs to fetch names for")
+        
+        # Track rate limiting and success
+        rate_limit_hits = 0
+        successful_fetches = 0
+        failed_fetches = 0
+        
+        # Fetch names for each asset ID with rate limit protection
+        for i, asset_id in enumerate(all_asset_ids):
+            # Check cache first
+            if str(asset_id) in self.item_names_cache:
+                cached_name = self.item_names_cache[str(asset_id)]
+                print(f"  ✓ Using cached name for asset {asset_id}: {cached_name}")
+                
+                # Update offering items with cached name
+                for config_name, config in self.trade_configs.items():
+                    if asset_id in config.get('offering_items', {}):
+                        if 'name' not in config['offering_items'][asset_id]:
+                            config['offering_items'][asset_id]['name'] = cached_name
+                
+                successful_fetches += 1
+                continue
+            
+            try:
+                # Add delay every 5 requests to avoid rate limiting
+                if i > 0 and i % 5 == 0:
+                    print(f"  Adding delay to avoid rate limiting... (fetched {i}/{len(all_asset_ids)})")
+                    time.sleep(2)  # 2 second delay every 5 requests
+                
+                # Try to get item info from Roblox API
+                url = f"https://economy.roblox.com/v2/assets/{asset_id}/details"
+                response = self.roblox_session.get(url)
+                
+                if response.status_code == 200:
+                    data = response.json()
+                    item_name = data.get('Name', str(asset_id))
+                    
+                    # Cache the fetched name
+                    self.item_names_cache[str(asset_id)] = item_name
+                    
+                    # Update offering items with the fetched name
+                    for config_name, config in self.trade_configs.items():
+                        if asset_id in config.get('offering_items', {}):
+                            if 'name' not in config['offering_items'][asset_id]:
+                                config['offering_items'][asset_id]['name'] = item_name
+                                print(f"  ✓ Fetched name for asset {asset_id}: {item_name}")
+                                successful_fetches += 1
+                
+                elif response.status_code == 429:
+                    rate_limit_hits += 1
+                    print(f"  ⚠ Rate limited for asset {asset_id}, using ID as name")
+                    
+                    # Use asset ID as fallback name
+                    for config_name, config in self.trade_configs.items():
+                        if asset_id in config.get('offering_items', {}):
+                            if 'name' not in config['offering_items'][asset_id]:
+                                config['offering_items'][asset_id]['name'] = str(asset_id)
+                    
+                    # Wait longer if rate limited
+                    if rate_limit_hits <= 3:  # Only retry a few times
+                        print(f"  Waiting 5 seconds before continuing...")
+                        time.sleep(5)
+                    else:
+                        print(f"  Too many rate limits, skipping remaining fetches")
+                        break
+                
+                else:
+                    print(f"  ✗ Could not fetch name for asset {asset_id} (status {response.status_code})")
+                    failed_fetches += 1
+                    
+                    # Use asset ID as fallback for failed requests
+                    for config_name, config in self.trade_configs.items():
+                        if asset_id in config.get('offering_items', {}):
+                            if 'name' not in config['offering_items'][asset_id]:
+                                config['offering_items'][asset_id]['name'] = str(asset_id)
+                    
+            except Exception as e:
+                print(f"  ✗ Error fetching name for asset {asset_id}: {e}")
+                failed_fetches += 1
+                
+                # Use asset ID as fallback for errors
+                for config_name, config in self.trade_configs.items():
+                    if asset_id in config.get('offering_items', {}):
+                        if 'name' not in config['offering_items'][asset_id]:
+                            config['offering_items'][asset_id]['name'] = str(asset_id)
+        
+        print(f"Auto-fetching item names completed!")
+        print(f"  Successful fetches: {successful_fetches}")
+        print(f"  Rate limit hits: {rate_limit_hits}")
+        print(f"  Failed fetches: {failed_fetches}")
+        print(f"  Total processed: {successful_fetches + rate_limit_hits + failed_fetches}")
+        
+        # Save the updated cache
+        self.save_item_names_cache()
+
+    def load_item_names_cache(self):
+        """Load cached item names to avoid repeated API calls"""
+        cache_file = 'caches/item caches/item_names_cache.json'
+        try:
+            if os.path.exists(cache_file):
+                with open(cache_file, 'r') as f:
+                    return json.load(f)
+        except (json.JSONDecodeError, Exception) as e:
+            print(f"Warning: Could not load item names cache: {e}")
+        return {}
+    
+    def save_item_names_cache(self):
+        """Save item names cache to disk"""
+        cache_file = 'caches/item caches/item_names_cache.json'
+        try:
+            with open(cache_file, 'w') as f:
+                json.dump(self.item_names_cache, f, indent=2)
+        except Exception as e:
+            print(f"Warning: Could not save item names cache: {e}")
+
+
+
+    def validate_opt_secret(self):
+        if not re.match(r'^[A-Z2-7]+=*$', self.opt_secret):
+            print("OPT_SECRET invalid: Not a valid base32 string.")
+            return
+        try:
+            totp = pyotp.TOTP(self.opt_secret).now()
+            print(f"OPT_SECRET valid: Generated 6-digit TOTP code ({totp}).")
+        except Exception as e:
+            print(f"OPT_SECRET invalid: Failed to generate TOTP code: {e}")
+
+    def get_csrf_token(self):
+        try:
+            response = self.roblox_session.post('https://auth.roblox.com/v2/logout')
+            if response.status_code == 403:
+                return response.headers.get('x-csrf-token')
+        except Exception as e:
+            print(f"Error fetching CSRF token: {e}")
+        return None
+
+    def get_user_id(self):
+        try:
+            response = self.roblox_session.get('https://users.roblox.com/v1/users/authenticated')
+            if response.status_code == 200:
+                return response.json()['id']
+        except Exception as e:
+            print(f"Error fetching user ID: {e}")
+        return None
+
+    def fetch_user_uaids(self):
+        if not self.trade_configs:
+            print("Please provide your trade configurations.")
+            return
+        
+        # Collect all offering items from all trade configs
+        all_offering_items = {}
+        for config_name, config in self.trade_configs.items():
+            for asset_id, info in config['offering_items'].items():
+                if asset_id not in all_offering_items:
+                    all_offering_items[asset_id] = info
+                else:
+                    # If same item appears in multiple configs, use the higher quantity
+                    all_offering_items[asset_id]['qty'] = max(
+                        all_offering_items[asset_id]['qty'], 
+                        info['qty']
+                    )
+        
+        try:
+            cursor = None
+            while True:
+                url = f'https://inventory.roblox.com/v1/users/{self.your_user_id}/assets/collectibles?sortOrder=Asc&limit=100'
+                if cursor:
+                    url += f'&cursor={cursor}'
+                response = self.roblox_session.get(url)
+                if response.status_code == 200:
+                    data = response.json()
+                    for item in data.get('data', []):
+                        asset_id = item['assetId']
+                        if asset_id in all_offering_items and len(self.user_uaids.get(asset_id, [])) < all_offering_items[asset_id].get('qty', 0):
+                            self.user_uaids.setdefault(asset_id, []).append(item['userAssetId'])
+                    cursor = data.get('nextPageCursor')
+                    if not cursor:
+                        break
+                else:
+                    print(f"Error fetching inventory: {response.status_code}")
+                    break
+            for asset_id, info in all_offering_items.items():
+                qty = info.get('qty', 0)
+                name = info.get('name', str(asset_id))
+                if len(self.user_uaids.get(asset_id, [])) < qty:
+                    print(f"Not enough UAIDs found for {name} (need {qty}, found {len(self.user_uaids.get(asset_id, []))})")
+                else:
+                    print(f"Found {len(self.user_uaids[asset_id])} UAIDs for {name}")
+        except Exception as e:
+            print(f"Error fetching UAIDs: {e}")
+
+    def generate_trade_types(self):
+        """Generate trade types based on trade configurations - one trade per config"""
+        trade_types = []
+        
+        for config_name, config in self.trade_configs.items():
+            required_items = config['required_items']
+            
+            # Create one trade type per configuration (all required items together)
+            # Create description with all offering items
+            offering_items_desc = []
+            for asset_id, item_info in config["offering_items"].items():
+                qty = item_info.get('qty', 1)
+                name = item_info.get('name', str(asset_id))
+                if qty > 1:
+                    offering_items_desc.append(f"{qty}x {name}")
+                else:
+                    offering_items_desc.append(name)
+            
+            offering_desc = " + ".join(offering_items_desc)
+            
+            # Get item names for required items from trade configs and cache
+            required_items_desc = []
+            for item_id, qty in required_items.items():
+                # Look for the item name in cache first, then trade configs
+                item_name = str(item_id)  # Default to ID if name not found
+                
+                # Check cache first
+                if str(item_id) in self.item_names_cache:
+                    item_name = self.item_names_cache[str(item_id)]
+                else:
+                    # Look for the item name in any trade config that has this required item
+                    for config in self.trade_configs.values():
+                        if 'offering_items' in config:
+                            for asset_id, item_info in config['offering_items'].items():
+                                if asset_id == item_id and 'name' in item_info:
+                                    item_name = item_info['name']
+                                    break
+                            if item_name != str(item_id):
+                                break
+                
+                if qty > 1:
+                    required_items_desc.append(f"{qty}x {item_name}")
+                else:
+                    required_items_desc.append(item_name)
+            
+            required_desc = ", ".join(required_items_desc)
+            
+            trade_types.append({
+                'type': config_name,
+                'config_name': config_name,
+                'required_items': required_items,
+                'description': f'{config_name}: {offering_desc} for {required_desc}'
+            })
+        
+        print(f"Generated {len(trade_types)} trade types:")
+        for trade_type in trade_types:
+            print(f"  - {trade_type['type']}: {trade_type['description']}")
+        
+        return trade_types
+
+    def load_sent_trades(self):
+        try:
+            if os.path.exists(self.sent_trades_file):
+                with open(self.sent_trades_file, 'r') as f:
+                    data = json.load(f)
+                    if isinstance(data, dict):
+                        return data
+                    else:
+                        print(f"Warning: {self.sent_trades_file} contains unexpected data format. Expected dict, got {type(data)}")
+                        return {}
+            else:
+                print(f"{self.sent_trades_file} not found. Starting with empty trade history.")
+        except json.JSONDecodeError as e:
+            print(f"Error parsing sent_trades.json (invalid JSON): {e}")
+        except Exception as e:
+            print(f"Error loading sent_trades.json: {e}")
+        return {}
+
+
+
+    def save_sent_trades(self):
+        max_retries = 3
+        for attempt in range(max_retries):
+            try:
+                # Create directory if it doesn't exist
+                os.makedirs(os.path.dirname(os.path.abspath(self.sent_trades_file)), exist_ok=True)
+                
+                # Write the file directly with retry logic
+                with open(self.sent_trades_file, 'w') as f:
+                    json.dump(self.sent_trades, f)
+                total_trades = sum(len(trade_types) for trade_types in self.sent_trades.values())
+                print(f"Successfully saved {total_trades} trades across {len(self.sent_trades)} users to {self.sent_trades_file}")
+                return  # Success, exit the retry loop
+                
+            except PermissionError as e:
+                if attempt < max_retries - 1:
+                    print(f"[WARNING] Permission denied (attempt {attempt + 1}/{max_retries}), retrying...")
+                    time.sleep(0.5)  # Wait a bit before retrying
+                    continue
+                else:
+                    print(f"[ERROR] Permission denied saving sent_trades.json after {max_retries} attempts: {e}")
+                    print(f"Current directory: {os.getcwd()}")
+                    print(f"Directory writable: {os.access('.', os.W_OK)}")
+                    return
+            except Exception as e:
+                if attempt < max_retries - 1:
+                    print(f"[WARNING] Error saving file (attempt {attempt + 1}/{max_retries}): {e}")
+                    time.sleep(0.5)
+                    continue
+                else:
+                    print(f"Error saving sent_trades.json after {max_retries} attempts: {e}")
+                    import traceback
+                    print(f"Full error details: {traceback.format_exc()}")
+                    return
+
+    def parse_owned_duration(self, text):
+        text = text.lower().strip()
+        try:
+            if 'ago' in text:
+                parts = text.split()
+                num = float(parts[0])
+                unit = parts[1].replace('ago', '').rstrip('s')
+                if unit == 'minute':
+                    return num / (60 * 24)  # Convert to days
+                elif unit == 'hour':
+                    return num / 24.0
+                elif unit == 'day':
+                    return num
+                elif unit == 'week':
+                    return num * 7
+                elif unit == 'month':
+                    return num * 30
+                elif unit == 'year':
+                    return num * 365
+        except:
+            pass
+        return 0
+
+    def get_item_owners(self, item_id, page_size=100, min_days=2, max_days=90):
+        # Check cache first
+        cache_file = f"caches/item caches/owners_cache_{item_id}.json"
+        if os.path.exists(cache_file):
+            try:
+                with open(cache_file, 'r') as f:
+                    cache_data = json.load(f)
+                    cache_time = cache_data.get('timestamp', 0)
+                    current_time = time.time()
+                    
+                    # Check if cache is still valid (1 hour TTL)
+                    if current_time - cache_time < 3600:  # 1 hour = 3600 seconds
+                        print(f"Using cached data for item {item_id} (age: {(current_time - cache_time)/60:.1f} minutes)")
+                        return cache_data.get('owners', [])
+                    else:
+                        print(f"Cache expired for item {item_id}, re-scraping...")
+            except (json.JSONDecodeError, KeyError) as e:
+                print(f"Cache file corrupted for item {item_id}, re-scraping...")
+        
+        # Cache miss or expired, scrape fresh data
+        options = Options()
+        options.add_argument("--headless")
+        options.add_argument("--disable-gpu")
+        driver = webdriver.Chrome(service=Service(ChromeDriverManager().install()), options=options)
+        try:
+            print(f"Scraping owners for item {item_id}...")
+            driver.get(f"https://www.rolimons.com/item/{item_id}")
+            time.sleep(2)
+
+            # Click owners tab
+            try:
+                owners_tab = driver.find_element(By.ID, 'bc_owner_table_tab_button')
+                owners_tab.find_element(By.TAG_NAME, 'a').click()
+                time.sleep(2)
+            except:
+                print("Could not find owners tab.")
+                driver.quit()
+                return []
+
+            # Set page size
+            try:
+                size_select = Select(driver.find_element(By.NAME, 'bc_owners_table_length'))
+                size_select.select_by_value(str(page_size))
+                time.sleep(2)
+                selected_size = size_select.first_selected_option.get_attribute('value')
+                print(f"Page size set to {selected_size} entries.")
+            except:
+                print("Could not set page size. Defaulting to Rolimons' setting (possibly 10).")
+
+            owners = []
+            page_num = 1
+            while True:
+                print(f"Scraping page {page_num} for item {item_id}...")
+                page_owners_added = 0
+                try:
+                    rows = driver.find_elements(By.XPATH, '//table[@id="bc_owners_table"]//tbody//tr')
+                    if not rows:
+                        print(f"No rows found on page {page_num} for item {item_id}.")
+                        break
+                    # Check first row's "Owned Since" to decide if we should stop
+                    first_row_cols = rows[0].find_elements(By.TAG_NAME, 'td')
+                    if len(first_row_cols) >= 7:
+                        first_owned_since = first_row_cols[4].text.strip()
+                        first_days_owned = self.parse_owned_duration(first_owned_since)
+                        if first_days_owned >= max_days:
+                            print(f"Stopping scraping for item {item_id}: First owner on page {page_num} owned for {first_owned_since} ({first_days_owned:.1f} days).")
+                            break
+                    for row in rows:
+                        cols = row.find_elements(By.TAG_NAME, 'td')
+                        if len(cols) < 7:
+                            continue
+                        serial = cols[2].text.strip()
+                        owner_link = cols[1].find_element(By.TAG_NAME, 'a')
+                        username = owner_link.text.strip()
+                        user_id_str = owner_link.get_attribute('href').split('/')[-1]
+                        user_id = int(user_id_str)
+                        last_online_text = cols[3].text.strip()
+                        owned_since_text = cols[4].text.strip()
+                        uaid = cols[5].find_element(By.TAG_NAME, 'a').text.strip()
+                        last_online_days = self.parse_owned_duration(last_online_text)
+                        if last_online_days > 14:
+                            continue
+                        days_owned = self.parse_owned_duration(owned_since_text)
+                        if min_days <= days_owned < max_days:
+                            owners.append({
+                                'user_id': user_id,
+                                'username': username,
+                                'owned_since': owned_since_text,
+                                'serial': serial,
+                                'uaid': uaid,
+                                'last_online': last_online_text
+                            })
+                            page_owners_added += 1
+                    if page_owners_added == 0:
+                        print(f"No valid owners added on page {page_num} for item {item_id}.")
+                    page_num += 1
+                except Exception as e:
+                    print(f"Error parsing table on page {page_num}: {e}")
+                    break
+
+                try:
+                    next_btn = driver.find_element(By.ID, 'bc_owners_table_next')
+                    if 'disabled' in next_btn.get_attribute('class'):
+                        print(f"No more pages for item {item_id}.")
+                        break
+                    next_btn.find_element(By.TAG_NAME, 'a').click()
+                    time.sleep(2)
+                except:
+                    print(f"Could not navigate to next page for item {item_id}.")
+                    break
+        finally:
+            driver.quit()
+        
+        # Save to cache
+        try:
+            cache_data = {
+                'timestamp': time.time(),
+                'owners': owners
+            }
+            with open(cache_file, 'w') as f:
+                json.dump(cache_data, f)
+            print(f"Cached {len(owners)} owners for item {item_id}")
+        except Exception as e:
+            print(f"Failed to cache data for item {item_id}: {e}")
+        
+        print(f"Scraped {len(owners)} owners for item {item_id}.")
+        return owners
+
+    def get_player_details(self, user_id):
+        cache_file = f"caches/user caches/player_{user_id}.json"
+        try:
+            if os.path.exists(cache_file):
+                with open(cache_file, 'r') as f:
+                    data = json.load(f)
+                    cache_time = data.get('_cache_time', 0)
+                    if time.time() - cache_time < 3600:
+                        return data
+        except (json.JSONDecodeError, KeyError):
+            pass
+        url = f"https://www.rolimons.com/playerapi/player/{user_id}"
+        try:
+            response = self.rolimons_session.get(url, headers={'Accept': 'application/json'})
+            if response.status_code == 200:
+                details = response.json()
+                details['_cache_time'] = time.time()
+                os.makedirs(os.path.dirname(cache_file), exist_ok=True)
+                with open(cache_file, 'w') as f:
+                    json.dump(details, f)
+                return details
+        except Exception:
+            pass
+        return {}
+
+    def parse_trade_group(self, trade_type_name):
+        m = re.match(r'^([A-Za-z]+)(\d+)?', str(trade_type_name))
+        group = m.group(1) if m else str(trade_type_name)
+        importance = int(m.group(2)) if m and m.group(2) else 1000000000
+        return group, importance
+
+    def find_candidates_for_trade_type(self, trade_type):
+        """Find candidates for a specific trade type"""
+        required_items = trade_type['required_items']
+        candidates_set = None
+        all_filtered_users = {}  # Store all users from all items
+        
+        for asset_id, qty in required_items.items():
+            owners = self.get_item_owners(asset_id)
+            user_groups = defaultdict(list)
+            for o in owners:
+                user_groups[o['user_id']].append({
+                    'days': self.parse_owned_duration(o['owned_since']),
+                    'username': o['username'],
+                    'uaid': o['uaid'],
+                    'owned_since': o['owned_since']
+                })
+            filtered_users = {}
+            for u, g in user_groups.items():
+                if len(g) >= qty and all(item['days'] >= 2 and item['days'] < 90 for item in g):
+                    # Sort by owned duration (oldest first) and take the required quantity
+                    sorted_items = sorted(g, key=lambda x: x['days'], reverse=True)
+                    filtered_users[u] = {
+                        'username': g[0]['username'], 
+                        'uaids': [item['uaid'] for item in sorted_items[:qty]],
+                        'owned_since': sorted_items[0]['owned_since'],
+                        'days_owned': sorted_items[0]['days']
+                    }
+            
+            # Store users from this item
+            all_filtered_users[asset_id] = filtered_users
+            
+            user_set = set(filtered_users.keys())
+            if candidates_set is None:
+                candidates_set = user_set
+            else:
+                candidates_set &= user_set
+            print(f"Filtered {len(user_set)} users for item {asset_id} in trade type {trade_type['type']}")
+        
+        # Build final candidates by combining UAIDs from all items for users who have all items
+        final_candidates = {}
+        for user_id in candidates_set:
+            username = None
+            all_uaids = []
+            max_days_owned = 0
+            owned_since = None
+            
+            # Collect username and UAIDs from all items
+            for asset_id in required_items.keys():
+                if user_id in all_filtered_users[asset_id]:
+                    user_data = all_filtered_users[asset_id][user_id]
+                    if username is None:  # Use username from first item
+                        username = user_data['username']
+                    all_uaids.extend(user_data['uaids'])
+                    # Track the maximum days owned (most recent acquisition)
+                    if user_data['days_owned'] > max_days_owned:
+                        max_days_owned = user_data['days_owned']
+                        owned_since = user_data['owned_since']
+            
+            if username:  # Only add if we found the user in all items
+                final_candidates[user_id] = {
+                    'username': username,
+                    'uaids': all_uaids,
+                    'days_owned': max_days_owned,
+                    'owned_since': owned_since
+                }
+        
+        if self.use_max_trader_rap or self.use_max_trader_value:
+            filtered = {}
+            for uid, info in final_candidates.items():
+                details = self.get_player_details(uid)
+                rap_ok = True
+                value_ok = True
+                rap_val = details.get('rap')
+                value_val = details.get('value')
+                if self.use_max_trader_rap and isinstance(rap_val, (int, float)):
+                    rap_ok = rap_val <= (self.max_trader_rap or 0)
+                if self.use_max_trader_value and isinstance(value_val, (int, float)):
+                    value_ok = value_val <= (self.max_trader_value or 0)
+                if rap_ok and value_ok:
+                    filtered[uid] = info
+            final_candidates = filtered
+        print(f"Found {len(final_candidates)} users for trade type {trade_type['type']}")
+        return final_candidates
+
+    def find_candidates(self):
+        """Find candidates for all trade types and organize by trade type"""
+        all_candidates = {}
+        
+        for trade_type in self.trade_types:
+            print(f"\nFinding candidates for trade type: {trade_type['type']}")
+            candidates = self.find_candidates_for_trade_type(trade_type)
+            
+            all_candidates[trade_type['type']] = {
+                'trade_type': trade_type,
+                'candidates': candidates
+            }
+            
+            print(f"Found {len(candidates)} candidates for {trade_type['type']}")
+        
+        return all_candidates
+
+    def get_global_user_priority(self, all_candidates):
+        """Create a global priority list of users sorted by their oldest owned item (youngest oldest item first)"""
+        user_priorities = {}  # {user_id: {'username': str, 'oldest_days': float, 'trade_types': [str]}}
+        
+        # Collect all users from all trade types
+        for trade_type_name, trade_data in all_candidates.items():
+            for user_id, info in trade_data['candidates'].items():
+                if user_id not in user_priorities:
+                    user_priorities[user_id] = {
+                        'username': info['username'],
+                        'oldest_days': info['days_owned'],
+                        'trade_types': []
+                    }
+                
+                # Track the oldest days owned across all trade types
+                if info['days_owned'] > user_priorities[user_id]['oldest_days']:
+                    user_priorities[user_id]['oldest_days'] = info['days_owned']
+                
+                # Add this trade type to the user's available trade types
+                user_priorities[user_id]['trade_types'].append(trade_type_name)
+        
+        # Filter out users we've already sent all their available trade types to
+        filtered_user_priorities = {}
+        for user_id, user_data in user_priorities.items():
+            user_id_str = str(user_id)
+            available_trade_types = []
+            
+            # Check which trade types we haven't sent to this user yet
+            for trade_type_name in user_data['trade_types']:
+                sent = self.sent_trades.get(user_id_str, [])
+                if '*' in sent or trade_type_name in sent:
+                    continue
+                available_trade_types.append(trade_type_name)
+            
+            if self.only_one_trade_per_tradegroup:
+                grouped = {}
+                for t in available_trade_types:
+                    group, importance = self.parse_trade_group(t)
+                    current = grouped.get(group)
+                    if current is None or importance < current[1]:
+                        grouped[group] = (t, importance)
+                available_trade_types = [t for (t, _) in grouped.values()]
+            
+            if available_trade_types:
+                filtered_user_priorities[user_id] = {
+                    'username': user_data['username'],
+                    'oldest_days': user_data['oldest_days'],
+                    'trade_types': available_trade_types
+                }
+        
+        # Sort users by oldest days owned (ascending - youngest oldest item first)
+        sorted_users = sorted(filtered_user_priorities.items(), 
+                            key=lambda x: x[1]['oldest_days'], 
+                            reverse=False)
+        
+        print(f"\nGlobal user priority list (sorted by oldest owned item - youngest oldest first):")
+        for i, (user_id, data) in enumerate(sorted_users[:10], 1):  # Show top 10
+            print(f"  {i}. {data['username']} - {data['oldest_days']:.1f} days - Trade types: {', '.join(data['trade_types'])}")
+        
+        return sorted_users
+
+    def cleanup_old_cache_files(self):
+        """Delete cache files older than 1 hour on startup"""
+        import glob
+        current_time = time.time()
+        deleted_count = 0
+        
+        try:
+            # Find all owners cache files
+            cache_files = glob.glob("caches/item caches/owners_cache_*.json")
+            
+            for cache_file in cache_files:
+                try:
+                    # Check if file is older than 1 hour
+                    file_age = current_time - os.path.getmtime(cache_file)
+                    if file_age > 3600:  # 1 hour = 3600 seconds
+                        os.remove(cache_file)
+                        deleted_count += 1
+                        print(f"Deleted expired cache file: {cache_file}")
+                except (OSError, FileNotFoundError) as e:
+                    print(f"Error processing cache file {cache_file}: {e}")
+                    continue
+            
+            if deleted_count > 0:
+                print(f"Cleaned up {deleted_count} expired cache files")
+            else:
+                print("No expired cache files found")
+                
+        except Exception as e:
+            print(f"Error during cache cleanup: {e}")
+
+    def handle_2fa_challenge(self, original_response, payload, target_username):
+        if self.opt_secret is None:
+            print("2FA challenge encountered, but no OPT secret provided.")
+            return False
+        if 'rblx-challenge-type' not in original_response.headers or original_response.headers['rblx-challenge-type'] != 'twostepverification':
+            print(f"No 2FA challenge required or unexpected challenge type for {target_username}: {original_response.headers.get('rblx-challenge-type')}")
+            return False
+        challenge_id = original_response.headers.get('rblx-challenge-id')
+        if not challenge_id:
+            print(f"No challenge ID provided in response headers for {target_username}.")
+            return False
+
+        # Decode rblx-challenge-metadata
+        try:
+            metadata = json.loads(base64.b64decode(original_response.headers.get('rblx-challenge-metadata')).decode('utf-8'))
+            metadata_challenge_id = metadata.get('challengeId')
+            action_type = metadata.get('actionType', 'Generic')
+            print(f"2FA required for {target_username}")
+            if metadata_challenge_id != challenge_id:
+                print(f"2FA challenge ID mismatch for {target_username}")
+        except Exception as e:
+            print(f"2FA for {target_username}: Failed to decode rblx-challenge-metadata: {e}")
+            metadata_challenge_id = challenge_id
+            action_type = 'Generic'
+
+        # Create a new session for 2FA
+        session = requests.Session()
+        session.cookies['.ROBLOSECURITY'] = self.roblox_session.cookies['.ROBLOSECURITY']
+        self.x_csrf_token = self.get_csrf_token()  # Refresh CSRF token
+        if not self.x_csrf_token:
+            print(f"2FA failed for {target_username}: Could not refresh X-CSRF-TOKEN.")
+            return False
+
+        # Step 1: TWOSTEP - Verify 2FA code
+        start_time = time.time()
+        otp = pyotp.TOTP(self.opt_secret).now()
+        twostep_url = f"https://twostepverification.roblox.com/v1/users/{self.your_user_id}/challenges/authenticator/verify"
+        twostep_payload = {
+            "challengeId": metadata_challenge_id,
+            "actionType": action_type,
+            "code": otp
+        }
+        headers = {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'X-CSRF-TOKEN': self.x_csrf_token
+        }
+        print(f"2FA for {target_username}: Sending TWOSTEP with TOTP {otp} and challenge ID {metadata_challenge_id}")
+        twostep_response = session.post(twostep_url, json=twostep_payload, headers=headers)
+        if twostep_response.status_code != 200:
+            if twostep_response.status_code == 400 and "Invalid challenge ID" in twostep_response.text:
+                print(f"2FA failed for {target_username} at TWOSTEP: {twostep_response.status_code} - {twostep_response.text}")
+                # Retry with new trade request and fresh TOTP
+                self.x_csrf_token = self.get_csrf_token()
+                if not self.x_csrf_token:
+                    print(f"2FA retry failed for {target_username}: Could not refresh X-CSRF-TOKEN.")
+                    return False
+                trade_url = 'https://trades.roblox.com/v1/trades/send'
+                trade_headers = {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': self.x_csrf_token,
+                    'Cookie': f'.ROBLOSECURITY={session.cookies[".ROBLOSECURITY"]}'
+                }
+                retry_response = session.post(trade_url, data=json.dumps(payload), headers=trade_headers)
+                if retry_response.status_code != 403 or 'rblx-challenge-id' not in retry_response.headers:
+                    print(f"2FA retry failed for {target_username}: {retry_response.status_code} - {retry_response.text}")
+                    return False
+                challenge_id = retry_response.headers.get('rblx-challenge-id')
+                try:
+                    metadata = json.loads(base64.b64decode(retry_response.headers.get('rblx-challenge-metadata')).decode('utf-8'))
+                    metadata_challenge_id = metadata.get('challengeId')
+                    action_type = metadata.get('actionType', 'Generic')
+                    print(f"2FA retry for {target_username}: New metadata: {metadata}")
+                except Exception as e:
+                    print(f"2FA retry for {target_username}: Failed to decode rblx-challenge-metadata: {e}")
+                    metadata_challenge_id = challenge_id
+                    action_type = 'Generic'
+                print(f"2FA retry for {target_username}: New challenge ID {metadata_challenge_id}")
+                # Regenerate TOTP for retry
+                otp = pyotp.TOTP(self.opt_secret).now()
+                print(f"2FA retry for {target_username}: Regenerated TOTP {otp} after {time.time() - start_time:.1f} seconds")
+                twostep_payload["challengeId"] = metadata_challenge_id
+                twostep_payload["actionType"] = action_type
+                twostep_payload["code"] = otp
+                twostep_response = session.post(twostep_url, json=twostep_payload, headers=headers)
+                if twostep_response.status_code != 200:
+                    print(f"2FA retry failed for {target_username} at TWOSTEP: {twostep_response.status_code} - {twostep_response.text}")
+                    return False
+            else:
+                print(f"2FA failed for {target_username} at TWOSTEP: {twostep_response.status_code} - {twostep_response.text}")
+                return False
+
+        # Step 2: CONTINUE - Submit verification token
+        verification_token = twostep_response.json().get('verificationToken')
+        if not verification_token:
+            print(f"2FA failed for {target_username}: No verification token received.")
+            return False
+        challenge_metadata = {
+            'verificationToken': verification_token,
+            'rememberDevice': False,
+            'challengeId': metadata_challenge_id,
+            'actionType': action_type
+        }
+        metadata_json = json.dumps(challenge_metadata).replace(" ", "")
+        metadata_base64 = base64.b64encode(metadata_json.encode('utf-8')).decode('utf-8')
+        continue_url = 'https://apis.roblox.com/challenge/v1/continue'
+        continue_payload = {
+            'challengeId': challenge_id,
+            'challengeMetadata': metadata_json,
+            'challengeType': 'twostepverification'
+        }
+        headers['X-CSRF-TOKEN'] = self.x_csrf_token  # Ensure latest CSRF token
+        continue_response = session.post(continue_url, json=continue_payload, headers=headers)
+        if continue_response.status_code != 200:
+            print(f"2FA failed for {target_username} at CONTINUE: {continue_response.status_code} - {continue_response.text}")
+            return False
+
+        # Step 3: TRADE - Resend trade with 2FA headers
+        trade_headers = {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'X-CSRF-TOKEN': self.x_csrf_token,
+            'rblx-challenge-type': 'twostepverification',
+            'rblx-challenge-id': challenge_id,
+            'rblx-challenge-metadata': metadata_base64
+        }
+        trade_url = 'https://trades.roblox.com/v1/trades/send'
+        trade_response = session.post(trade_url, data=json.dumps(payload), headers=trade_headers)
+        if trade_response.status_code == 200:
+            data = trade_response.json()
+            trade_id = data.get('id')
+            print(f"Trade sent after 2FA to {target_username}: Trade ID {trade_id}")
+            return True
+        elif trade_response.status_code == 429:
+                        print(f"Rate limited (429) for {target_username} during 2FA: {trade_response.text}")
+                        print("Too many trade requests. Waiting 15 seconds before reattempting...")
+                        time.sleep(15)
+                        return "TOO_MANY_REQUESTS"
+        else:
+            try:
+                error_data = trade_response.json()
+                if 'errors' in error_data:
+                    for error in error_data['errors']:
+                        if error.get('code') == 14 and 'too many trade requests' in error.get('message', '').lower():
+                            print(f"2FA failed for {target_username} at TRADE: {trade_response.status_code} - {trade_response.text}")
+                            return "TRADE_LIMIT"
+            except (json.JSONDecodeError, KeyError):
+                pass
+            print(f"2FA failed for {target_username} at TRADE: {trade_response.status_code} - {trade_response.text}")
+            return False
+
+    def send_trade(self, target_user_id, target_username, target_uaids, trade_type):
+        user_id_str = str(target_user_id)
+        trade_type_number = trade_type
+        
+        if self.only_one_trade_per_tradegroup:
+            current_group, _ = self.parse_trade_group(trade_type_number)
+            prior = self.sent_trades.get(user_id_str, [])
+            for prev in prior:
+                prev_group, _ = self.parse_trade_group(prev)
+                if prev_group == current_group:
+                    print(f"Already sent a trade in group {current_group} to {target_username}")
+                    return False
+        # Check if we've already sent this trade type to this user
+        if user_id_str in self.sent_trades and trade_type_number in self.sent_trades[user_id_str]:
+            print(f"Already sent trade #{trade_type_number} ({trade_type}) to {target_username}")
+            return False
+            
+        # Get offering items for this trade type's config
+        trade_type_info = next((t for t in self.trade_types if t['type'] == trade_type), None)
+        if not trade_type_info:
+            print(f"Trade type {trade_type} not found")
+            return False
+        
+        config_name = trade_type_info['config_name']
+        offering_items = self.trade_configs[config_name]['offering_items']
+        
+        user_offer_uaids = []
+        for asset_id, uaids in self.user_uaids.items():
+            if asset_id in offering_items:
+                name = offering_items[asset_id].get('name', str(asset_id))
+                required_qty = offering_items[asset_id].get('qty', 0)
+                if len(uaids) < required_qty:
+                    print(f"Insufficient UAIDs for {name}")
+                    return False
+                # Only add the required quantity of UAIDs for this asset
+                user_offer_uaids.extend(uaids[:required_qty])
+        
+        if not user_offer_uaids:
+            print("No UAIDs for your items.")
+            return False
+            
+        payload = {
+            "offers": [
+                {
+                    "userId": self.your_user_id,
+                    "userAssetIds": user_offer_uaids,
+                    "robux": 0
+                },
+                {
+                    "userId": target_user_id,
+                    "userAssetIds": target_uaids,
+                    "robux": 0
+                }
+            ]
+        }
+        url = 'https://trades.roblox.com/v1/trades/send'
+        headers = {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'X-CSRF-TOKEN': self.x_csrf_token
+        }
+        try:
+            response = self.roblox_session.post(url, data=json.dumps(payload), headers=headers)
+            if response.status_code == 200:
+                data = response.json()
+                trade_id = data.get('id')
+                
+                if user_id_str not in self.sent_trades:
+                    self.sent_trades[user_id_str] = []
+                self.sent_trades[user_id_str].append(trade_type)
+                self.save_sent_trades()
+                
+                print(f"Trade {trade_type} sent to {target_username} (Trade ID: {trade_id})")
+                return True
+            elif response.status_code == 429:
+                    print(f"Rate limited (429) for {target_username}: {response.text}")
+                    print("Too many trade requests. Waiting 15 seconds before reattempting...")
+                    time.sleep(15)
+                    return "TOO_MANY_REQUESTS"
+            elif response.status_code in [401, 403]:
+                result = self.handle_2fa_challenge(response, payload, target_username)
+                if result == True:
+                    if user_id_str not in self.sent_trades:
+                        self.sent_trades[user_id_str] = []
+                    self.sent_trades[user_id_str].append(trade_type)
+                    self.save_sent_trades()
+                    return True
+                if result == "TOO_MANY_REQUESTS":
+                    return "TOO_MANY_REQUESTS"
+                if result == "TRADE_LIMIT":
+                    return "TRADE_LIMIT"
+                otp = pyotp.TOTP(self.opt_secret).now()
+                print(f"Trade retry for {target_username}: Regenerated TOTP {otp}")
+                self.x_csrf_token = self.get_csrf_token()
+                if not self.x_csrf_token:
+                    return False
+                headers['X-CSRF-TOKEN'] = self.x_csrf_token
+                retry_response = self.roblox_session.post(url, data=json.dumps(payload), headers=headers)
+                if retry_response.status_code == 200:
+                    data = retry_response.json()
+                    trade_id = data.get('id')
+                    if user_id_str not in self.sent_trades:
+                        self.sent_trades[user_id_str] = []
+                    self.sent_trades[user_id_str].append(trade_type)
+                    self.save_sent_trades()
+                    print(f"Trade {trade_type} sent to {target_username} after retry (Trade ID: {trade_id})")
+                    return True
+                elif retry_response.status_code == 429:
+                    print(f"Rate limited (429) for {target_username} on retry: {retry_response.text}")
+                    print("Too many trade requests. Retrying...")
+                    return "TOO_MANY_REQUESTS"
+                elif retry_response.status_code in [401, 403]:
+                    rr_result = self.handle_2fa_challenge(retry_response, payload, target_username)
+                    if rr_result == True:
+                        if user_id_str not in self.sent_trades:
+                            self.sent_trades[user_id_str] = []
+                        self.sent_trades[user_id_str].append(trade_type)
+                        self.save_sent_trades()
+                        return True
+                    return rr_result if rr_result in ("TOO_MANY_REQUESTS", "TRADE_LIMIT") else False
+                else:
+                    try:
+                        retry_error_data = retry_response.json()
+                        if 'errors' in retry_error_data:
+                            for error in retry_error_data['errors']:
+                                if error.get('code') == 22 and 'privacy settings' in error.get('message', '').lower():
+                                    print(f"Skipping {target_username} (retry): User's privacy settings are too strict to allow trading")
+                                    if user_id_str not in self.sent_trades:
+                                        self.sent_trades[user_id_str] = []
+                                    self.sent_trades[user_id_str].append(trade_type)
+                                    self.save_sent_trades()
+                                    return False
+                                if error.get('code') == 24 and 'on hold' in error.get('message', '').lower():
+                                    print(f"Trade failed for {target_username}: UserAssets on hold")
+                                    return False
+                                if error.get('code') == 14 and 'too many trade requests' in error.get('message', '').lower():
+                                    print(f"Trade failed for {target_username}: {retry_response.text}")
+                                    return "TRADE_LIMIT"
+                    except (json.JSONDecodeError, KeyError):
+                        pass
+                    return False
+            else:
+                try:
+                    error_data = response.json()
+                    if 'errors' in error_data:
+                        for error in error_data['errors']:
+                            if error.get('code') == 22 and 'privacy settings' in error.get('message', '').lower():
+                                print(f"Skipping {target_username}: User's privacy settings are too strict to allow trading")
+                                if user_id_str not in self.sent_trades:
+                                    self.sent_trades[user_id_str] = []
+                                self.sent_trades[user_id_str].append(trade_type)
+                                self.save_sent_trades()
+                                return False
+                            if error.get('code') == 24 and 'on hold' in error.get('message', '').lower():
+                                print(f"Trade failed for {target_username}: UserAssets on hold")
+                                return False
+                            if error.get('code') == 14 and 'too many trade requests' in error.get('message', '').lower():
+                                print(f"Trade failed for {target_username}: {response.text}")
+                                return "TRADE_LIMIT"
+                except (json.JSONDecodeError, KeyError):
+                    pass
+                otp = pyotp.TOTP(self.opt_secret).now()
+                self.x_csrf_token = self.get_csrf_token()
+                if not self.x_csrf_token:
+                    return False
+                headers['X-CSRF-TOKEN'] = self.x_csrf_token
+                retry_response = self.roblox_session.post(url, data=json.dumps(payload), headers=headers)
+                if retry_response.status_code == 200:
+                    data = retry_response.json()
+                    trade_id = data.get('id')
+                    
+                    if user_id_str not in self.sent_trades:
+                        self.sent_trades[user_id_str] = []
+                    self.sent_trades[user_id_str].append(trade_type)
+                    self.save_sent_trades()
+                    
+                    print(f"Trade {trade_type} sent to {target_username} after retry (Trade ID: {trade_id})")
+                    return True
+                elif retry_response.status_code == 429:
+                    print(f"Rate limited (429) for {target_username} on retry: {retry_response.text}")
+                    print("Too many trade requests. Waiting 15 seconds before reattempting...")
+                    time.sleep(15)
+                    return "TOO_MANY_REQUESTS"
+                elif retry_response.status_code in [401, 403]:
+                    rr2_result = self.handle_2fa_challenge(retry_response, payload, target_username)
+                    if rr2_result == True:
+                        if user_id_str not in self.sent_trades:
+                            self.sent_trades[user_id_str] = []
+                        self.sent_trades[user_id_str].append(trade_type)
+                        self.save_sent_trades()
+                        return True
+                    return rr2_result if rr2_result in ("TOO_MANY_REQUESTS", "TRADE_LIMIT") else False
+                else:
+                    try:
+                        retry_error_data = retry_response.json()
+                        if 'errors' in retry_error_data:
+                            for error in retry_error_data['errors']:
+                                if error.get('code') == 22 and 'privacy settings' in error.get('message', '').lower():
+                                    print(f"Skipping {target_username} (retry): User's privacy settings are too strict to allow trading")
+                                    if user_id_str not in self.sent_trades:
+                                        self.sent_trades[user_id_str] = []
+                                    self.sent_trades[user_id_str].append(trade_type)
+                                    self.save_sent_trades()
+                                    return False
+                                if error.get('code') == 24 and 'on hold' in error.get('message', '').lower():
+                                    print(f"Trade failed for {target_username}: UserAssets on hold")
+                                    return False
+                                if error.get('code') == 14 and 'too many trade requests' in error.get('message', '').lower():
+                                    print(f"Trade failed for {target_username}: {retry_response.text}")
+                                    return "TRADE_LIMIT"
+                    except (json.JSONDecodeError, KeyError):
+                        pass
+                    return False
+        except Exception as e:
+            # Suppress verbose error logging for individual trade failures
+            return False
+
+    def run(self, interval=86400):  # Run daily
+        print("Starting trading bot...")
+        total_trades = sum(len(trade_types) for trade_types in self.sent_trades.values())
+        print(f"Loaded {total_trades} previously sent trades across {len(self.sent_trades)} users from {self.sent_trades_file}")
+        sent_today = 0
+        day_start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        consecutive_unknown_errors = 0
+        consecutive_too_many_requests = 0
+        consecutive_trade_limit = 0
+        
+        while True:
+            try:
+                if datetime.now() >= day_start + timedelta(days=1):
+                    sent_today = 0
+                    day_start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+                    # Keep existing sent trades - don't clear the file
+                    print("New day started - preserving sent trades list")
+                
+                all_candidates = self.find_candidates()
+                
+                # Get global user priority list (sorted by oldest owned item - youngest oldest first)
+                global_user_priority = self.get_global_user_priority(all_candidates)
+                
+                # Process users in global priority order
+                for i, (user_id, user_data) in enumerate(global_user_priority, 1):
+                    username = user_data['username']
+                    oldest_days = user_data['oldest_days']
+                    available_trade_types = user_data['trade_types']
+                    
+                    print(f"\nProcessing user {i}/{len(global_user_priority)}: {username} (oldest item: {oldest_days:.1f} days)")
+                    
+                    # Process each available trade type for this user
+                    for trade_type_name in available_trade_types:
+                        
+                        # Get candidate info for this trade type
+                        if user_id in all_candidates[trade_type_name]['candidates']:
+                            candidate_info = all_candidates[trade_type_name]['candidates'][user_id]
+                            trade_type_desc = all_candidates[trade_type_name]['trade_type']['description']
+                            
+                            print(f"  Sending {trade_type_name}: {trade_type_desc}")
+                            
+                            trade_result = self.send_trade(user_id, username, candidate_info['uaids'], trade_type_name)
+                            if trade_result == True:
+                                sent_today += 1
+                                consecutive_unknown_errors = 0  # Reset error counter on successful trade
+                                consecutive_too_many_requests = 0  # Reset too many requests counter on successful trade
+                                if self.only_one_trade_per_tradegroup:
+                                    break
+
+                            elif trade_result == "TOO_MANY_REQUESTS":
+                                consecutive_too_many_requests += 1
+                                print(f"  Too many requests error #{consecutive_too_many_requests} for {username}")
+                                
+                                # Retry the same trade type for the same user
+                                print(f"  Retrying {trade_type_name} for {username} due to too many requests...")
+                                time.sleep(15)  # Wait 15 seconds before retrying
+                                
+                                # Immediately retry the same trade
+                                trade_result = self.send_trade(user_id, username, candidate_info['uaids'], trade_type_name)
+                                if trade_result == True:
+                                    sent_today += 1
+                                    consecutive_unknown_errors = 0
+                                    consecutive_too_many_requests = 0
+                                    consecutive_trade_limit = 0
+                            elif trade_result == "TRADE_LIMIT":
+                                consecutive_trade_limit += 1
+                                print(f"  Trade limit error #{consecutive_trade_limit} encountered")
+                                if consecutive_trade_limit >= 2:
+                                    print("  Trade limit reached twice consecutively. Exiting.")
+                                    return
+                            
+                            # Small delay between trade types for the same user
+                            time.sleep(1)
+                    
+                    # Adaptive delay between users
+                    if i < len(global_user_priority):  # Don't sleep after the last user
+                        time.sleep(5)
+                
+                # Reset error counters after successful cycle
+                consecutive_unknown_errors = 0
+                consecutive_too_many_requests = 0
+                time.sleep(interval)
+            except KeyboardInterrupt:
+                print("Bot stopped.")
+                break
+            except Exception as e:
+                consecutive_unknown_errors += 1
+                print(f"Unknown error in run loop (attempt {consecutive_unknown_errors}): {e}")
+                
+                # Continue retrying instead of exiting after consecutive errors
+                print("Unknown error detected. Continuing to retry...")
+                print("Waiting 5 seconds before reattempting...")
+                time.sleep(5)
+
+def load_trade_configs_from_google_sheets(sheet_id, sheet_name=None):
+    url = f"https://docs.google.com/spreadsheets/d/{sheet_id}/gviz/tq?tqx=out:csv"
+    if sheet_name:
+        url += f"&sheet={quote(sheet_name)}"
+    try:
+        resp = requests.get(url)
+        rows = []
+        reader = csv.reader(resp.text.splitlines())
+        first = True
+        for row in reader:
+            if not row or all(not (c or '').strip() for c in row):
+                continue
+            if first:
+                first = False
+                hdr = [c.strip().lower() for c in row[:3]]
+                if any(h in ('name','offer','require') for h in hdr):
+                    print("Skipping header row from Google Sheets")
+                    continue
+            if len(row) >= 3:
+                name = row[0].strip()
+                offer = row[1].strip()
+                req = row[2].strip()
+                if not name or (not offer and not req):
+                    continue
+                rows.append(f"{name}: {offer} => {req}")
+            elif len(row) == 2:
+                name = row[0].strip()
+                body = row[1].strip()
+                if not name or not body:
+                    continue
+                rows.append(f"{name}: {body}")
+            elif len(row) == 1:
+                body = row[0].strip()
+                if body:
+                    rows.append(body)
+        return rows
+    except Exception:
+        return []
+
+# Usage
+if __name__ == "__main__":
+    # INSERT YOUR ROBLOX COOKIE HERE
+    ROBLOX_COOKIE = ""  # Replace with your .ROBLOSECURITY cookie
+
+    # INSERT YOUR 2FA OTP SECRET HERE (required for trading)
+    OPT_SECRET = ""  # Replace with your 2FA secret
+
+    # =============================================================================
+    # TRADE CONFIGURATIONS - Now simplified! Just add IDs and quantities!
+    # =============================================================================
+    # Each trade configuration has a name and contains:
+    # - offering_items: What you're offering (your items) - just asset_id: {'qty': quantity}
+    # - required_items: What you want in return - just asset_id: quantity_needed
+    # 
+    # The bot will automatically:
+    # - Fetch item names from Roblox API
+    # - Generate readable trade descriptions
+    # - Handle all the formatting for you!
+    # 
+    # Example: Just put 2470750640: 1 and the bot will fetch "Infernal Undead Immortal Sword"
+    # =============================================================================
+    
+    USE_MAX_TRADER_RAP = True
+    MAX_TRADER_RAP = 200000
+    USE_MAX_TRADER_VALUE = True
+    MAX_TRADER_VALUE = 250000
+    ONLY_ONE_TRADE_PER_TRADEGROUP = True
+    USE_GOOGLE_SHEETS = True
+    GOOGLE_SHEETS_SHEET_ID = ""
+    GOOGLE_SHEETS_SHEET_NAME = ""
+
+    TRADE_CONFIGS = {
+        "Upg1": {
+            "offering_items": {
+                1081300: {'qty': 1},
+                # Add more items you want to offer: asset_id: {'qty': quantity}
+            },
+            "required_items": {
+                928908332: 2,
+                241542424: 2,
+                # Add more items you want: asset_id: quantity_needed
+            }
+        },
+        "Upg2": {
+            "offering_items": {
+                1081300: {'qty': 1},
+                # Add more items you want to offer: asset_id: {'qty': quantity}
+            },
+            "required_items": {
+                1082932: 2,
+                114706745345742: 2,
+                # Add more items you want: asset_id: quantity_needed
+            }
+        },
+        "Upg3": {
+            "offering_items": {
+                1081300: {'qty': 1},
+                # Add more items you want to offer: asset_id: {'qty': quantity}
+            },
+            "required_items": {
+                928908332: 2,
+                114706745345742: 2,
+                # Add more items you want: asset_id: quantity_needed
+            }
+        },
+        "Upg4": {
+            "offering_items": {
+                1081300: {'qty': 1},
+                # Add more items you want to offer: asset_id: {'qty': quantity}
+            },
+            "required_items": {
+                1082932: 2,
+                241542424: 2,
+                # Add more items you want: asset_id: quantity_needed
+            }
+        },
+        "Upg5": {
+            "offering_items": {
+                1081300: {'qty': 1},
+                # Add more items you want to offer: asset_id: {'qty': quantity}
+            },
+            "required_items": {
+                1082932: 1,
+                928908332: 1,
+                241542424: 2,
+                # Add more items you want: asset_id: quantity_needed
+            }
+        },
+        "Upg6": {
+            "offering_items": {
+                1081300: {'qty': 1},
+                # Add more items you want to offer: asset_id: {'qty': quantity}
+            },
+            "required_items": {
+                1082932: 1,
+                928908332: 1,
+                114706745345742: 2,
+                # Add more items you want: asset_id: quantity_needed
+            }
+        },
+        "Upg7": {
+            "offering_items": {
+                1081300: {'qty': 1},
+                # Add more items you want to offer: asset_id: {'qty': quantity}
+            },
+            "required_items": {
+                1082932: 2,
+                114706745345742: 1,
+                241542424: 1,
+                # Add more items you want: asset_id: quantity_needed
+            }
+        },
+        "Upg8": {
+            "offering_items": {
+                1081300: {'qty': 1},
+                # Add more items you want to offer: asset_id: {'qty': quantity}
+            },
+            "required_items": {
+		928908332: 2,
+                114706745345742: 1,
+                241542424: 1,
+                # Add more items you want: asset_id: quantity_needed
+            }
+        },
+        "Upg9": {
+            "offering_items": {
+                1081300: {'qty': 1},
+                # Add more items you want to offer: asset_id: {'qty': quantity}
+            },
+            "required_items": {
+                1082932: 1,
+		928908332: 1,
+                114706745345742: 1,
+                241542424: 1,
+                # Add more items you want: asset_id: quantity_needed
+            }
+        },
+        "Upg10": {
+            "offering_items": {
+                1081300: {'qty': 1},
+                # Add more items you want to offer: asset_id: {'qty': quantity}
+            },
+            "required_items": {
+                583721561: 1,
+		16477149823: 1,
+                # Add more items you want: asset_id: quantity_needed
+            }
+        },
+        "Upg11": {
+            "offering_items": {
+                1081300: {'qty': 1},
+                # Add more items you want to offer: asset_id: {'qty': quantity}
+            },
+            "required_items": {
+                583721561: 1,
+		564449640: 1,
+                # Add more items you want: asset_id: quantity_needed
+            }
+        },
+        "Upg12": {
+            "offering_items": {
+                1081300: {'qty': 1},
+                # Add more items you want to offer: asset_id: {'qty': quantity}
+            },
+            "required_items": {
+                583721561: 1,
+		9255011: 1,
+                # Add more items you want: asset_id: quantity_needed
+            }
+        },
+}
+    if USE_GOOGLE_SHEETS:
+        TRADE_CONFIGS = load_trade_configs_from_google_sheets(GOOGLE_SHEETS_SHEET_ID, GOOGLE_SHEETS_SHEET_NAME)
+    bot = RobloxTradingBot(
+        ROBLOX_COOKIE,
+        OPT_SECRET,
+        TRADE_CONFIGS,
+        use_max_trader_rap=USE_MAX_TRADER_RAP,
+        max_trader_rap=MAX_TRADER_RAP,
+        use_max_trader_value=USE_MAX_TRADER_VALUE,
+        max_trader_value=MAX_TRADER_VALUE,
+        only_one_trade_per_tradegroup=ONLY_ONE_TRADE_PER_TRADEGROUP
+    )
+    if bot.your_user_id and bot.user_uaids and bot.x_csrf_token:
+        bot.run()
+    else:
+        print("Setup incomplete.")
+    
+    # Pause so you can see the output when running from File Explorer
+    input("\nPress Enter to exit...")
