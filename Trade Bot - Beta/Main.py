@@ -21,7 +21,7 @@ from urllib.parse import quote
 # You are responsible for any account actions or bans.
 
 class RobloxTradingBot:
-    def __init__(self, roblox_cookie, opt_secret=None, trade_configs=None, use_max_trader_rap=False, max_trader_rap=None, use_max_trader_value=False, max_trader_value=None, only_one_trade_per_tradegroup=False):
+    def __init__(self, roblox_cookie, opt_secret=None, trade_configs=None, only_one_trade_per_tradegroup=False):
         # Ensure we're working in the script's directory
         self.script_dir = os.path.dirname(os.path.abspath(__file__))
         os.chdir(self.script_dir)
@@ -31,10 +31,6 @@ class RobloxTradingBot:
         self.rolimons_session = requests.Session()
         self.opt_secret = opt_secret
         self.trade_configs = trade_configs or {}  # Named trade configurations
-        self.use_max_trader_rap = use_max_trader_rap
-        self.max_trader_rap = max_trader_rap
-        self.use_max_trader_value = use_max_trader_value
-        self.max_trader_value = max_trader_value
         self.only_one_trade_per_tradegroup = only_one_trade_per_tradegroup
         
         # Auto-fetch item names if not provided
@@ -42,6 +38,7 @@ class RobloxTradingBot:
         self.auto_fetch_item_names()
         
         self.user_uaids = {}  # {asset_id: [uaid1, uaid2, ...]}
+        self.uaid_on_hold_blacklist = set()
         self.x_csrf_token = self.get_csrf_token()
         self.sent_trades_file = 'caches/sent_trades.json'
         self.sent_trades = self.load_sent_trades()
@@ -204,6 +201,8 @@ class RobloxTradingBot:
             response = self.roblox_session.post('https://auth.roblox.com/v2/logout')
             if response.status_code == 403:
                 return response.headers.get('x-csrf-token')
+            elif response.status_code == 401:
+                print("Invalid Roblox cookie (.ROBLOSECURITY) or session expired.")
         except Exception as e:
             print(f"Error fetching CSRF token: {e}")
         return None
@@ -212,7 +211,11 @@ class RobloxTradingBot:
         try:
             response = self.roblox_session.get('https://users.roblox.com/v1/users/authenticated')
             if response.status_code == 200:
-                return response.json()['id']
+                return response.json().get('id')
+            elif response.status_code in [401, 403]:
+                print("Invalid Roblox cookie (.ROBLOSECURITY) or session expired.")
+            else:
+                print(f"Failed to authenticate user (status {response.status_code})")
         except Exception as e:
             print(f"Error fetching user ID: {e}")
         return None
@@ -537,13 +540,22 @@ class RobloxTradingBot:
                 with open(cache_file, 'r') as f:
                     data = json.load(f)
                     cache_time = data.get('_cache_time', 0)
-                    if time.time() - cache_time < 3600:
+                    if time.time() - cache_time < 86400:
                         return data
         except (json.JSONDecodeError, KeyError):
             pass
         url = f"https://www.rolimons.com/playerapi/player/{user_id}"
         try:
-            response = self.rolimons_session.get(url, headers={'Accept': 'application/json'})
+            response = self.rolimons_session.get(
+                url,
+                headers={
+                    'Accept': 'application/json',
+                    'User-Agent': 'Mozilla/5.0',
+                    'Referer': 'https://www.rolimons.com/',
+                    'Origin': 'https://www.rolimons.com'
+                },
+                timeout=5
+            )
             if response.status_code == 200:
                 details = response.json()
                 details['_cache_time'] = time.time()
@@ -554,6 +566,10 @@ class RobloxTradingBot:
         except Exception:
             pass
         return {}
+
+
+
+
 
     def parse_trade_group(self, trade_type_name):
         m = re.match(r'^([A-Za-z]+)(\d+)?', str(trade_type_name))
@@ -627,21 +643,6 @@ class RobloxTradingBot:
                     'owned_since': owned_since
                 }
         
-        if self.use_max_trader_rap or self.use_max_trader_value:
-            filtered = {}
-            for uid, info in final_candidates.items():
-                details = self.get_player_details(uid)
-                rap_ok = True
-                value_ok = True
-                rap_val = details.get('rap')
-                value_val = details.get('value')
-                if self.use_max_trader_rap and isinstance(rap_val, (int, float)):
-                    rap_ok = rap_val <= (self.max_trader_rap or 0)
-                if self.use_max_trader_value and isinstance(value_val, (int, float)):
-                    value_ok = value_val <= (self.max_trader_value or 0)
-                if rap_ok and value_ok:
-                    filtered[uid] = info
-            final_candidates = filtered
         print(f"Found {len(final_candidates)} users for trade type {trade_type['type']}")
         return final_candidates
 
@@ -939,8 +940,14 @@ class RobloxTradingBot:
                 if len(uaids) < required_qty:
                     print(f"Insufficient UAIDs for {name}")
                     return False
-                # Only add the required quantity of UAIDs for this asset
-                user_offer_uaids.extend(uaids[:required_qty])
+                available = [u for u in uaids if u not in self.uaid_on_hold_blacklist]
+                if len(available) < required_qty:
+                    remaining = required_qty - len(available)
+                    fallback = [u for u in uaids if u not in available][:remaining]
+                    chosen = available + fallback
+                else:
+                    chosen = available[:required_qty]
+                user_offer_uaids.extend(chosen)
         
         if not user_offer_uaids:
             print("No UAIDs for your items.")
@@ -1038,7 +1045,7 @@ class RobloxTradingBot:
                                     self.save_sent_trades()
                                     return False
                                 if error.get('code') == 24 and 'on hold' in error.get('message', '').lower():
-                                    print(f"Trade failed for {target_username}: UserAssets on hold")
+                                    print(f"Trade failed for {target_username}: Target user's items are on hold")
                                     return False
                                 if error.get('code') == 14 and 'too many trade requests' in error.get('message', '').lower():
                                     print(f"Trade failed for {target_username}: {retry_response.text}")
@@ -1059,7 +1066,31 @@ class RobloxTradingBot:
                                 self.save_sent_trades()
                                 return False
                             if error.get('code') == 24 and 'on hold' in error.get('message', '').lower():
-                                print(f"Trade failed for {target_username}: UserAssets on hold")
+                                alt_user_offer_uaids = []
+                                for aid, info in offering_items.items():
+                                    uaids = self.user_uaids.get(aid, [])
+                                    qty = info.get('qty', 0)
+                                    alt = uaids[-qty:] if len(uaids) >= qty else uaids
+                                    alt_user_offer_uaids.extend(alt)
+                                if alt_user_offer_uaids and alt_user_offer_uaids != user_offer_uaids:
+                                    alt_payload = {
+                                        "offers": [
+                                            {"userId": self.your_user_id, "userAssetIds": alt_user_offer_uaids, "robux": 0},
+                                            {"userId": target_user_id, "userAssetIds": target_uaids, "robux": 0}
+                                        ]
+                                    }
+                                    alt_response = self.roblox_session.post(url, data=json.dumps(alt_payload), headers=headers)
+                                    if alt_response.status_code == 200:
+                                        data = alt_response.json()
+                                        trade_id = data.get('id')
+                                        self.uaid_on_hold_blacklist.update(user_offer_uaids)
+                                        print(f"Retried with alternate UAIDs; our items were on hold. Trade ID: {trade_id}")
+                                        if user_id_str not in self.sent_trades:
+                                            self.sent_trades[user_id_str] = []
+                                        self.sent_trades[user_id_str].append(trade_type)
+                                        self.save_sent_trades()
+                                        return True
+                                print(f"Trade failed for {target_username}: Target user's items are on hold")
                                 return False
                             if error.get('code') == 14 and 'too many trade requests' in error.get('message', '').lower():
                                 print(f"Trade failed for {target_username}: {response.text}")
@@ -1110,7 +1141,7 @@ class RobloxTradingBot:
                                     self.save_sent_trades()
                                     return False
                                 if error.get('code') == 24 and 'on hold' in error.get('message', '').lower():
-                                    print(f"Trade failed for {target_username}: UserAssets on hold")
+                                    print(f"Trade failed for {target_username}: Target user's items are on hold")
                                     return False
                                 if error.get('code') == 14 and 'too many trade requests' in error.get('message', '').lower():
                                     print(f"Trade failed for {target_username}: {retry_response.text}")
@@ -1217,14 +1248,18 @@ class RobloxTradingBot:
                 time.sleep(5)
 
 def load_trade_configs_from_google_sheets(sheet_id, sheet_name=None):
+    if not sheet_id or not sheet_id.strip():
+        return {}
     url = f"https://docs.google.com/spreadsheets/d/{sheet_id}/gviz/tq?tqx=out:csv"
     if sheet_name:
         url += f"&sheet={quote(sheet_name)}"
     try:
         resp = requests.get(url)
-        rows = []
+        if resp.status_code != 200 or resp.text.lstrip().startswith('<'):
+            return {}
         reader = csv.reader(resp.text.splitlines())
         first = True
+        configs = {}
         for row in reader:
             if not row or all(not (c or '').strip() for c in row):
                 continue
@@ -1240,20 +1275,21 @@ def load_trade_configs_from_google_sheets(sheet_id, sheet_name=None):
                 req = row[2].strip()
                 if not name or (not offer and not req):
                     continue
-                rows.append(f"{name}: {offer} => {req}")
-            elif len(row) == 2:
-                name = row[0].strip()
-                body = row[1].strip()
-                if not name or not body:
-                    continue
-                rows.append(f"{name}: {body}")
-            elif len(row) == 1:
-                body = row[0].strip()
-                if body:
-                    rows.append(body)
-        return rows
+                offering_items = {}
+                required_items = {}
+                for m in re.finditer(r'(\d+)\s*(?:[:x]\s*)?(\d+)?', offer):
+                    aid = int(m.group(1))
+                    qty = int(m.group(2)) if m.group(2) else 1
+                    offering_items[aid] = {'qty': qty}
+                for m in re.finditer(r'(\d+)\s*(?:[:x]\s*)?(\d+)?', req):
+                    aid = int(m.group(1))
+                    qty = int(m.group(2)) if m.group(2) else 1
+                    required_items[aid] = qty
+                if offering_items or required_items:
+                    configs[name] = {'offering_items': offering_items, 'required_items': required_items}
+        return configs
     except Exception:
-        return []
+        return {}
 
 # Usage
 if __name__ == "__main__":
@@ -1278,10 +1314,7 @@ if __name__ == "__main__":
     # Example: Just put 2470750640: 1 and the bot will fetch "Infernal Undead Immortal Sword"
     # =============================================================================
     
-    USE_MAX_TRADER_RAP = True
-    MAX_TRADER_RAP = 200000
-    USE_MAX_TRADER_VALUE = True
-    MAX_TRADER_VALUE = 250000
+
     ONLY_ONE_TRADE_PER_TRADEGROUP = True
     USE_GOOGLE_SHEETS = True
     GOOGLE_SHEETS_SHEET_ID = ""
@@ -1427,16 +1460,14 @@ if __name__ == "__main__":
             }
         },
 }
-    if USE_GOOGLE_SHEETS:
-        TRADE_CONFIGS = load_trade_configs_from_google_sheets(GOOGLE_SHEETS_SHEET_ID, GOOGLE_SHEETS_SHEET_NAME)
+    if USE_GOOGLE_SHEETS and GOOGLE_SHEETS_SHEET_ID:
+        sheet_configs = load_trade_configs_from_google_sheets(GOOGLE_SHEETS_SHEET_ID, GOOGLE_SHEETS_SHEET_NAME)
+        if sheet_configs:
+            TRADE_CONFIGS = sheet_configs
     bot = RobloxTradingBot(
         ROBLOX_COOKIE,
         OPT_SECRET,
         TRADE_CONFIGS,
-        use_max_trader_rap=USE_MAX_TRADER_RAP,
-        max_trader_rap=MAX_TRADER_RAP,
-        use_max_trader_value=USE_MAX_TRADER_VALUE,
-        max_trader_value=MAX_TRADER_VALUE,
         only_one_trade_per_tradegroup=ONLY_ONE_TRADE_PER_TRADEGROUP
     )
     if bot.your_user_id and bot.user_uaids and bot.x_csrf_token:
