@@ -46,6 +46,7 @@ class RobloxTradingBot:
         if self.opt_secret:
             self.validate_opt_secret()
         self.fetch_user_uaids()
+        self.filter_blacklisted_uaids()
         self.trade_types = self.generate_trade_types()
         self.cleanup_old_cache_files()
 
@@ -251,7 +252,8 @@ class RobloxTradingBot:
                         asset_id = item['assetId']
                         # Get ALL UAIDs for offering items, not just up to required quantity
                         if asset_id in all_offering_items:
-                            self.user_uaids.setdefault(asset_id, []).append(item['userAssetId'])
+                            uaid = item['userAssetId']
+                            self.user_uaids.setdefault(asset_id, []).append(uaid)
                     cursor = data.get('nextPageCursor')
                     if not cursor:
                         break
@@ -406,6 +408,61 @@ class RobloxTradingBot:
         except:
             pass
         return 0
+
+    def load_blacklisted_uaids(self):
+        """Load blacklisted UAIDs from cache file"""
+        cache_file = 'caches/blacklisted_uaids.json'
+        try:
+            if os.path.exists(cache_file):
+                with open(cache_file, 'r') as f:
+                    data = json.load(f)
+                    # Convert all UAIDs to strings for consistent comparison
+                    blacklisted = set(str(uaid) for uaid in data.get('blacklisted_uaids', []))
+                    print(f"Loaded {len(blacklisted)} blacklisted UAIDs from cache file")
+                    return blacklisted
+            else:
+                # Create empty cache file if it doesn't exist
+                os.makedirs(os.path.dirname(cache_file), exist_ok=True)
+                with open(cache_file, 'w') as f:
+                    json.dump({'blacklisted_uaids': []}, f, indent=2)
+                print("Created empty blacklisted UAIDs cache file")
+                return set()
+        except (json.JSONDecodeError, Exception) as e:
+            print(f"Warning: Could not load blacklisted UAIDs cache: {e}")
+            return set()
+
+    def filter_blacklisted_uaids(self):
+        """Filter out blacklisted UAIDs from user_uaids after fetching all UAIDs"""
+        print("\nFiltering blacklisted UAIDs...")
+        blacklisted_uaids = self.load_blacklisted_uaids()
+        
+        if not blacklisted_uaids:
+            print("No blacklisted UAIDs found in cache file")
+            return
+        
+        removed_count = 0
+        for asset_id, uaids in self.user_uaids.items():
+            original_count = len(uaids)
+            # Filter out blacklisted UAIDs (convert to string for comparison)
+            filtered_uaids = [uaid for uaid in uaids if str(uaid) not in blacklisted_uaids]
+            removed = original_count - len(filtered_uaids)
+            if removed > 0:
+                removed_count += removed
+                # Get item name from trade configs or cache
+                name = str(asset_id)
+                for config in self.trade_configs.values():
+                    if asset_id in config.get('offering_items', {}):
+                        name = config['offering_items'][asset_id].get('name', str(asset_id))
+                        break
+                if name == str(asset_id) and str(asset_id) in self.item_names_cache:
+                    name = self.item_names_cache[str(asset_id)]
+                print(f"  Removed {removed} blacklisted UAID(s) for {name} (asset {asset_id})")
+            self.user_uaids[asset_id] = filtered_uaids
+        
+        if removed_count > 0:
+            print(f"Filtered out {removed_count} blacklisted UAID(s) total")
+        else:
+            print("No blacklisted UAIDs found in your offering items")
 
     def get_item_owners(self, item_id, page_size=100, min_days=2, max_days=90):
         # Check cache first
@@ -944,11 +1001,9 @@ class RobloxTradingBot:
                     return False
                 available = [u for u in uaids if u not in self.uaid_on_hold_blacklist]
                 if len(available) < required_qty:
-                    remaining = required_qty - len(available)
-                    fallback = [u for u in uaids if u not in available][:remaining]
-                    chosen = available + fallback
-                else:
-                    chosen = available[:required_qty]
+                    print(f"Insufficient non-blacklisted UAIDs for {name} (need {required_qty}, have {len(available)} available)")
+                    return False
+                chosen = available[:required_qty]
                 user_offer_uaids.extend(chosen)
         
         if not user_offer_uaids:
@@ -1047,7 +1102,7 @@ class RobloxTradingBot:
                                     self.save_sent_trades()
                                     return False
                                 if error.get('code') == 24 and 'on hold' in error.get('message', '').lower():
-                                    print(f"Trade failed for {target_username}: Target user's items are on hold")
+                                    print(f"Trade failed for {target_username}: Items are on hold")
                                     return False
                                 if error.get('code') == 14 and 'too many trade requests' in error.get('message', '').lower():
                                     print(f"Trade failed for {target_username}: {retry_response.text}")
@@ -1068,31 +1123,7 @@ class RobloxTradingBot:
                                 self.save_sent_trades()
                                 return False
                             if error.get('code') == 24 and 'on hold' in error.get('message', '').lower():
-                                alt_user_offer_uaids = []
-                                for aid, info in offering_items.items():
-                                    uaids = self.user_uaids.get(aid, [])
-                                    qty = info.get('qty', 0)
-                                    alt = uaids[-qty:] if len(uaids) >= qty else uaids
-                                    alt_user_offer_uaids.extend(alt)
-                                if alt_user_offer_uaids and alt_user_offer_uaids != user_offer_uaids:
-                                    alt_payload = {
-                                        "offers": [
-                                            {"userId": self.your_user_id, "userAssetIds": alt_user_offer_uaids, "robux": 0},
-                                            {"userId": target_user_id, "userAssetIds": target_uaids, "robux": 0}
-                                        ]
-                                    }
-                                    alt_response = self.roblox_session.post(url, data=json.dumps(alt_payload), headers=headers)
-                                    if alt_response.status_code == 200:
-                                        data = alt_response.json()
-                                        trade_id = data.get('id')
-                                        self.uaid_on_hold_blacklist.update(user_offer_uaids)
-                                        print(f"Retried with alternate UAIDs; our items were on hold. Trade ID: {trade_id}")
-                                        if user_id_str not in self.sent_trades:
-                                            self.sent_trades[user_id_str] = []
-                                        self.sent_trades[user_id_str].append(trade_type)
-                                        self.save_sent_trades()
-                                        return True
-                                print(f"Trade failed for {target_username}: Target user's items are on hold")
+                                print(f"Trade failed for {target_username}: Items are on hold")
                                 return False
                             if error.get('code') == 14 and 'too many trade requests' in error.get('message', '').lower():
                                 print(f"Trade failed for {target_username}: {response.text}")
@@ -1143,7 +1174,7 @@ class RobloxTradingBot:
                                     self.save_sent_trades()
                                     return False
                                 if error.get('code') == 24 and 'on hold' in error.get('message', '').lower():
-                                    print(f"Trade failed for {target_username}: Target user's items are on hold")
+                                    print(f"Trade failed for {target_username}: Items are on hold")
                                     return False
                                 if error.get('code') == 14 and 'too many trade requests' in error.get('message', '').lower():
                                     print(f"Trade failed for {target_username}: {retry_response.text}")
