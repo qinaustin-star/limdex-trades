@@ -1186,11 +1186,22 @@ class RobloxTradingBot:
             # Suppress verbose error logging for individual trade failures
             return False
 
-    def run(self, interval=86400):  # Run daily
+    def run(self, interval=86400, max_trades_sent=None):  # Run daily
         print("Starting trading bot...")
+        
+        # Count unique trade groups
+        trade_groups = set()
+        for trade_type in self.trade_types:
+            group, _ = self.parse_trade_group(trade_type['type'])
+            trade_groups.add(group)
+        print(f"Found {len(trade_groups)} unique trade group(s): {', '.join(sorted(trade_groups))}")
+        
         total_trades = sum(len(trade_types) for trade_types in self.sent_trades.values())
         print(f"Loaded {total_trades} previously sent trades across {len(self.sent_trades)} users from {self.sent_trades_file}")
+        if max_trades_sent is not None:
+            print(f"Max trades limit set to: {max_trades_sent}")
         sent_today = 0
+        total_sent_this_run = 0
         day_start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
         consecutive_unknown_errors = 0
         consecutive_too_many_requests = 0
@@ -1230,8 +1241,15 @@ class RobloxTradingBot:
                             trade_result = self.send_trade(user_id, username, candidate_info['uaids'], trade_type_name)
                             if trade_result == True:
                                 sent_today += 1
+                                total_sent_this_run += 1
                                 consecutive_unknown_errors = 0  # Reset error counter on successful trade
                                 consecutive_too_many_requests = 0  # Reset too many requests counter on successful trade
+                                
+                                # Check if we've reached the max trades limit
+                                if max_trades_sent is not None and total_sent_this_run >= max_trades_sent:
+                                    print(f"\nReached max trades limit ({max_trades_sent}). Stopping trade bot.")
+                                    return
+                                
                                 if self.only_one_trade_per_tradegroup:
                                     break
 
@@ -1247,9 +1265,15 @@ class RobloxTradingBot:
                                 trade_result = self.send_trade(user_id, username, candidate_info['uaids'], trade_type_name)
                                 if trade_result == True:
                                     sent_today += 1
+                                    total_sent_this_run += 1
                                     consecutive_unknown_errors = 0
                                     consecutive_too_many_requests = 0
                                     consecutive_trade_limit = 0
+                                    
+                                    # Check if we've reached the max trades limit
+                                    if max_trades_sent is not None and total_sent_this_run >= max_trades_sent:
+                                        print(f"\nReached max trades limit ({max_trades_sent}). Stopping trade bot.")
+                                        return
                             elif trade_result == "TRADE_LIMIT":
                                 consecutive_trade_limit += 1
                                 print(f"  Trade limit error #{consecutive_trade_limit} encountered")
@@ -1327,186 +1351,52 @@ def load_trade_configs_from_google_sheets(sheet_id, sheet_name=None):
 # Usage
 if __name__ == "__main__":
     # INSERT YOUR ROBLOX COOKIE HERE
-    ROBLOX_COOKIE = ""  # Replace with your .ROBLOSECURITY cookie
+    ROBLOX_COOKIE = ""
 
     # INSERT YOUR 2FA OTP SECRET HERE (required for trading)
     OPT_SECRET = ""  # Replace with your 2FA secret
 
     # =============================================================================
-    # TRADE CONFIGURATIONS - Now simplified! Just add IDs and quantities!
-    # =============================================================================
-    # Each trade configuration has a name and contains:
-    # - offering_items: What you're offering (your items) - just asset_id: {'qty': quantity}
-    # - required_items: What you want in return - just asset_id: quantity_needed
-    # 
-    # The bot will automatically:
-    # - Fetch item names from Roblox API
-    # - Generate readable trade descriptions
-    # - Handle all the formatting for you!
-    # 
-    # Example: Just put 2470750640: 1 and the bot will fetch "Infernal Undead Immortal Sword"
+    # CONFIGURATION OPTIONS
     # =============================================================================
     
-
-    ONLY_ONE_TRADE_PER_TRADEGROUP = True
-    USE_GOOGLE_SHEETS = True
+    # Google Sheets Configuration (REQUIRED - Trade configs are loaded from Google Sheets)
     GOOGLE_SHEETS_SHEET_ID = ""
     GOOGLE_SHEETS_SHEET_NAME = ""
-
-    TRADE_CONFIGS = {
-        "Upg1": {
-            "offering_items": {
-                1081300: {'qty': 1},
-                # Add more items you want to offer: asset_id: {'qty': quantity}
-            },
-            "required_items": {
-                928908332: 2,
-                241542424: 2,
-                # Add more items you want: asset_id: quantity_needed
-            }
-        },
-        "Upg2": {
-            "offering_items": {
-                1081300: {'qty': 1},
-                # Add more items you want to offer: asset_id: {'qty': quantity}
-            },
-            "required_items": {
-                1082932: 2,
-                114706745345742: 2,
-                # Add more items you want: asset_id: quantity_needed
-            }
-        },
-        "Upg3": {
-            "offering_items": {
-                1081300: {'qty': 1},
-                # Add more items you want to offer: asset_id: {'qty': quantity}
-            },
-            "required_items": {
-                928908332: 2,
-                114706745345742: 2,
-                # Add more items you want: asset_id: quantity_needed
-            }
-        },
-        "Upg4": {
-            "offering_items": {
-                1081300: {'qty': 1},
-                # Add more items you want to offer: asset_id: {'qty': quantity}
-            },
-            "required_items": {
-                1082932: 2,
-                241542424: 2,
-                # Add more items you want: asset_id: quantity_needed
-            }
-        },
-        "Upg5": {
-            "offering_items": {
-                1081300: {'qty': 1},
-                # Add more items you want to offer: asset_id: {'qty': quantity}
-            },
-            "required_items": {
-                1082932: 1,
-                928908332: 1,
-                241542424: 2,
-                # Add more items you want: asset_id: quantity_needed
-            }
-        },
-        "Upg6": {
-            "offering_items": {
-                1081300: {'qty': 1},
-                # Add more items you want to offer: asset_id: {'qty': quantity}
-            },
-            "required_items": {
-                1082932: 1,
-                928908332: 1,
-                114706745345742: 2,
-                # Add more items you want: asset_id: quantity_needed
-            }
-        },
-        "Upg7": {
-            "offering_items": {
-                1081300: {'qty': 1},
-                # Add more items you want to offer: asset_id: {'qty': quantity}
-            },
-            "required_items": {
-                1082932: 2,
-                114706745345742: 1,
-                241542424: 1,
-                # Add more items you want: asset_id: quantity_needed
-            }
-        },
-        "Upg8": {
-            "offering_items": {
-                1081300: {'qty': 1},
-                # Add more items you want to offer: asset_id: {'qty': quantity}
-            },
-            "required_items": {
-		928908332: 2,
-                114706745345742: 1,
-                241542424: 1,
-                # Add more items you want: asset_id: quantity_needed
-            }
-        },
-        "Upg9": {
-            "offering_items": {
-                1081300: {'qty': 1},
-                # Add more items you want to offer: asset_id: {'qty': quantity}
-            },
-            "required_items": {
-                1082932: 1,
-		928908332: 1,
-                114706745345742: 1,
-                241542424: 1,
-                # Add more items you want: asset_id: quantity_needed
-            }
-        },
-        "Upg10": {
-            "offering_items": {
-                1081300: {'qty': 1},
-                # Add more items you want to offer: asset_id: {'qty': quantity}
-            },
-            "required_items": {
-                583721561: 1,
-		16477149823: 1,
-                # Add more items you want: asset_id: quantity_needed
-            }
-        },
-        "Upg11": {
-            "offering_items": {
-                1081300: {'qty': 1},
-                # Add more items you want to offer: asset_id: {'qty': quantity}
-            },
-            "required_items": {
-                583721561: 1,
-		564449640: 1,
-                # Add more items you want: asset_id: quantity_needed
-            }
-        },
-        "Upg12": {
-            "offering_items": {
-                1081300: {'qty': 1},
-                # Add more items you want to offer: asset_id: {'qty': quantity}
-            },
-            "required_items": {
-                583721561: 1,
-		9255011: 1,
-                # Add more items you want: asset_id: quantity_needed
-            }
-        },
-}
-    if USE_GOOGLE_SHEETS and GOOGLE_SHEETS_SHEET_ID:
+    
+    # Trading Options
+    ONLY_ONE_TRADE_PER_TRADEGROUP = True
+    
+    # Max Trades Limit (set to None for unlimited, or a number to stop after that many successful trades)
+    MAX_TRADES_SENT = 80  # Example: 10 to stop after 10 trades, None for unlimited
+    
+    # =============================================================================
+    
+    # Load trade configurations from Google Sheets
+    TRADE_CONFIGS = {}
+    if GOOGLE_SHEETS_SHEET_ID:
         sheet_configs = load_trade_configs_from_google_sheets(GOOGLE_SHEETS_SHEET_ID, GOOGLE_SHEETS_SHEET_NAME)
         if sheet_configs:
             TRADE_CONFIGS = sheet_configs
-    bot = RobloxTradingBot(
-        ROBLOX_COOKIE,
-        OPT_SECRET,
-        TRADE_CONFIGS,
-        only_one_trade_per_tradegroup=ONLY_ONE_TRADE_PER_TRADEGROUP
-    )
-    if bot.your_user_id and bot.user_uaids and bot.x_csrf_token:
-        bot.run()
+            print(f"Loaded {len(sheet_configs)} trade configurations from Google Sheets")
+        else:
+            print("Warning: No trade configurations loaded from Google Sheets. Please check your sheet ID and name.")
     else:
-        print("Setup incomplete.")
+        print("Error: GOOGLE_SHEETS_SHEET_ID is required. Please set it in the configuration section.")
+    
+    if not TRADE_CONFIGS:
+        print("Error: No trade configurations available. Cannot start bot.")
+    else:
+        bot = RobloxTradingBot(
+            ROBLOX_COOKIE,
+            OPT_SECRET,
+            TRADE_CONFIGS,
+            only_one_trade_per_tradegroup=ONLY_ONE_TRADE_PER_TRADEGROUP
+        )
+        if bot.your_user_id and bot.user_uaids and bot.x_csrf_token:
+            bot.run(max_trades_sent=MAX_TRADES_SENT)
+        else:
+            print("Setup incomplete.")
     
     # Pause so you can see the output when running from File Explorer
     input("\nPress Enter to exit...")
