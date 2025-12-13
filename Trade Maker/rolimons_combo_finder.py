@@ -93,7 +93,7 @@ class RolimonsComboFinder:
         self.verbose = verbose
         
         self.items: Dict[int, dict] = {}  # item_id -> item data
-        self.results: List[Tuple[int, List[int]]] = []  # (combo_size, [item_ids])
+        self.results: List[Tuple[int, List[int]]] = []  # (total_items, [item_ids])
     
     def log(self, message: str) -> None:
         """Print message if verbose mode is enabled."""
@@ -263,7 +263,9 @@ class RolimonsComboFinder:
                 if total_value == target:
                     # Extract item IDs and sort them
                     item_ids = sorted([item["id"] for item in combo])
-                    self.results.append((combo_size, item_ids))
+                    # Store with TOTAL item count (len of list), not unique item count
+                    total_items = len(item_ids)  # This is the TOTAL items, not unique
+                    self.results.append((total_items, item_ids))
                     combo_count += 1
             
             self.log(f"  Found {combo_count} matching {combo_size}-item combinations")
@@ -304,10 +306,10 @@ class RolimonsComboFinder:
         """
         formatted = []
         
-        # Sort results: by combo size first, then by item IDs
+        # Sort results: by TOTAL item count first (2, 3, 4), then by item IDs
         sorted_results = sorted(self.results, key=lambda x: (x[0], x[1]))
         
-        for combo_size, item_ids in sorted_results:
+        for total_items, item_ids in sorted_results:
             formatted.append(self.format_combination(item_ids))
         
         return formatted
@@ -321,11 +323,12 @@ class RolimonsComboFinder:
         """
         with open(filename, 'w', newline='', encoding='utf-8') as f:
             writer = csv.writer(f)
-            writer.writerow(["combo_size", "item_ids", "formatted", "total_value", "item_names"])
+            writer.writerow(["total_items", "item_ids", "formatted", "total_value", "item_names"])
             
-            for combo_size, item_ids in sorted(self.results, key=lambda x: (x[0], x[1])):
+            for total_items, item_ids in sorted(self.results, key=lambda x: (x[0], x[1])):
                 formatted = self.format_combination(item_ids)
-                total_value = self.targets[combo_size]
+                # total_items is len(item_ids) - the TOTAL count, not unique count
+                total_value = self.targets[total_items]
                 
                 # Get item names
                 names = []
@@ -340,7 +343,7 @@ class RolimonsComboFinder:
                         names.append(name)
                 
                 writer.writerow([
-                    combo_size,
+                    total_items,  # TOTAL item count (len of item_ids list)
                     ";".join(map(str, item_ids)),
                     formatted,
                     total_value,
@@ -362,7 +365,7 @@ class RolimonsComboFinder:
             "combinations": []
         }
         
-        for combo_size, item_ids in sorted(self.results, key=lambda x: (x[0], x[1])):
+        for total_items, item_ids in sorted(self.results, key=lambda x: (x[0], x[1])):
             counts = Counter(item_ids)
             items_detail = []
             
@@ -376,9 +379,10 @@ class RolimonsComboFinder:
                 })
             
             export_data["combinations"].append({
-                "combo_size": combo_size,
+                "total_items": total_items,  # TOTAL item count (len of item_ids), not unique count
+                "unique_items": len(counts),  # Number of unique/different items
                 "formatted": self.format_combination(item_ids),
-                "total_value": self.targets[combo_size],
+                "total_value": self.targets[total_items],
                 "items": items_detail
             })
         
@@ -412,88 +416,119 @@ class RolimonsComboFinder:
         return self.get_formatted_results()
 
 
+def load_config(config_path: str = None) -> dict:
+    """
+    Load configuration from JSON file.
+    
+    Args:
+        config_path: Path to config file. If None, looks for config.json in same directory.
+        
+    Returns:
+        Configuration dictionary
+    """
+    import os
+    
+    if config_path is None:
+        # Look for config.json in same directory as script
+        script_dir = os.path.dirname(os.path.abspath(__file__))
+        config_path = os.path.join(script_dir, "config.json")
+    
+    if not os.path.exists(config_path):
+        print(f"Error: Config file not found at {config_path}")
+        print("Creating default config.json...")
+        
+        default_config = {
+            "targets": {
+                "2_items": 24000,
+                "3_items": 24000,
+                "4_items": 32000
+            },
+            "blacklisted_ids": [],
+            "include_unassigned_demand": False,
+            "export": {
+                "csv_file": "results.csv",
+                "json_file": "results.json"
+            }
+        }
+        
+        with open(config_path, 'w', encoding='utf-8') as f:
+            json.dump(default_config, f, indent=4)
+        
+        print(f"Created {config_path} with default values. Please edit and run again.")
+        return None
+    
+    try:
+        with open(config_path, 'r', encoding='utf-8') as f:
+            config = json.load(f)
+        return config
+    except json.JSONDecodeError as e:
+        print(f"Error: Invalid JSON in config file: {e}")
+        return None
+    except Exception as e:
+        print(f"Error reading config file: {e}")
+        return None
+
+
 def main():
-    """Main entry point with CLI argument parsing."""
-    parser = argparse.ArgumentParser(
-        description="Find Rolimons item combinations matching target values",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="""
-Examples:
-  python rolimons_combo_finder.py --target2 24000 --target3 24000 --target4 32000
-  python rolimons_combo_finder.py --target2 10000 --target3 15000 --target4 20000 --blacklist 123456 789012
-  python rolimons_combo_finder.py --target2 24000 --target3 24000 --target4 32000 --export-csv results.csv --export-json results.json
-        """
-    )
+    """Main entry point - loads settings from config.json."""
+    import os
     
-    parser.add_argument(
-        "--target2", "-t2",
-        type=int,
-        required=True,
-        help="Target value for 2-item combinations"
-    )
-    parser.add_argument(
-        "--target3", "-t3",
-        type=int,
-        required=True,
-        help="Target value for 3-item combinations"
-    )
-    parser.add_argument(
-        "--target4", "-t4",
-        type=int,
-        required=True,
-        help="Target value for 4-item combinations"
-    )
-    parser.add_argument(
-        "--blacklist", "-b",
-        type=int,
-        nargs="+",
-        default=[],
-        help="Item IDs to exclude from combinations"
-    )
-    parser.add_argument(
-        "--include-unassigned",
-        action="store_true",
-        help="Include items with unassigned demand (excluded by default)"
-    )
-    parser.add_argument(
-        "--export-csv",
-        type=str,
-        metavar="FILE",
-        help="Export results to CSV file"
-    )
-    parser.add_argument(
-        "--export-json",
-        type=str,
-        metavar="FILE",
-        help="Export results to JSON file"
-    )
-    parser.add_argument(
-        "--quiet", "-q",
-        action="store_true",
-        help="Suppress progress output (only show results)"
-    )
+    print("=" * 60)
+    print("  Rolimons Item Combination Finder")
+    print("=" * 60)
     
-    args = parser.parse_args()
+    # Load configuration
+    config = load_config()
+    if config is None:
+        return 1
+    
+    # Extract settings from config
+    targets = config.get("targets", {})
+    target_2 = targets.get("2_items", 24000)
+    target_3 = targets.get("3_items", 24000)
+    target_4 = targets.get("4_items", 32000)
+    
+    blacklist = config.get("blacklisted_ids", [])
+    include_unassigned = config.get("include_unassigned_demand", False)
+    
+    export_settings = config.get("export", {})
+    csv_file = export_settings.get("csv_file", "")
+    json_file = export_settings.get("json_file", "")
+    
+    # Print loaded settings
+    print(f"\nLoaded settings from config.json:")
+    print(f"  Target for 2 items: {target_2:,}")
+    print(f"  Target for 3 items: {target_3:,}")
+    print(f"  Target for 4 items: {target_4:,}")
+    print(f"  Blacklisted IDs: {blacklist if blacklist else 'None'}")
+    print(f"  Include unassigned demand: {include_unassigned}")
+    print(f"  Export CSV: {csv_file if csv_file else 'Disabled'}")
+    print(f"  Export JSON: {json_file if json_file else 'Disabled'}")
+    print()
     
     # Create finder instance
     finder = RolimonsComboFinder(
-        target_2_items=args.target2,
-        target_3_items=args.target3,
-        target_4_items=args.target4,
-        blacklisted_ids=args.blacklist,
-        include_unassigned_demand=args.include_unassigned,
-        verbose=not args.quiet
+        target_2_items=target_2,
+        target_3_items=target_3,
+        target_4_items=target_4,
+        blacklisted_ids=blacklist,
+        include_unassigned_demand=include_unassigned,
+        verbose=True
     )
     
     # Run the finder
     results = finder.run()
     
-    # Export if requested
-    if args.export_csv:
-        finder.export_csv(args.export_csv)
+    # Export if configured
+    script_dir = os.path.dirname(os.path.abspath(__file__))
     
-    if args.export_json:
-        finder.export_json(args.export_json)
+    if csv_file:
+        csv_path = os.path.join(script_dir, csv_file) if not os.path.isabs(csv_file) else csv_file
+        finder.export_csv(csv_path)
+    
+    if json_file:
+        json_path = os.path.join(script_dir, json_file) if not os.path.isabs(json_file) else json_file
+        finder.export_json(json_path)
     
     # Print results
     if results:
@@ -511,3 +546,4 @@ Examples:
 
 if __name__ == "__main__":
     sys.exit(main())
+
