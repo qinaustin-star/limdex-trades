@@ -6,6 +6,7 @@ import os
 import base64
 import pyotp  # pip install pyotp
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import Select
@@ -288,20 +289,16 @@ class RobloxTradingBot:
                     offering_items_desc.append(f"{qty}x {name}")
                 else:
                     offering_items_desc.append(name)
-            
+            offer_robux = config.get('offering_robux', 0)
+            if offer_robux:
+                offering_items_desc.append(f"Robux {offer_robux}")
             offering_desc = " + ".join(offering_items_desc)
-            
-            # Get item names for required items from trade configs and cache
             required_items_desc = []
             for item_id, qty in required_items.items():
-                # Look for the item name in cache first, then trade configs
-                item_name = str(item_id)  # Default to ID if name not found
-                
-                # Check cache first
+                item_name = str(item_id)
                 if str(item_id) in self.item_names_cache:
                     item_name = self.item_names_cache[str(item_id)]
                 else:
-                    # Look for the item name in any trade config that has this required item
                     for config in self.trade_configs.values():
                         if 'offering_items' in config:
                             for asset_id, item_info in config['offering_items'].items():
@@ -310,14 +307,14 @@ class RobloxTradingBot:
                                     break
                             if item_name != str(item_id):
                                 break
-                
                 if qty > 1:
                     required_items_desc.append(f"{qty}x {item_name}")
                 else:
                     required_items_desc.append(item_name)
-            
+            req_robux = config.get('required_robux', 0)
+            if req_robux:
+                required_items_desc.append(f"Robux {req_robux}")
             required_desc = ", ".join(required_items_desc)
-            
             trade_types.append({
                 'type': config_name,
                 'config_name': config_name,
@@ -387,7 +384,26 @@ class RobloxTradingBot:
                     return
 
     def parse_owned_duration(self, text):
-        text = text.lower().strip()
+        text = text.strip()
+        # Handle ISO timestamp (from API)
+        if 'T' in text and text.endswith('Z'):
+            try:
+                # Remove Z and truncate microseconds if needed for simple parsing
+                # Python 3.7+ fromisoformat handles some of this but let's be safe
+                clean_time = text.replace('Z', '')
+                # Handle fractional seconds if present
+                if '.' in clean_time:
+                    clean_time = clean_time.split('.')[0]
+                
+                dt = datetime.fromisoformat(clean_time)
+                delta = datetime.utcnow() - dt
+                return delta.total_seconds() / 86400.0  # Convert seconds to days
+            except Exception as e:
+                print(f"Error parsing ISO timestamp {text}: {e}")
+                pass
+                
+        # Handle "X days ago" format (legacy/Selenium)
+        text = text.lower()
         try:
             if 'ago' in text:
                 parts = text.split()
@@ -464,132 +480,125 @@ class RobloxTradingBot:
         else:
             print("No blacklisted UAIDs found in your offering items")
 
-    def get_item_owners(self, item_id, page_size=100, min_days=2, max_days=90):
+    def get_item_owners(self, item_id, page_size=100, min_days=2, max_days=90, max_users=None, required_qty=1):
         # Check cache first
         cache_file = f"caches/item caches/owners_cache_{item_id}.json"
-        if os.path.exists(cache_file):
+        if max_users is None and os.path.exists(cache_file):
             try:
                 with open(cache_file, 'r') as f:
                     cache_data = json.load(f)
                     cache_time = cache_data.get('timestamp', 0)
                     current_time = time.time()
-                    
-                    # Check if cache is still valid (1 hour TTL)
-                    if current_time - cache_time < 3600:  # 1 hour = 3600 seconds
+                    if current_time - cache_time < 3600:
                         print(f"Using cached data for item {item_id} (age: {(current_time - cache_time)/60:.1f} minutes)")
                         return cache_data.get('owners', [])
                     else:
                         print(f"Cache expired for item {item_id}, re-scraping...")
-            except (json.JSONDecodeError, KeyError) as e:
+            except (json.JSONDecodeError, KeyError):
                 print(f"Cache file corrupted for item {item_id}, re-scraping...")
         
-        # Cache miss or expired, scrape fresh data
-        options = Options()
-        options.add_argument("--headless")
-        options.add_argument("--disable-gpu")
-        driver = webdriver.Chrome(service=Service(ChromeDriverManager().install()), options=options)
+        # Cache miss or expired, fetch via API
+        print(f"Scraping owners for item {item_id} via API...")
+        owners = []
+        user_items = defaultdict(list)
+        eligible_users = set()
+        cursor = ''
+        
         try:
-            print(f"Scraping owners for item {item_id}...")
-            driver.get(f"https://www.rolimons.com/item/{item_id}")
-            time.sleep(2)
-
-            # Click owners tab
-            try:
-                owners_tab = driver.find_element(By.ID, 'bc_owner_table_tab_button')
-                owners_tab.find_element(By.TAG_NAME, 'a').click()
-                time.sleep(2)
-            except:
-                print("Could not find owners tab.")
-                driver.quit()
-                return []
-
-            # Set page size
-            try:
-                size_select = Select(driver.find_element(By.NAME, 'bc_owners_table_length'))
-                size_select.select_by_value(str(page_size))
-                time.sleep(2)
-                selected_size = size_select.first_selected_option.get_attribute('value')
-                print(f"Page size set to {selected_size} entries.")
-            except:
-                print("Could not set page size. Defaulting to Rolimons' setting (possibly 10).")
-
-            owners = []
-            page_num = 1
             while True:
-                print(f"Scraping page {page_num} for item {item_id}...")
-                page_owners_added = 0
-                try:
-                    rows = driver.find_elements(By.XPATH, '//table[@id="bc_owners_table"]//tbody//tr')
-                    if not rows:
-                        print(f"No rows found on page {page_num} for item {item_id}.")
-                        break
-                    # Check first row's "Owned Since" to decide if we should stop
-                    first_row_cols = rows[0].find_elements(By.TAG_NAME, 'td')
-                    if len(first_row_cols) >= 7:
-                        first_owned_since = first_row_cols[4].text.strip()
-                        first_days_owned = self.parse_owned_duration(first_owned_since)
-                        if first_days_owned >= max_days:
-                            print(f"Stopping scraping for item {item_id}: First owner on page {page_num} owned for {first_owned_since} ({first_days_owned:.1f} days).")
+                url = f"https://inventory.roblox.com/v2/assets/{item_id}/owners?limit={page_size}&sortOrder=Desc"
+                if cursor:
+                    url += f"&cursor={cursor}"
+                
+                response = self.roblox_session.get(url)
+                if response.status_code == 429:
+                    print("  Rate limited (429). Waiting 5 seconds...")
+                    time.sleep(5)
+                    continue
+                
+                if response.status_code != 200:
+                    print(f"  Error fetching owners: {response.status_code}")
+                    break
+                    
+                data = response.json()
+                items = data.get('data', [])
+                if not items:
+                    break
+                
+                # Check if we should stop fetching based on the 'newest' item on this page
+                # User requested to remove this optimization as data might not be chronological
+                # and to ensure we scan everything.
+                
+                for item in items:
+                    # Skip if no owner info (e.g. invalid or hidden)
+                    if not item.get('owner'):
+                        continue
+                        
+                    owner_data = item['owner']
+                    if owner_data.get('type') != 'User':
+                        continue
+                        
+                    updated = item.get('updated') # ISO String
+                    if not updated:
+                        continue
+                        
+                    days_owned = self.parse_owned_duration(updated)
+                    
+                    if days_owned >= max_days:
+                        continue
+                        
+                    if days_owned < min_days:
+                        continue
+                        
+                    user_id = owner_data.get('id')
+                    username = owner_data.get('name')
+                    uaid = str(item.get('id'))
+                    serial = str(item.get('serialNumber')) if item.get('serialNumber') else None
+                    
+                    # Validate Trade Status
+                    if not self.check_trade_status(user_id):
+                        continue
+                    
+                    owners.append({
+                        'user_id': user_id,
+                        'username': username,
+                        'owned_since': updated, # Store raw ISO
+                        'serial': serial,
+                        'uaid': uaid,
+                        'last_online': "Unknown"
+                    })
+                    
+                    user_items[user_id].append(uaid)
+                    if len(user_items[user_id]) >= required_qty:
+                        eligible_users.add(user_id)
+                        if max_users is not None and len(eligible_users) >= max_users:
+                            print("Reached eligible user limit...")
+                            # stop outer loop
+                            cursor = None 
                             break
-                    for row in rows:
-                        cols = row.find_elements(By.TAG_NAME, 'td')
-                        if len(cols) < 7:
-                            continue
-                        serial = cols[2].text.strip()
-                        owner_link = cols[1].find_element(By.TAG_NAME, 'a')
-                        username = owner_link.text.strip()
-                        user_id_str = owner_link.get_attribute('href').split('/')[-1]
-                        user_id = int(user_id_str)
-                        last_online_text = cols[3].text.strip()
-                        owned_since_text = cols[4].text.strip()
-                        uaid = cols[5].find_element(By.TAG_NAME, 'a').text.strip()
-                        last_online_days = self.parse_owned_duration(last_online_text)
-                        if last_online_days > 14:
-                            continue
-                        days_owned = self.parse_owned_duration(owned_since_text)
-                        if min_days <= days_owned < max_days:
-                            owners.append({
-                                'user_id': user_id,
-                                'username': username,
-                                'owned_since': owned_since_text,
-                                'serial': serial,
-                                'uaid': uaid,
-                                'last_online': last_online_text
-                            })
-                            page_owners_added += 1
-                    if page_owners_added == 0:
-                        print(f"No valid owners added on page {page_num} for item {item_id}.")
-                    page_num += 1
-                except Exception as e:
-                    print(f"Error parsing table on page {page_num}: {e}")
+                            
+                cursor = data.get('nextPageCursor')
+                if not cursor:
                     break
-
-                try:
-                    next_btn = driver.find_element(By.ID, 'bc_owners_table_next')
-                    if 'disabled' in next_btn.get_attribute('class'):
-                        print(f"No more pages for item {item_id}.")
-                        break
-                    next_btn.find_element(By.TAG_NAME, 'a').click()
-                    time.sleep(2)
-                except:
-                    print(f"Could not navigate to next page for item {item_id}.")
-                    break
-        finally:
-            driver.quit()
-        
-        # Save to cache
-        try:
-            cache_data = {
-                'timestamp': time.time(),
-                'owners': owners
-            }
-            with open(cache_file, 'w') as f:
-                json.dump(cache_data, f)
-            print(f"Cached {len(owners)} owners for item {item_id}")
+                    
+                # Small delay to be nice to API
+                time.sleep(0.1)
+                
         except Exception as e:
-            print(f"Failed to cache data for item {item_id}: {e}")
+            print(f"Error fetching owners for item {item_id}: {e}")
         
-        print(f"Scraped {len(owners)} owners for item {item_id}.")
+        if max_users is None:
+            try:
+                cache_data = {
+                    'timestamp': time.time(),
+                    'owners': owners
+                }
+                with open(cache_file, 'w') as f:
+                    json.dump(cache_data, f)
+            except Exception as e:
+                print(f"Failed to cache data for item {item_id}: {e}")
+                
+        print(f"Found {len(owners)} valid owners for item {item_id}.")
         return owners
 
     def get_player_details(self, user_id):
@@ -626,6 +635,42 @@ class RobloxTradingBot:
             pass
         return {}
 
+    def check_trade_status(self, user_id):
+        """Check if we can trade with a user using the dedicated API endpoint"""
+        if not hasattr(self, '_trade_status_cache'):
+            self._trade_status_cache = {}
+        
+        if user_id in self._trade_status_cache:
+            return self._trade_status_cache[user_id]
+            
+        url = f"https://trades.roblox.com/v2/users/{user_id}/can-trade-with"
+        retries = 3
+        for attempt in range(retries):
+            try:
+                response = self.roblox_session.get(url)
+                if response.status_code == 200:
+                    data = response.json()
+                    can_trade = data.get('canTrade', False)
+                    self._trade_status_cache[user_id] = can_trade
+                    if not can_trade:
+                        pass
+                    return can_trade
+                elif response.status_code == 429:
+                    wait_time = (attempt + 1) * 2  # 2s, 4s, 6s
+                    print(f"Rate limited (429) checking trade status. Waiting {wait_time}s...")
+                    time.sleep(wait_time)
+                    continue
+                else:
+                    print(f"Error checking trade status for {user_id}: {response.status_code}")
+                    # If it's not a rate limit, probably don't retry? 
+                    # 5xx might be worth retrying but 4xx (auth/perm) is likely permanent.
+                    break
+            except Exception as e:
+                print(f"Exception checking trade status for {user_id}: {e}")
+                time.sleep(1) # Wait a bit on exception before retry
+        
+        return False
+
 
 
 
@@ -640,10 +685,16 @@ class RobloxTradingBot:
         """Find candidates for a specific trade type"""
         required_items = trade_type['required_items']
         candidates_set = None
-        all_filtered_users = {}  # Store all users from all items
+        all_filtered_users = {}
+        single_item = len(required_items) == 1
         
+        # Process each item
         for asset_id, qty in required_items.items():
-            owners = self.get_item_owners(asset_id)
+            if single_item:
+                owners = self.get_item_owners(asset_id, max_users=100, required_qty=qty)
+            else:
+                owners = self.get_item_owners(asset_id, max_users=None, required_qty=qty)
+            
             user_groups = defaultdict(list)
             for o in owners:
                 user_groups[o['user_id']].append({
@@ -652,9 +703,11 @@ class RobloxTradingBot:
                     'uaid': o['uaid'],
                     'owned_since': o['owned_since']
                 })
+            
             filtered_users = {}
             for u, g in user_groups.items():
-                if len(g) >= qty and all(item['days'] >= 2 and item['days'] < 90 for item in g):
+                # Note: get_item_owners already filters by days/trade status, but we keep this aggregation logic
+                if len(g) >= qty:
                     # Sort by owned duration (oldest first) and take the required quantity
                     sorted_items = sorted(g, key=lambda x: x['days'], reverse=True)
                     filtered_users[u] = {
@@ -990,6 +1043,8 @@ class RobloxTradingBot:
         
         config_name = trade_type_info['config_name']
         offering_items = self.trade_configs[config_name]['offering_items']
+        offer_robux = self.trade_configs[config_name].get('offering_robux', 0)
+        req_robux = self.trade_configs[config_name].get('required_robux', 0)
         
         user_offer_uaids = []
         for asset_id, uaids in self.user_uaids.items():
@@ -1015,12 +1070,12 @@ class RobloxTradingBot:
                 {
                     "userId": self.your_user_id,
                     "userAssetIds": user_offer_uaids,
-                    "robux": 0
+                    "robux": offer_robux
                 },
                 {
                     "userId": target_user_id,
                     "userAssetIds": target_uaids,
-                    "robux": 0
+                    "robux": req_robux
                 }
             ]
         }
@@ -1334,16 +1389,24 @@ def load_trade_configs_from_google_sheets(sheet_id, sheet_name=None):
                     continue
                 offering_items = {}
                 required_items = {}
-                for m in re.finditer(r'(\d+)\s*(?:[:x]\s*)?(\d+)?', offer):
+                offering_robux = 0
+                required_robux = 0
+                for m in re.finditer(r'robux\s*[:x]?\s*(\d+)', offer, re.IGNORECASE):
+                    offering_robux += int(m.group(1))
+                for m in re.finditer(r'robux\s*[:x]?\s*(\d+)', req, re.IGNORECASE):
+                    required_robux += int(m.group(1))
+                offer_clean = re.sub(r'robux\s*[:x]?\s*\d+', '', offer, flags=re.IGNORECASE)
+                req_clean = re.sub(r'robux\s*[:x]?\s*\d+', '', req, flags=re.IGNORECASE)
+                for m in re.finditer(r'(\d+)\s*(?:[:x]\s*)?(\d+)?', offer_clean):
                     aid = int(m.group(1))
                     qty = int(m.group(2)) if m.group(2) else 1
                     offering_items[aid] = {'qty': qty}
-                for m in re.finditer(r'(\d+)\s*(?:[:x]\s*)?(\d+)?', req):
+                for m in re.finditer(r'(\d+)\s*(?:[:x]\s*)?(\d+)?', req_clean):
                     aid = int(m.group(1))
                     qty = int(m.group(2)) if m.group(2) else 1
                     required_items[aid] = qty
-                if offering_items or required_items:
-                    configs[name] = {'offering_items': offering_items, 'required_items': required_items}
+                if offering_items or required_items or offering_robux or required_robux:
+                    configs[name] = {'offering_items': offering_items, 'required_items': required_items, 'offering_robux': offering_robux, 'required_robux': required_robux}
         return configs
     except Exception:
         return {}
@@ -1360,7 +1423,7 @@ if __name__ == "__main__":
     # CONFIGURATION OPTIONS
     # =============================================================================
     
-    # Google Sheets Configuration (REQUIRED - Trade configs are loaded from Google Sheets)
+    # Google Sheets Configuration
     GOOGLE_SHEETS_SHEET_ID = ""
     GOOGLE_SHEETS_SHEET_NAME = ""
     
