@@ -314,82 +314,52 @@ class RolimonsComboFinder:
         
         return formatted
     
-    def export_csv(self, filename: str) -> None:
+    def export_ids_json(self, filename: str) -> None:
         """
-        Export results to a CSV file.
+        Export results to a JSON file with IDs only.
         
         Args:
             filename: Output filename
         """
-        with open(filename, 'w', newline='', encoding='utf-8') as f:
-            writer = csv.writer(f)
-            writer.writerow(["total_items", "item_ids", "formatted", "total_value", "item_names"])
-            
-            for total_items, item_ids in sorted(self.results, key=lambda x: (x[0], x[1])):
-                formatted = self.format_combination(item_ids)
-                # total_items is len(item_ids) - the TOTAL count, not unique count
-                total_value = self.targets[total_items]
-                
-                # Get item names
-                names = []
-                counts = Counter(item_ids)
-                for item_id in sorted(counts.keys()):
-                    item = self.items.get(item_id, {})
-                    name = item.get("name", "Unknown")
-                    count = counts[item_id]
-                    if count > 1:
-                        names.append(f"{name} x {count}")
-                    else:
-                        names.append(name)
-                
-                writer.writerow([
-                    total_items,  # TOTAL item count (len of item_ids list)
-                    ";".join(map(str, item_ids)),
-                    formatted,
-                    total_value,
-                    "; ".join(names)
-                ])
-        
-        self.log(f"Exported {len(self.results)} combinations to {filename}")
-    
-    def export_json(self, filename: str) -> None:
-        """
-        Export results to a JSON file.
-        
-        Args:
-            filename: Output filename
-        """
-        export_data = {
-            "targets": self.targets,
-            "total_combinations": len(self.results),
-            "combinations": []
-        }
+        export_data = []
         
         for total_items, item_ids in sorted(self.results, key=lambda x: (x[0], x[1])):
-            counts = Counter(item_ids)
-            items_detail = []
-            
-            for item_id in sorted(counts.keys()):
-                item = self.items.get(item_id, {})
-                items_detail.append({
-                    "id": item_id,
-                    "name": item.get("name", "Unknown"),
-                    "value": item.get("value", 0),
-                    "count": counts[item_id]
-                })
-            
-            export_data["combinations"].append({
-                "total_items": total_items,  # TOTAL item count (len of item_ids), not unique count
-                "unique_items": len(counts),  # Number of unique/different items
-                "formatted": self.format_combination(item_ids),
-                "total_value": self.targets[total_items],
-                "items": items_detail
-            })
+            # Format as "id x count" or just "id"
+            export_data.append(self.format_combination(item_ids))
         
         with open(filename, 'w', encoding='utf-8') as f:
             json.dump(export_data, f, indent=2)
         
-        self.log(f"Exported {len(self.results)} combinations to {filename}")
+        self.log(f"Exported {len(self.results)} combinations (IDs) to {filename}")
+    
+    def export_names_json(self, filename: str) -> None:
+        """
+        Export results to a JSON file with names only.
+        
+        Args:
+            filename: Output filename
+        """
+        export_data = []
+        
+        for total_items, item_ids in sorted(self.results, key=lambda x: (x[0], x[1])):
+            counts = Counter(item_ids)
+            parts = []
+            
+            for item_id in sorted(counts.keys()):
+                item = self.items.get(item_id, {})
+                name = item.get("name", "Unknown")
+                count = counts[item_id]
+                if count > 1:
+                    parts.append(f"{name} x {count}")
+                else:
+                    parts.append(name)
+            
+            export_data.append(", ".join(parts))
+        
+        with open(filename, 'w', encoding='utf-8') as f:
+            json.dump(export_data, f, indent=2)
+        
+        self.log(f"Exported {len(self.results)} combinations (names) to {filename}")
     
     def run(self) -> List[str]:
         """
@@ -492,8 +462,8 @@ def main():
     include_unassigned = config.get("include_unassigned_demand", False)
     
     export_settings = config.get("export", {})
-    csv_file = export_settings.get("csv_file", "")
-    json_file = export_settings.get("json_file", "")
+    ids_file = export_settings.get("ids_file", "")
+    names_file = export_settings.get("names_file", "")
     
     # Print loaded settings
     print(f"\nLoaded settings from config.json:")
@@ -502,8 +472,8 @@ def main():
     print(f"  Target for 4 items: {target_4:,}")
     print(f"  Blacklisted IDs: {blacklist if blacklist else 'None'}")
     print(f"  Include unassigned demand: {include_unassigned}")
-    print(f"  Export CSV: {csv_file if csv_file else 'Disabled'}")
-    print(f"  Export JSON: {json_file if json_file else 'Disabled'}")
+    print(f"  Export IDs JSON: {ids_file if ids_file else 'Disabled'}")
+    print(f"  Export Names JSON: {names_file if names_file else 'Disabled'}")
     print()
     
     # Create finder instance
@@ -522,13 +492,13 @@ def main():
     # Export if configured
     script_dir = os.path.dirname(os.path.abspath(__file__))
     
-    if csv_file:
-        csv_path = os.path.join(script_dir, csv_file) if not os.path.isabs(csv_file) else csv_file
-        finder.export_csv(csv_path)
+    if ids_file:
+        ids_path = os.path.join(script_dir, ids_file) if not os.path.isabs(ids_file) else ids_file
+        finder.export_ids_json(ids_path)
     
-    if json_file:
-        json_path = os.path.join(script_dir, json_file) if not os.path.isabs(json_file) else json_file
-        finder.export_json(json_path)
+    if names_file:
+        names_path = os.path.join(script_dir, names_file) if not os.path.isabs(names_file) else names_file
+        finder.export_names_json(names_path)
     
     # Print results
     if results:
