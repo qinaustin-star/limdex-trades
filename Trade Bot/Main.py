@@ -49,6 +49,12 @@ class RobloxTradingBot:
         self.filter_blacklisted_uaids()
         self.trade_types = self.generate_trade_types()
         self.cleanup_old_cache_files()
+        
+        # Temporary in-memory cache for items with max_users (only for current run)
+        self.temp_owners_cache = {}  # {item_id: [owners]}
+        
+        # Analyze which items are requested with and without max_users
+        self.item_max_users_status = self.analyze_item_max_users_status()
 
     def auto_fetch_item_names(self):
         """Automatically fetch item names for asset IDs in trade configurations with rate limit protection"""
@@ -184,8 +190,6 @@ class RobloxTradingBot:
                 json.dump(self.item_names_cache, f, indent=2)
         except Exception as e:
             print(f"Warning: Could not save item names cache: {e}")
-
-
 
     def validate_opt_secret(self):
         if not re.match(r'^[A-Z2-7]+=*$', self.opt_secret):
@@ -345,8 +349,6 @@ class RobloxTradingBot:
             print(f"Error loading sent_trades.json: {e}")
         return {}
 
-
-
     def save_sent_trades(self):
         max_retries = 3
         for attempt in range(max_retries):
@@ -461,7 +463,48 @@ class RobloxTradingBot:
             print("No blacklisted UAIDs found in your offering items")
 
     def get_item_owners(self, item_id, page_size=100, min_days=2, max_days=90, max_users=None, required_qty=1):
-        # Check cache first
+        # Determine if this item appears in both single-item and multi-item trades
+        item_in_both = item_id in self.item_max_users_status['in_both']
+        item_only_max_users = item_id in self.item_max_users_status['only_max_users']
+        
+        # If item is in both scenarios and max_users is set, check permanent cache first
+        if max_users is not None and item_in_both:
+            cache_file = f"caches/item caches/owners_cache_{item_id}.json"
+            if os.path.exists(cache_file):
+                try:
+                    with open(cache_file, 'r') as f:
+                        cache_data = json.load(f)
+                        cache_time = cache_data.get('timestamp', 0)
+                        current_time = time.time()
+                        if current_time - cache_time < 3600:
+                            all_owners = cache_data.get('owners', [])
+                            print(f"Using permanent cached data for item {item_id} (age: {(current_time - cache_time)/60:.1f} minutes)")
+                            # Filter to max_users limit (same logic as scraping - collect owners until max_users eligible users)
+                            user_items = defaultdict(list)
+                            eligible_users = set()
+                            filtered_owners = []
+                            for o in all_owners:
+                                filtered_owners.append(o)
+                                user_items[o['user_id']].append(o['uaid'])
+                                if len(user_items[o['user_id']]) >= required_qty:
+                                    eligible_users.add(o['user_id'])
+                                    if len(eligible_users) >= max_users:
+                                        break
+                            return filtered_owners
+                        else:
+                            print(f"Cache expired for item {item_id}, will do full scrape and save to permanent cache.")
+                except (json.JSONDecodeError, KeyError):
+                    print(f"Cache file corrupted for item {item_id}, will do full scrape and save to permanent cache.")
+            else:
+                print(f"Item {item_id} found in both single-item and multi-item trades. Doing full scrape and saving to permanent cache.")
+        
+        # Check temporary in-memory cache first (for items only requested with max_users)
+        if max_users is not None and item_only_max_users:
+            if item_id in self.temp_owners_cache:
+                print(f"Using temporary in-memory cache for item {item_id} (max_users enabled)")
+                return self.temp_owners_cache[item_id]
+        
+        # Check permanent cache first (for items without max_users)
         cache_file = f"caches/item caches/owners_cache_{item_id}.json"
         if max_users is None and os.path.exists(cache_file):
             try:
@@ -476,6 +519,13 @@ class RobloxTradingBot:
                         print(f"Cache expired for item {item_id}, re-scraping...")
             except (json.JSONDecodeError, KeyError):
                 print(f"Cache file corrupted for item {item_id}, re-scraping...")
+        
+        # If item is in both scenarios and max_users is set, do full scrape (without max_users limit) and save to permanent cache
+        # Then filter results to max_users for return
+        effective_max_users = max_users
+        if max_users is not None and item_in_both:
+            effective_max_users = None  # Do full scrape
+            print(f"Item {item_id} in both scenarios - doing full scrape to save to permanent cache")
         
         # Cache miss or expired, scrape fresh data
         options = Options()
@@ -512,6 +562,8 @@ class RobloxTradingBot:
             eligible_users = set()
             page_num = 1
             reached_limit = False
+            scraping_completed_successfully = False  # Track if scraping completed naturally (not interrupted)
+            
             while True:
                 print(f"Scraping page {page_num} for item {item_id}...")
                 page_owners_added = 0
@@ -519,6 +571,7 @@ class RobloxTradingBot:
                     rows = driver.find_elements(By.XPATH, '//table[@id="bc_owners_table"]//tbody//tr')
                     if not rows:
                         print(f"No rows found on page {page_num} for item {item_id}.")
+                        scraping_completed_successfully = True  # Natural end - no more rows
                         break
                     # Check first row's "Owned Since" to decide if we should stop
                     first_row_cols = rows[0].find_elements(By.TAG_NAME, 'td')
@@ -527,6 +580,7 @@ class RobloxTradingBot:
                         first_days_owned = self.parse_owned_duration(first_owned_since)
                         if first_days_owned >= max_days:
                             print(f"Stopping scraping for item {item_id}: First owner on page {page_num} owned for {first_owned_since} ({first_days_owned:.1f} days).")
+                            scraping_completed_successfully = True  # Natural end - reached max_days
                             break
                     for row in rows:
                         cols = row.find_elements(By.TAG_NAME, 'td')
@@ -556,9 +610,10 @@ class RobloxTradingBot:
                             user_items[user_id].append(uaid)
                             if len(user_items[user_id]) >= required_qty:
                                 eligible_users.add(user_id)
-                                if max_users is not None and len(eligible_users) >= max_users:
+                                if effective_max_users is not None and len(eligible_users) >= effective_max_users:
                                     print("Reached 100 eligible users...")
                                     reached_limit = True
+                                    scraping_completed_successfully = True  # Natural end - reached max_users
                                     break
                             page_owners_added += 1
                     if page_owners_added == 0:
@@ -568,68 +623,83 @@ class RobloxTradingBot:
                     page_num += 1
                 except Exception as e:
                     print(f"Error parsing table on page {page_num}: {e}")
+                    scraping_completed_successfully = False  # Interrupted by exception
                     break
 
                 try:
                     next_btn = driver.find_element(By.ID, 'bc_owners_table_next')
                     if 'disabled' in next_btn.get_attribute('class'):
                         print(f"No more pages for item {item_id}.")
+                        scraping_completed_successfully = True  # Natural end - no more pages
                         break
                     next_btn.find_element(By.TAG_NAME, 'a').click()
                     time.sleep(2)
                 except:
                     print(f"Could not navigate to next page for item {item_id}.")
+                    scraping_completed_successfully = False  # Interrupted by navigation error
                     break
         finally:
             driver.quit()
         
-        if max_users is None:
+        # If we did a full scrape (effective_max_users was None) but need to return limited results (max_users is set)
+        # Filter the results to max_users limit for return, but keep full list for cache
+        full_owners_for_cache = owners  # Keep full list for cache
+        if effective_max_users is None and max_users is not None and item_in_both:
+            user_items = defaultdict(list)
+            eligible_users = set()
+            filtered_owners = []
+            for o in owners:
+                filtered_owners.append(o)
+                user_items[o['user_id']].append(o['uaid'])
+                if len(user_items[o['user_id']]) >= required_qty:
+                    eligible_users.add(o['user_id'])
+                    if len(eligible_users) >= max_users:
+                        break
+            owners = filtered_owners  # Use filtered results for return
+        
+        # Only save cache if scraping completed successfully (not interrupted)
+        # This ensures we don't save partial/incomplete cache data
+        if scraping_completed_successfully:
             try:
-                cache_data = {
-                    'timestamp': time.time(),
-                    'owners': owners
-                }
-                with open(cache_file, 'w') as f:
-                    json.dump(cache_data, f)
-                print(f"Cached {len(owners)} owners for item {item_id}")
+                # Determine if this item should use temporary cache or permanent cache
+                item_only_max_users = item_id in self.item_max_users_status['only_max_users']
+                
+                if max_users is not None and item_only_max_users:
+                    # Save to temporary in-memory cache only (for this run)
+                    self.temp_owners_cache[item_id] = owners
+                    print(f"Cached {len(owners)} owners for item {item_id} in temporary in-memory cache (max_users enabled, only for this run)")
+                else:
+                    # Save to permanent cache on disk (use full_owners_for_cache if we did full scrape)
+                    cache_owners = full_owners_for_cache if (effective_max_users is None and max_users is not None and item_in_both) else owners
+                    cache_data = {
+                        'timestamp': time.time(),
+                        'owners': cache_owners
+                    }
+                    
+                    # Save immediately to disk and flush to ensure it's written
+                    os.makedirs(os.path.dirname(cache_file), exist_ok=True)
+                    with open(cache_file, 'w') as f:
+                        json.dump(cache_data, f, indent=2)
+                        f.flush()  # Force write to disk immediately
+                        try:
+                            os.fsync(f.fileno())  # Ensure OS writes to disk (may not work on all systems)
+                        except (OSError, AttributeError):
+                            pass  # fsync not available or failed, but flush should be sufficient
+                    
+                    if max_users is None:
+                        print(f"Cached {len(owners)} owners for item {item_id} to permanent cache")
+                    else:
+                        print(f"Cached {len(owners)} owners for item {item_id} to permanent cache (full scrape due to item in both trade types)")
+                    
             except Exception as e:
                 print(f"Failed to cache data for item {item_id}: {e}")
+                import traceback
+                traceback.print_exc()
+        else:
+            print(f"Scraping interrupted for item {item_id}. Not saving partial cache ({len(owners)} owners collected).")
+        
         print(f"Scraped {len(owners)} owners for item {item_id}.")
         return owners
-
-    def get_player_details(self, user_id):
-        cache_file = f"caches/user caches/player_{user_id}.json"
-        try:
-            if os.path.exists(cache_file):
-                with open(cache_file, 'r') as f:
-                    data = json.load(f)
-                    cache_time = data.get('_cache_time', 0)
-                    if time.time() - cache_time < 86400:
-                        return data
-        except (json.JSONDecodeError, KeyError):
-            pass
-        url = f"https://www.rolimons.com/playerapi/player/{user_id}"
-        try:
-            response = self.rolimons_session.get(
-                url,
-                headers={
-                    'Accept': 'application/json',
-                    'User-Agent': 'Mozilla/5.0',
-                    'Referer': 'https://www.rolimons.com/',
-                    'Origin': 'https://www.rolimons.com'
-                },
-                timeout=5
-            )
-            if response.status_code == 200:
-                details = response.json()
-                details['_cache_time'] = time.time()
-                os.makedirs(os.path.dirname(cache_file), exist_ok=True)
-                with open(cache_file, 'w') as f:
-                    json.dump(details, f)
-                return details
-        except Exception:
-            pass
-        return {}
 
 
 
@@ -799,6 +869,39 @@ class RobloxTradingBot:
             print(f"  {i}. {data['username']} - {data['oldest_days']:.1f} days - Trade types: {', '.join(data['trade_types'])}")
         
         return sorted_users
+
+    def analyze_item_max_users_status(self):
+        """Analyze which items are requested with max_users and which without across all trade types"""
+        items_with_max_users = set()  # Items requested with max_users=100 (single item trades)
+        items_without_max_users = set()  # Items requested without max_users (multi-item trades)
+        
+        for trade_type in self.trade_types:
+            required_items = trade_type['required_items']
+            single_item = len(required_items) == 1
+            
+            for asset_id in required_items.keys():
+                if single_item:
+                    items_with_max_users.add(asset_id)
+                else:
+                    items_without_max_users.add(asset_id)
+        
+        # Items that appear in both scenarios (with and without max_users)
+        items_in_both = items_with_max_users & items_without_max_users
+        
+        # Items only requested with max_users
+        items_only_max_users = items_with_max_users - items_without_max_users
+        
+        if items_in_both:
+            print(f"Items found in both single-item and multi-item trades (will do full scrape): {items_in_both}")
+        if items_only_max_users:
+            print(f"Items only in single-item trades (will use temporary cache): {items_only_max_users}")
+        
+        return {
+            'with_max_users': items_with_max_users,
+            'without_max_users': items_without_max_users,
+            'in_both': items_in_both,
+            'only_max_users': items_only_max_users
+        }
 
     def cleanup_old_cache_files(self):
         """Delete cache files older than 1 hour on startup"""
@@ -1219,7 +1322,6 @@ class RobloxTradingBot:
         print(f"Loaded {total_trades} previously sent trades across {len(self.sent_trades)} users from {self.sent_trades_file}")
         if max_trades_sent is not None:
             print(f"Max trades limit set to: {max_trades_sent}")
-        sent_today = 0
         total_sent_this_run = 0
         day_start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
         consecutive_unknown_errors = 0
@@ -1229,7 +1331,6 @@ class RobloxTradingBot:
         while True:
             try:
                 if datetime.now() >= day_start + timedelta(days=1):
-                    sent_today = 0
                     day_start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
                     # Keep existing sent trades - don't clear the file
                     print("New day started - preserving sent trades list")
@@ -1259,7 +1360,6 @@ class RobloxTradingBot:
                             
                             trade_result = self.send_trade(user_id, username, candidate_info['uaids'], trade_type_name)
                             if trade_result == True:
-                                sent_today += 1
                                 total_sent_this_run += 1
                                 consecutive_unknown_errors = 0  # Reset error counter on successful trade
                                 consecutive_too_many_requests = 0  # Reset too many requests counter on successful trade
@@ -1283,7 +1383,6 @@ class RobloxTradingBot:
                                 # Immediately retry the same trade
                                 trade_result = self.send_trade(user_id, username, candidate_info['uaids'], trade_type_name)
                                 if trade_result == True:
-                                    sent_today += 1
                                     total_sent_this_run += 1
                                     consecutive_unknown_errors = 0
                                     consecutive_too_many_requests = 0
@@ -1312,7 +1411,7 @@ class RobloxTradingBot:
                 consecutive_too_many_requests = 0
                 time.sleep(interval)
             except KeyboardInterrupt:
-                print("Bot stopped.")
+                print("\nBot stopped by user.")
                 break
             except Exception as e:
                 consecutive_unknown_errors += 1
