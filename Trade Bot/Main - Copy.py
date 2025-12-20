@@ -908,199 +908,422 @@ class RobloxTradingBot:
         except Exception as e:
             print(f"Error during cache cleanup: {e}")
 
-def handle_2fa_challenge(self, original_response, payload, target_username):
-    if self.opt_secret is None:
-        print("2FA challenge encountered, but no OPT secret provided.")
-        return False
-    if 'rblx-challenge-type' not in original_response.headers or original_response.headers['rblx-challenge-type'] != 'twostepverification':
-        print(f"No 2FA challenge required or unexpected challenge type for {target_username}: {original_response.headers.get('rblx-challenge-type')}")
-        return False
-    
-    challenge_id = original_response.headers.get('rblx-challenge-id')
-    if not challenge_id:
-        print(f"No challenge ID provided in response headers for {target_username}.")
-        return False
-
-    # Decode rblx-challenge-metadata
-    try:
-        metadata = json.loads(base64.b64decode(original_response.headers.get('rblx-challenge-metadata')).decode('utf-8'))
-        metadata_challenge_id = metadata.get('challengeId')
-        action_type = metadata.get('actionType', 'Generic')
-        print(f"2FA required for {target_username}")
+    def handle_2fa_challenge(self, original_response, payload, target_username):
+        if self.opt_secret is None:
+            print("2FA challenge encountered, but no OPT secret provided.")
+            return False
+        if 'rblx-challenge-type' not in original_response.headers or original_response.headers['rblx-challenge-type'] != 'twostepverification':
+            print(f"No 2FA challenge required or unexpected challenge type for {target_username}: {original_response.headers.get('rblx-challenge-type')}")
+            return False
         
-        # If there's a mismatch, retry with fresh challenge
-        if metadata_challenge_id != challenge_id:
-            print(f"2FA challenge ID mismatch for {target_username} (header: {challenge_id}, metadata: {metadata_challenge_id})")
-            print(f"Getting fresh challenge for {target_username}...")
-            
-            # Refresh CSRF token
-            self.x_csrf_token = self.get_csrf_token()
-            if not self.x_csrf_token:
-                print(f"2FA failed for {target_username}: Could not refresh X-CSRF-TOKEN.")
-                return False
-            
-            # Wait for new TOTP window (up to 30 seconds for a fresh code)
-            time.sleep(2)
-            
-            # Make new trade request to get fresh challenge
-            trade_url = 'https://trades.roblox.com/v1/trades/send'
-            trade_headers = {
-                'Content-Type': 'application/json',
-                'Accept': 'application/json',
-                'X-CSRF-TOKEN': self.x_csrf_token
-            }
-            
-            session = requests.Session()
-            session.cookies['.ROBLOSECURITY'] = self.roblox_session.cookies['.ROBLOSECURITY']
-            
-            retry_response = session.post(trade_url, data=json.dumps(payload), headers=trade_headers)
-            if retry_response.status_code != 403 or 'rblx-challenge-id' not in retry_response.headers:
-                print(f"2FA retry failed for {target_username}: {retry_response.status_code} - {retry_response.text}")
-                return False
-            
-            # Get new challenge details
-            challenge_id = retry_response.headers.get('rblx-challenge-id')
-            try:
-                metadata = json.loads(base64.b64decode(retry_response.headers.get('rblx-challenge-metadata')).decode('utf-8'))
-                metadata_challenge_id = metadata.get('challengeId')
-                action_type = metadata.get('actionType', 'Generic')
-                print(f"2FA retry for {target_username}: New challenge ID {metadata_challenge_id}")
-            except Exception as e:
-                print(f"2FA retry for {target_username}: Failed to decode rblx-challenge-metadata: {e}")
-                metadata_challenge_id = challenge_id
-                action_type = 'Generic'
-    except Exception as e:
-        print(f"2FA for {target_username}: Failed to decode rblx-challenge-metadata: {e}")
-        metadata_challenge_id = challenge_id
-        action_type = 'Generic'
-
-    # Create a new session for 2FA
-    session = requests.Session()
-    session.cookies['.ROBLOSECURITY'] = self.roblox_session.cookies['.ROBLOSECURITY']
-    
-    # Refresh CSRF token
-    self.x_csrf_token = self.get_csrf_token()
-    if not self.x_csrf_token:
-        print(f"2FA failed for {target_username}: Could not refresh X-CSRF-TOKEN.")
-        return False
-
-    # Step 1: TWOSTEP - Verify 2FA code (generate fresh TOTP)
-    start_time = time.time()
-    otp = pyotp.TOTP(self.opt_secret).now()
-    print(f"2FA for {target_username}: Generated fresh TOTP {otp}")
-    
-    twostep_url = f"https://twostepverification.roblox.com/v1/users/{self.your_user_id}/challenges/authenticator/verify"
-    twostep_payload = {
-        "challengeId": metadata_challenge_id,
-        "actionType": action_type,
-        "code": otp
-    }
-    headers = {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': self.x_csrf_token
-    }
-    
-    print(f"2FA for {target_username}: Sending TWOSTEP with TOTP {otp} and challenge ID {metadata_challenge_id}")
-    twostep_response = session.post(twostep_url, json=twostep_payload, headers=headers)
-    
-    if twostep_response.status_code != 200:
-        # Handle invalid challenge ID error with one retry
-        if twostep_response.status_code == 400 and "Invalid challenge ID" in twostep_response.text:
-            print(f"2FA failed for {target_username} at TWOSTEP: Invalid challenge ID, retrying once...")
-            
-            # Wait for potential new TOTP window
-            elapsed = time.time() - start_time
-            if elapsed < 30:
-                wait_time = min(5, 30 - elapsed)  # Wait up to 5 seconds, but not past TOTP window
-                print(f"Waiting {wait_time:.1f} seconds for fresh TOTP window...")
-                time.sleep(wait_time)
-            
-            # Generate new TOTP
-            otp = pyotp.TOTP(self.opt_secret).now()
-            print(f"2FA retry for {target_username}: New TOTP {otp} (after {time.time() - start_time:.1f}s)")
-            
-            # Refresh CSRF and retry
-            self.x_csrf_token = self.get_csrf_token()
-            if not self.x_csrf_token:
-                print(f"2FA retry failed for {target_username}: Could not refresh X-CSRF-TOKEN.")
-                return False
-            
-            headers['X-CSRF-TOKEN'] = self.x_csrf_token
-            twostep_payload["code"] = otp
-            
-            twostep_response = session.post(twostep_url, json=twostep_payload, headers=headers)
-            if twostep_response.status_code != 200:
-                print(f"2FA retry failed for {target_username} at TWOSTEP: {twostep_response.status_code} - {twostep_response.text}")
-                return False
-        else:
-            print(f"2FA failed for {target_username} at TWOSTEP: {twostep_response.status_code} - {twostep_response.text}")
+        challenge_id = original_response.headers.get('rblx-challenge-id')
+        if not challenge_id:
+            print(f"No challenge ID provided in response headers for {target_username}.")
             return False
 
-    # Step 2: CONTINUE - Submit verification token
-    verification_token = twostep_response.json().get('verificationToken')
-    if not verification_token:
-        print(f"2FA failed for {target_username}: No verification token received.")
-        return False
-    
-    challenge_metadata = {
-        'verificationToken': verification_token,
-        'rememberDevice': False,
-        'challengeId': metadata_challenge_id,
-        'actionType': action_type
-    }
-    metadata_json = json.dumps(challenge_metadata).replace(" ", "")
-    metadata_base64 = base64.b64encode(metadata_json.encode('utf-8')).decode('utf-8')
-    
-    continue_url = 'https://apis.roblox.com/challenge/v1/continue'
-    continue_payload = {
-        'challengeId': challenge_id,
-        'challengeMetadata': metadata_json,
-        'challengeType': 'twostepverification'
-    }
-    
-    headers['X-CSRF-TOKEN'] = self.x_csrf_token  # Ensure latest CSRF token
-    continue_response = session.post(continue_url, json=continue_payload, headers=headers)
-    
-    if continue_response.status_code != 200:
-        print(f"2FA failed for {target_username} at CONTINUE: {continue_response.status_code} - {continue_response.text}")
-        return False
-
-    # Step 3: TRADE - Resend trade with 2FA headers
-    trade_headers = {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        'X-CSRF-TOKEN': self.x_csrf_token,
-        'rblx-challenge-type': 'twostepverification',
-        'rblx-challenge-id': challenge_id,
-        'rblx-challenge-metadata': metadata_base64
-    }
-    
-    trade_url = 'https://trades.roblox.com/v1/trades/send'
-    trade_response = session.post(trade_url, data=json.dumps(payload), headers=trade_headers)
-    
-    if trade_response.status_code == 200:
-        data = trade_response.json()
-        trade_id = data.get('id')
-        print(f"Trade sent after 2FA to {target_username}: Trade ID {trade_id}")
-        return True
-    elif trade_response.status_code == 429:
-        print(f"Rate limited (429) for {target_username} during 2FA: {trade_response.text}")
-        print("Too many trade requests. Waiting 15 seconds before reattempting...")
-        time.sleep(15)
-        return "TOO_MANY_REQUESTS"
-    else:
+        # Decode rblx-challenge-metadata
         try:
-            error_data = trade_response.json()
-            if 'errors' in error_data:
-                for error in error_data['errors']:
-                    if error.get('code') == 14 and 'too many trade requests' in error.get('message', '').lower():
-                        print(f"2FA failed for {target_username} at TRADE: {trade_response.status_code} - {trade_response.text}")
-                        return "TRADE_LIMIT"
-        except (json.JSONDecodeError, KeyError):
-            pass
-        print(f"2FA failed for {target_username} at TRADE: {trade_response.status_code} - {trade_response.text}")
-        return False
+            metadata = json.loads(base64.b64decode(original_response.headers.get('rblx-challenge-metadata')).decode('utf-8'))
+            metadata_challenge_id = metadata.get('challengeId')
+            action_type = metadata.get('actionType', 'Generic')
+            print(f"2FA required for {target_username}")
+            
+            # If there's a mismatch, retry with fresh challenge
+            if metadata_challenge_id != challenge_id:
+                print(f"2FA challenge ID mismatch for {target_username} (header: {challenge_id}, metadata: {metadata_challenge_id})")
+                print(f"Getting fresh challenge for {target_username}...")
+                
+                # Refresh CSRF token
+                self.x_csrf_token = self.get_csrf_token()
+                if not self.x_csrf_token:
+                    print(f"2FA failed for {target_username}: Could not refresh X-CSRF-TOKEN.")
+                    return False
+                
+                # Wait for new TOTP window (up to 30 seconds for a fresh code)
+                time.sleep(2)
+                
+                # Make new trade request to get fresh challenge
+                trade_url = 'https://trades.roblox.com/v1/trades/send'
+                trade_headers = {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': self.x_csrf_token
+                }
+                
+                session = requests.Session()
+                session.cookies['.ROBLOSECURITY'] = self.roblox_session.cookies['.ROBLOSECURITY']
+                
+                retry_response = session.post(trade_url, data=json.dumps(payload), headers=trade_headers)
+                if retry_response.status_code != 403 or 'rblx-challenge-id' not in retry_response.headers:
+                    print(f"2FA retry failed for {target_username}: {retry_response.status_code} - {retry_response.text}")
+                    return False
+                
+                # Get new challenge details
+                challenge_id = retry_response.headers.get('rblx-challenge-id')
+                try:
+                    metadata = json.loads(base64.b64decode(retry_response.headers.get('rblx-challenge-metadata')).decode('utf-8'))
+                    metadata_challenge_id = metadata.get('challengeId')
+                    action_type = metadata.get('actionType', 'Generic')
+                    print(f"2FA retry for {target_username}: New challenge ID {metadata_challenge_id}")
+                except Exception as e:
+                    print(f"2FA retry for {target_username}: Failed to decode rblx-challenge-metadata: {e}")
+                    metadata_challenge_id = challenge_id
+                    action_type = 'Generic'
+        except Exception as e:
+            print(f"2FA for {target_username}: Failed to decode rblx-challenge-metadata: {e}")
+            metadata_challenge_id = challenge_id
+            action_type = 'Generic'
+
+        # Create a new session for 2FA
+        session = requests.Session()
+        session.cookies['.ROBLOSECURITY'] = self.roblox_session.cookies['.ROBLOSECURITY']
+        
+        # Refresh CSRF token
+        self.x_csrf_token = self.get_csrf_token()
+        if not self.x_csrf_token:
+            print(f"2FA failed for {target_username}: Could not refresh X-CSRF-TOKEN.")
+            return False
+
+        # Step 1: TWOSTEP - Verify 2FA code (generate fresh TOTP)
+        start_time = time.time()
+        otp = pyotp.TOTP(self.opt_secret).now()
+        print(f"2FA for {target_username}: Generated fresh TOTP {otp}")
+        
+        twostep_url = f"https://twostepverification.roblox.com/v1/users/{self.your_user_id}/challenges/authenticator/verify"
+        twostep_payload = {
+            "challengeId": metadata_challenge_id,
+            "actionType": action_type,
+            "code": otp
+        }
+        headers = {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'X-CSRF-TOKEN': self.x_csrf_token
+        }
+        
+        print(f"2FA for {target_username}: Sending TWOSTEP with TOTP {otp} and challenge ID {metadata_challenge_id}")
+        twostep_response = session.post(twostep_url, json=twostep_payload, headers=headers)
+        
+        if twostep_response.status_code != 200:
+            # Handle invalid challenge ID error with one retry
+            if twostep_response.status_code == 400 and "Invalid challenge ID" in twostep_response.text:
+                print(f"2FA failed for {target_username} at TWOSTEP: Invalid challenge ID, retrying once...")
+                
+                # Wait for potential new TOTP window
+                elapsed = time.time() - start_time
+                if elapsed < 30:
+                    wait_time = min(5, 30 - elapsed)  # Wait up to 5 seconds, but not past TOTP window
+                    print(f"Waiting {wait_time:.1f} seconds for fresh TOTP window...")
+                    time.sleep(wait_time)
+                
+                # Generate new TOTP
+                otp = pyotp.TOTP(self.opt_secret).now()
+                print(f"2FA retry for {target_username}: New TOTP {otp} (after {time.time() - start_time:.1f}s)")
+                
+                # Refresh CSRF and retry
+                self.x_csrf_token = self.get_csrf_token()
+                if not self.x_csrf_token:
+                    print(f"2FA retry failed for {target_username}: Could not refresh X-CSRF-TOKEN.")
+                    return False
+                
+                headers['X-CSRF-TOKEN'] = self.x_csrf_token
+                twostep_payload["code"] = otp
+                
+                twostep_response = session.post(twostep_url, json=twostep_payload, headers=headers)
+                if twostep_response.status_code != 200:
+                    print(f"2FA retry failed for {target_username} at TWOSTEP: {twostep_response.status_code} - {twostep_response.text}")
+                    return False
+            else:
+                print(f"2FA failed for {target_username} at TWOSTEP: {twostep_response.status_code} - {twostep_response.text}")
+                return False
+
+        # Step 2: CONTINUE - Submit verification token
+        verification_token = twostep_response.json().get('verificationToken')
+        if not verification_token:
+            print(f"2FA failed for {target_username}: No verification token received.")
+            return False
+        
+        challenge_metadata = {
+            'verificationToken': verification_token,
+            'rememberDevice': False,
+            'challengeId': metadata_challenge_id,
+            'actionType': action_type
+        }
+        metadata_json = json.dumps(challenge_metadata).replace(" ", "")
+        metadata_base64 = base64.b64encode(metadata_json.encode('utf-8')).decode('utf-8')
+        
+        continue_url = 'https://apis.roblox.com/challenge/v1/continue'
+        continue_payload = {
+            'challengeId': challenge_id,
+            'challengeMetadata': metadata_json,
+            'challengeType': 'twostepverification'
+        }
+        
+        headers['X-CSRF-TOKEN'] = self.x_csrf_token  # Ensure latest CSRF token
+        continue_response = session.post(continue_url, json=continue_payload, headers=headers)
+        
+        if continue_response.status_code != 200:
+            print(f"2FA failed for {target_username} at CONTINUE: {continue_response.status_code} - {continue_response.text}")
+            return False
+
+        # Step 3: TRADE - Resend trade with 2FA headers
+        trade_headers = {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'X-CSRF-TOKEN': self.x_csrf_token,
+            'rblx-challenge-type': 'twostepverification',
+            'rblx-challenge-id': challenge_id,
+            'rblx-challenge-metadata': metadata_base64
+        }
+        
+        trade_url = 'https://trades.roblox.com/v1/trades/send'
+        trade_response = session.post(trade_url, data=json.dumps(payload), headers=trade_headers)
+        
+        if trade_response.status_code == 200:
+            data = trade_response.json()
+            trade_id = data.get('id')
+            print(f"Trade sent after 2FA to {target_username}: Trade ID {trade_id}")
+            return True
+        elif trade_response.status_code == 429:
+            print(f"Rate limited (429) for {target_username} during 2FA: {trade_response.text}")
+            print("Too many trade requests. Waiting 15 seconds before reattempting...")
+            time.sleep(15)
+            return "TOO_MANY_REQUESTS"
+        else:
+            try:
+                error_data = trade_response.json()
+                if 'errors' in error_data:
+                    for error in error_data['errors']:
+                        if error.get('code') == 14 and 'too many trade requests' in error.get('message', '').lower():
+                            print(f"2FA failed for {target_username} at TRADE: {trade_response.status_code} - {trade_response.text}")
+                            return "TRADE_LIMIT"
+            except (json.JSONDecodeError, KeyError):
+                pass
+            print(f"2FA failed for {target_username} at TRADE: {trade_response.status_code} - {trade_response.text}")
+            return False
+
+    def send_trade(self, target_user_id, target_username, target_uaids, trade_type):
+        user_id_str = str(target_user_id)
+        trade_type_number = trade_type
+        
+        if self.only_one_trade_per_tradegroup:
+            current_group, _ = self.parse_trade_group(trade_type_number)
+            prior = self.sent_trades.get(user_id_str, [])
+            for prev in prior:
+                prev_group, _ = self.parse_trade_group(prev)
+                if prev_group == current_group:
+                    print(f"Already sent a trade in group {current_group} to {target_username}")
+                    return False
+        # Check if we've already sent this trade type to this user
+        if user_id_str in self.sent_trades and trade_type_number in self.sent_trades[user_id_str]:
+            print(f"Already sent trade #{trade_type_number} ({trade_type}) to {target_username}")
+            return False
+            
+        # Get offering items for this trade type's config
+        trade_type_info = next((t for t in self.trade_types if t['type'] == trade_type), None)
+        if not trade_type_info:
+            print(f"Trade type {trade_type} not found")
+            return False
+        
+        config_name = trade_type_info['config_name']
+        offering_items = self.trade_configs[config_name]['offering_items']
+        offer_robux = self.trade_configs[config_name].get('offering_robux', 0)
+        req_robux = self.trade_configs[config_name].get('required_robux', 0)
+        
+        user_offer_uaids = []
+        for asset_id, uaids in self.user_uaids.items():
+            if asset_id in offering_items:
+                name = offering_items[asset_id].get('name', str(asset_id))
+                required_qty = offering_items[asset_id].get('qty', 0)
+                if len(uaids) < required_qty:
+                    print(f"Insufficient UAIDs for {name}")
+                    return False
+                available = [u for u in uaids if u not in self.uaid_on_hold_blacklist]
+                if len(available) < required_qty:
+                    print(f"Insufficient non-blacklisted UAIDs for {name} (need {required_qty}, have {len(available)} available)")
+                    return False
+                chosen = available[:required_qty]
+                user_offer_uaids.extend(chosen)
+        
+        if not user_offer_uaids:
+            print("No UAIDs for your items.")
+            return False
+            
+        payload = {
+            "offers": [
+                {
+                    "userId": self.your_user_id,
+                    "userAssetIds": user_offer_uaids,
+                    "robux": offer_robux
+                },
+                {
+                    "userId": target_user_id,
+                    "userAssetIds": target_uaids,
+                    "robux": req_robux
+                }
+            ]
+        }
+        url = 'https://trades.roblox.com/v1/trades/send'
+        headers = {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'X-CSRF-TOKEN': self.x_csrf_token
+        }
+        try:
+            response = self.roblox_session.post(url, data=json.dumps(payload), headers=headers)
+            if response.status_code == 200:
+                data = response.json()
+                trade_id = data.get('id')
+                
+                if user_id_str not in self.sent_trades:
+                    self.sent_trades[user_id_str] = []
+                self.sent_trades[user_id_str].append(trade_type)
+                self.save_sent_trades()
+                
+                print(f"Trade {trade_type} sent to {target_username} (Trade ID: {trade_id})")
+                return True
+            elif response.status_code == 429:
+                    print(f"Rate limited (429) for {target_username}: {response.text}")
+                    print("Too many trade requests. Waiting 15 seconds before reattempting...")
+                    time.sleep(15)
+                    return "TOO_MANY_REQUESTS"
+            elif response.status_code in [401, 403]:
+                result = self.handle_2fa_challenge(response, payload, target_username)
+                if result == True:
+                    if user_id_str not in self.sent_trades:
+                        self.sent_trades[user_id_str] = []
+                    self.sent_trades[user_id_str].append(trade_type)
+                    self.save_sent_trades()
+                    return True
+                if result == "TOO_MANY_REQUESTS":
+                    return "TOO_MANY_REQUESTS"
+                if result == "TRADE_LIMIT":
+                    return "TRADE_LIMIT"
+                otp = pyotp.TOTP(self.opt_secret).now()
+                print(f"Trade retry for {target_username}: Regenerated TOTP {otp}")
+                self.x_csrf_token = self.get_csrf_token()
+                if not self.x_csrf_token:
+                    return False
+                headers['X-CSRF-TOKEN'] = self.x_csrf_token
+                retry_response = self.roblox_session.post(url, data=json.dumps(payload), headers=headers)
+                if retry_response.status_code == 200:
+                    data = retry_response.json()
+                    trade_id = data.get('id')
+                    if user_id_str not in self.sent_trades:
+                        self.sent_trades[user_id_str] = []
+                    self.sent_trades[user_id_str].append(trade_type)
+                    self.save_sent_trades()
+                    print(f"Trade {trade_type} sent to {target_username} after retry (Trade ID: {trade_id})")
+                    return True
+                elif retry_response.status_code == 429:
+                    print(f"Rate limited (429) for {target_username} on retry: {retry_response.text}")
+                    print("Too many trade requests. Retrying...")
+                    return "TOO_MANY_REQUESTS"
+                elif retry_response.status_code in [401, 403]:
+                    rr_result = self.handle_2fa_challenge(retry_response, payload, target_username)
+                    if rr_result == True:
+                        if user_id_str not in self.sent_trades:
+                            self.sent_trades[user_id_str] = []
+                        self.sent_trades[user_id_str].append(trade_type)
+                        self.save_sent_trades()
+                        return True
+                    return rr_result if rr_result in ("TOO_MANY_REQUESTS", "TRADE_LIMIT") else False
+                else:
+                    try:
+                        retry_error_data = retry_response.json()
+                        if 'errors' in retry_error_data:
+                            for error in retry_error_data['errors']:
+                                if error.get('code') == 22 and 'privacy settings' in error.get('message', '').lower():
+                                    print(f"Skipping {target_username} (retry): User's privacy settings are too strict to allow trading")
+                                    if user_id_str not in self.sent_trades:
+                                        self.sent_trades[user_id_str] = []
+                                    self.sent_trades[user_id_str].append(trade_type)
+                                    self.save_sent_trades()
+                                    return False
+                                if error.get('code') == 24 and 'on hold' in error.get('message', '').lower():
+                                    print(f"Trade failed for {target_username}: Items are on hold")
+                                    return False
+                                if error.get('code') == 14 and 'too many trade requests' in error.get('message', '').lower():
+                                    print(f"Trade failed for {target_username}: {retry_response.text}")
+                                    return "TRADE_LIMIT"
+                    except (json.JSONDecodeError, KeyError):
+                        pass
+                    return False
+            else:
+                try:
+                    error_data = response.json()
+                    if 'errors' in error_data:
+                        for error in error_data['errors']:
+                            if error.get('code') == 22 and 'privacy settings' in error.get('message', '').lower():
+                                print(f"Skipping {target_username}: User's privacy settings are too strict to allow trading")
+                                if user_id_str not in self.sent_trades:
+                                    self.sent_trades[user_id_str] = []
+                                self.sent_trades[user_id_str].append(trade_type)
+                                self.save_sent_trades()
+                                return False
+                            if error.get('code') == 24 and 'on hold' in error.get('message', '').lower():
+                                print(f"Trade failed for {target_username}: Items are on hold")
+                                return False
+                            if error.get('code') == 14 and 'too many trade requests' in error.get('message', '').lower():
+                                print(f"Trade failed for {target_username}: {response.text}")
+                                return "TRADE_LIMIT"
+                except (json.JSONDecodeError, KeyError):
+                    pass
+                otp = pyotp.TOTP(self.opt_secret).now()
+                self.x_csrf_token = self.get_csrf_token()
+                if not self.x_csrf_token:
+                    return False
+                headers['X-CSRF-TOKEN'] = self.x_csrf_token
+                retry_response = self.roblox_session.post(url, data=json.dumps(payload), headers=headers)
+                if retry_response.status_code == 200:
+                    data = retry_response.json()
+                    trade_id = data.get('id')
+                    
+                    if user_id_str not in self.sent_trades:
+                        self.sent_trades[user_id_str] = []
+                    self.sent_trades[user_id_str].append(trade_type)
+                    self.save_sent_trades()
+                    
+                    print(f"Trade {trade_type} sent to {target_username} after retry (Trade ID: {trade_id})")
+                    return True
+                elif retry_response.status_code == 429:
+                    print(f"Rate limited (429) for {target_username} on retry: {retry_response.text}")
+                    print("Too many trade requests. Waiting 15 seconds before reattempting...")
+                    time.sleep(15)
+                    return "TOO_MANY_REQUESTS"
+                elif retry_response.status_code in [401, 403]:
+                    rr2_result = self.handle_2fa_challenge(retry_response, payload, target_username)
+                    if rr2_result == True:
+                        if user_id_str not in self.sent_trades:
+                            self.sent_trades[user_id_str] = []
+                        self.sent_trades[user_id_str].append(trade_type)
+                        self.save_sent_trades()
+                        return True
+                    return rr2_result if rr2_result in ("TOO_MANY_REQUESTS", "TRADE_LIMIT") else False
+                else:
+                    try:
+                        retry_error_data = retry_response.json()
+                        if 'errors' in retry_error_data:
+                            for error in retry_error_data['errors']:
+                                if error.get('code') == 22 and 'privacy settings' in error.get('message', '').lower():
+                                    print(f"Skipping {target_username} (retry): User's privacy settings are too strict to allow trading")
+                                    if user_id_str not in self.sent_trades:
+                                        self.sent_trades[user_id_str] = []
+                                    self.sent_trades[user_id_str].append(trade_type)
+                                    self.save_sent_trades()
+                                    return False
+                                if error.get('code') == 24 and 'on hold' in error.get('message', '').lower():
+                                    print(f"Trade failed for {target_username}: Items are on hold")
+                                    return False
+                                if error.get('code') == 14 and 'too many trade requests' in error.get('message', '').lower():
+                                    print(f"Trade failed for {target_username}: {retry_response.text}")
+                                    return "TRADE_LIMIT"
+                    except (json.JSONDecodeError, KeyError):
+                        pass
+                    return False
+        except Exception as e:
+            # Suppress verbose error logging for individual trade failures
+            return False
 
     def run(self, interval=86400, max_trades_sent=None):  # Run daily
         print("Starting trading bot...")
