@@ -13,23 +13,13 @@ import aiohttp
 import sys
 
 # Add the rolimons wrapper to path
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'rolimons-wrapper-main', 'rolimons-wrapper-main'))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'rolimons-wrapper-main'))
 
-# Import rolimons wrapper (will be used for API-based owner fetching)
+# Import rolimons wrapper (required for owner fetching)
 try:
     import rolimons
-    ROLIMONS_WRAPPER_AVAILABLE = True
 except ImportError:
-    ROLIMONS_WRAPPER_AVAILABLE = False
-    print("Warning: Rolimons wrapper not available. Install required dependencies or check path.")
-
-# Selenium imports (kept for fallback)
-from selenium import webdriver
-from selenium.webdriver.common.by import By
-from selenium.webdriver.support.ui import Select
-from selenium.webdriver.chrome.options import Options
-from selenium.webdriver.chrome.service import Service
-from webdriver_manager.chrome import ChromeDriverManager
+    raise ImportError("Rolimons wrapper not available. Please ensure the rolimons-wrapper-main folder exists and aiohttp is installed (pip install aiohttp).")
 
 # WARNING: Using this script may violate Roblox's Terms of Service. Use at your own risk.
 # This script automates trading, which is against Roblox ToS. It also uses unofficial APIs and scraping.
@@ -543,18 +533,16 @@ class RobloxTradingBot:
             effective_max_users = None
             print(f"Item {item_id} in both scenarios - doing full fetch to save to permanent cache")
         
-        # Try API-based fetching first (much faster than Selenium)
-        if ROLIMONS_WRAPPER_AVAILABLE:
-            try:
-                owners = self._get_item_owners_api(item_id, min_days, max_days, effective_max_users, required_qty)
-                fetch_completed_successfully = True
-            except Exception as e:
-                print(f"API fetch failed for item {item_id}: {e}")
-                print("Falling back to Selenium scraping...")
-                owners, fetch_completed_successfully = self._get_item_owners_selenium(item_id, page_size, min_days, max_days, effective_max_users, required_qty)
-        else:
-            print("Rolimons wrapper not available, using Selenium scraping...")
-            owners, fetch_completed_successfully = self._get_item_owners_selenium(item_id, page_size, min_days, max_days, effective_max_users, required_qty)
+        # Fetch owners via Rolimons API
+        try:
+            owners = self._get_item_owners_api(item_id, min_days, max_days, effective_max_users, required_qty)
+            fetch_completed_successfully = True
+        except Exception as e:
+            print(f"API fetch failed for item {item_id}: {e}")
+            import traceback
+            traceback.print_exc()
+            owners = []
+            fetch_completed_successfully = False
         
         # If we did a full fetch (effective_max_users was None) but need to return limited results
         # Filter the results to max_users limit for return, but keep full list for cache
@@ -666,131 +654,6 @@ class RobloxTradingBot:
         
         print(f"API returned {len(owners)} valid owners for item {item_id}")
         return owners
-
-    def _get_item_owners_selenium(self, item_id, page_size=100, min_days=2, max_days=90, max_users=None, required_qty=1):
-        """
-        Fallback method: Fetch item owners using Selenium scraping.
-        Returns (owners_list, completed_successfully)
-        """
-        options = Options()
-        options.add_argument("--headless")
-        options.add_argument("--disable-gpu")
-        driver = webdriver.Chrome(service=Service(ChromeDriverManager().install()), options=options)
-        
-        owners = []
-        scraping_completed_successfully = False
-        
-        try:
-            print(f"Scraping owners for item {item_id}...")
-            driver.get(f"https://www.rolimons.com/item/{item_id}")
-            time.sleep(2)
-
-            # Click owners tab
-            try:
-                owners_tab = driver.find_element(By.ID, 'bc_owner_table_tab_button')
-                owners_tab.find_element(By.TAG_NAME, 'a').click()
-                time.sleep(2)
-            except:
-                print("Could not find owners tab.")
-                driver.quit()
-                return [], False
-
-            # Set page size
-            try:
-                size_select = Select(driver.find_element(By.NAME, 'bc_owners_table_length'))
-                size_select.select_by_value(str(page_size))
-                time.sleep(2)
-                selected_size = size_select.first_selected_option.get_attribute('value')
-                print(f"Page size set to {selected_size} entries.")
-            except:
-                print("Could not set page size. Defaulting to Rolimons' setting (possibly 10).")
-
-            user_items = defaultdict(list)
-            eligible_users = set()
-            page_num = 1
-            reached_limit = False
-            
-            while True:
-                print(f"Scraping page {page_num} for item {item_id}...")
-                page_owners_added = 0
-                try:
-                    rows = driver.find_elements(By.XPATH, '//table[@id="bc_owners_table"]//tbody//tr')
-                    if not rows:
-                        print(f"No rows found on page {page_num} for item {item_id}.")
-                        scraping_completed_successfully = True
-                        break
-                    # Check first row's "Owned Since" to decide if we should stop
-                    first_row_cols = rows[0].find_elements(By.TAG_NAME, 'td')
-                    if len(first_row_cols) >= 7:
-                        first_owned_since = first_row_cols[4].text.strip()
-                        first_days_owned = self.parse_owned_duration(first_owned_since)
-                        if first_days_owned >= max_days:
-                            print(f"Stopping scraping for item {item_id}: First owner on page {page_num} owned for {first_owned_since} ({first_days_owned:.1f} days).")
-                            scraping_completed_successfully = True
-                            break
-                    for row in rows:
-                        cols = row.find_elements(By.TAG_NAME, 'td')
-                        if len(cols) < 7:
-                            continue
-                        serial = cols[2].text.strip()
-                        owner_link = cols[1].find_element(By.TAG_NAME, 'a')
-                        username = owner_link.text.strip()
-                        user_id_str = owner_link.get_attribute('href').split('/')[-1]
-                        user_id = int(user_id_str)
-                        last_online_text = cols[3].text.strip()
-                        owned_since_text = cols[4].text.strip()
-                        uaid = cols[5].find_element(By.TAG_NAME, 'a').text.strip()
-                        last_online_days = self.parse_owned_duration(last_online_text)
-                        if last_online_days > 14:
-                            continue
-                        days_owned = self.parse_owned_duration(owned_since_text)
-                        if min_days <= days_owned < max_days:
-                            owners.append({
-                                'user_id': user_id,
-                                'username': username,
-                                'owned_since': owned_since_text,
-                                'serial': serial,
-                                'uaid': uaid,
-                                'last_online': last_online_text
-                            })
-                            user_items[user_id].append(uaid)
-                            if len(user_items[user_id]) >= required_qty:
-                                eligible_users.add(user_id)
-                                if max_users is not None and len(eligible_users) >= max_users:
-                                    print("Reached 100 eligible users...")
-                                    reached_limit = True
-                                    scraping_completed_successfully = True
-                                    break
-                            page_owners_added += 1
-                    if page_owners_added == 0:
-                        print(f"No valid owners added on page {page_num} for item {item_id}.")
-                    if reached_limit:
-                        break
-                    page_num += 1
-                except Exception as e:
-                    print(f"Error parsing table on page {page_num}: {e}")
-                    scraping_completed_successfully = False
-                    break
-
-                try:
-                    next_btn = driver.find_element(By.ID, 'bc_owners_table_next')
-                    if 'disabled' in next_btn.get_attribute('class'):
-                        print(f"No more pages for item {item_id}.")
-                        scraping_completed_successfully = True
-                        break
-                    next_btn.find_element(By.TAG_NAME, 'a').click()
-                    time.sleep(2)
-                except:
-                    print(f"Could not navigate to next page for item {item_id}.")
-                    scraping_completed_successfully = False
-                    break
-        finally:
-            driver.quit()
-        
-        return owners, scraping_completed_successfully
-
-
-
 
 
     def parse_trade_group(self, trade_type_name):
