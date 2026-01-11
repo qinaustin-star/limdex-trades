@@ -1,8 +1,9 @@
 import asyncio
 import aiohttp
 from typing import List, Dict, Optional
-from datetime import datetime
+from datetime import datetime, timezone
 from collections import defaultdict
+from bs4 import BeautifulSoup
 import sys
 import os
 
@@ -10,7 +11,7 @@ import os
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "rolimons-wrapper-main"))
 
 # Import from the rolimons wrapper
-from rolimons import item_info, user_info
+from rolimons import item_info, user_info, helpers
 from rolimons.models.item import ItemDetails, BCCopyData
 from rolimons.models.user import PlayerInfo, ScannedPlayerAsset
 
@@ -22,7 +23,13 @@ class RecentTradeTracker:
         self.session: Optional[aiohttp.ClientSession] = None
     
     async def __aenter__(self):
-        self.session = aiohttp.ClientSession()
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
+        }
+        cookies = {
+            "_roliverification": "REDACTED_CREDENTIAL"
+        }
+        self.session = aiohttp.ClientSession(headers=headers, cookies=cookies)
         return self
     
     async def __aexit__(self, exc_type, exc_val, exc_tb):
@@ -45,6 +52,68 @@ class RecentTradeTracker:
         
         return details, sorted_copies
     
+    async def get_previous_owner(self, uaid: int) -> Optional[tuple[int, str]]:
+        """
+        Fetch UAID history to find the previous owner by parsing HTML.
+        Returns (previous_owner_id, previous_owner_name) or None.
+        """
+        from bs4 import BeautifulSoup
+        import re
+        
+        url = f"https://www.rolimons.com/uaid/{uaid}"
+        try:
+            async with self.session.get(url) as response:
+                if response.status != 200:
+                    print(f"Failed to fetch UAID {uaid}: Status {response.status}")
+                    return None
+                    
+                text = await response.text()
+                soup = BeautifulSoup(text, 'html.parser')
+                
+                # Find all ownership cards
+                cards = soup.find_all('div', class_='card')
+                
+                # Filter cards that contain player links (exclude "Hidden or Deleted")
+                owner_cards = []
+                for card in cards:
+                    # Look for the player link in the card
+                    player_link = card.find('a', href=re.compile(r'/player/\d+'))
+                    if player_link:
+                        owner_cards.append(card)
+                
+                print(f"  Found {len(owner_cards)} ownership records for UAID {uaid}")
+                
+                # We need at least 2 entries (current owner + previous owner)
+                if len(owner_cards) < 2:
+                    print(f"  Not enough ownership records to determine previous owner")
+                    return None
+                
+                # The first card is the current owner, second card is the previous owner
+                prev_card = owner_cards[1]
+                prev_link = prev_card.find('a', href=re.compile(r'/player/\d+'))
+                
+                if prev_link:
+                    prev_name = prev_link.get('title', prev_link.text.strip())
+                    href = prev_link.get('href', '')
+                    
+                    # Extract user ID from href (format: /player/USER_ID)
+                    user_id_match = re.search(r'/player/(\d+)', href)
+                    if user_id_match:
+                        prev_id = int(user_id_match.group(1))
+                        print(f"  Found previous owner: {prev_name} (ID: {prev_id})")
+                        return prev_id, prev_name
+                    else:
+                        print(f"  Could not extract user ID from href: {href}")
+                else:
+                    print(f"  Previous owner card found but no player link")
+                
+        except Exception as e:
+            print(f"Error fetching UAID history for {uaid}: {e}")
+            import traceback
+            traceback.print_exc()
+            
+        return None
+
     async def get_user_assets(self, user_id: str, item_id: str) -> List[ScannedPlayerAsset]:
         """Get a user's assets for a specific item"""
         try:
@@ -67,63 +136,63 @@ class RecentTradeTracker:
             return []
     
     async def find_trade_details(
-        self, 
-        current_owner_id: int, 
+        self,
+        current_owner_id: int,
         previous_owner_id: int,
         item_id: str,
         transfer_time: int
     ) -> Optional[Dict]:
         """
-        Find what items were traded by comparing inventories around the transfer time.
-        
-        Logic:
-        1. Get the current owner's scanned assets
-        2. Look for items they received around the same time as the target item (max 4 items)
-        3. These are likely what they gave in the trade
-        
-        Note: Roblox trades allow maximum 4 items per side
+        Find what items were traded by checking the previous owner's inventory and
+        verifying the ownership history of those items.
         """
-        
         try:
-            # Get current owner's full inventory
-            current_owner_info: PlayerInfo = await user_info(
-                str(current_owner_id), 
+            previous_owner_info: PlayerInfo = await user_info(
+                str(previous_owner_id),
                 session=self.session
             )
-            
-            if not current_owner_info.scanned_player_assets:
+
+            if not previous_owner_info.scanned_player_assets:
                 return None
-            
-            # Find assets acquired around the same time (within 5 minutes)
+
             time_threshold = 300  # 5 minutes
-            potentially_traded_items = []
-            
-            for scanned_item_id, asset_lists in current_owner_info.scanned_player_assets.items():
+            confirmed_traded_items = []
+
+            for scanned_item_id, asset_lists in previous_owner_info.scanned_player_assets.items():
                 if scanned_item_id == item_id:
-                    continue  # Skip the item we're tracking
-                
+                    continue
+
                 for asset_list in asset_lists:
                     for asset in asset_list:
                         time_diff = abs(asset.created - transfer_time)
                         if time_diff < time_threshold:
-                            potentially_traded_items.append({
-                                'item_id': scanned_item_id,
-                                'uaid': asset.uaid,
-                                'serial': asset.serial,
-                                'created': asset.created,
-                                'time_diff': time_diff
-                            })
-            
-            if potentially_traded_items:
-                # Sort by closest time match and limit to 4 items (max trade size)
-                potentially_traded_items.sort(key=lambda x: x['time_diff'])
+                            # Verify the previous owner of this item is the current_owner_id
+                            item_prev_owner_data = await self.get_previous_owner(asset.uaid)
+                            if item_prev_owner_data and item_prev_owner_data[0] == current_owner_id:
+                                confirmed_traded_items.append({
+                                    'item_id': scanned_item_id,
+                                    'uaid': asset.uaid,
+                                    'serial': asset.serial,
+                                    'created': asset.created,
+                                    'time_diff': time_diff
+                                })
+                                # Limit to 4 items to avoid excessive checks
+                                if len(confirmed_traded_items) >= 4:
+                                    break
+                    if len(confirmed_traded_items) >= 4:
+                        break
+                if len(confirmed_traded_items) >= 4:
+                    break
+
+            if confirmed_traded_items:
+                confirmed_traded_items.sort(key=lambda x: x['time_diff'])
                 return {
-                    'traded_items': potentially_traded_items[:4],  # Max 4 items per side
+                    'traded_items': confirmed_traded_items,
                     'transfer_time': transfer_time
                 }
-            
+
             return None
-            
+
         except Exception as e:
             print(f"Error finding trade details: {e}")
             return None
@@ -162,39 +231,40 @@ class RecentTradeTracker:
                 print(f"Skipping UAID {copy.bc_uaid} - Owner is hidden/deleted")
                 continue
             
-            # Try to find what this owner might have traded
-            # by looking at other copies that changed hands around the same time
+            # Normalize timestamp to seconds if it looks like milliseconds
+            transfer_timestamp = copy.bc_updated
+            if transfer_timestamp > 32503680000:
+                transfer_timestamp = transfer_timestamp / 1000
+
+            # Find previous owner from UAID history
+            print(f"Fetching history for UAID {copy.bc_uaid}...")
+            previous_owner_data = await self.get_previous_owner(copy.bc_uaid)
+            
             previous_owner_id = None
+            previous_owner_name = None
             
-            # Look for other BC copies with similar timestamps to infer trade patterns
-            for other_copy in copies:
-                if other_copy.bc_uaid != copy.bc_uaid:
-                    time_diff = abs(other_copy.bc_updated - copy.bc_updated)
-                    if time_diff < 300 and other_copy.owner_id != copy.owner_id:
-                        # Skip if previous owner is hidden/deleted
-                        if other_copy.owner_name and other_copy.owner_name.strip() != "":
-                            # Potential trade partner
-                            previous_owner_id = other_copy.owner_id
-                            break
-            
+            if previous_owner_data:
+                previous_owner_id, previous_owner_name = previous_owner_data
+                
             trade_info = {
                 'uaid': copy.bc_uaid,
                 'serial': copy.bc_serial,
                 'current_owner_id': copy.owner_id,
                 'current_owner_name': copy.owner_name,
                 'previous_owner_id': previous_owner_id,
-                'transfer_timestamp': copy.bc_updated,
+                'previous_owner_name': previous_owner_name,
+                'transfer_timestamp': transfer_timestamp,
                 'quantity_owned': copy.quantity,
                 'potentially_traded': None
             }
             
-            # Try to find what was traded (this is the expensive part)
-            if previous_owner_id and i < num_trades:  # Only check for requested number
+            # Try to find what was traded (what Current Owner GAVE to Previous Owner)
+            if previous_owner_id:
                 trade_details = await self.find_trade_details(
-                    copy.owner_id,
-                    previous_owner_id,
+                    copy.owner_id,      # Current owner of the main item
+                    previous_owner_id,  # Search Previous Owner's inventory
                     item_id,
-                    copy.bc_updated
+                    int(transfer_timestamp)
                 )
                 trade_info['potentially_traded'] = trade_details
             
@@ -202,7 +272,7 @@ class RecentTradeTracker:
             processed += 1
             
             # Rate limiting
-            await asyncio.sleep(0.3)
+            await asyncio.sleep(1.0)  # Increased delay for UAID fetching
         
         return trades
     
@@ -212,24 +282,33 @@ class RecentTradeTracker:
         for i, trade in enumerate(trades, 1):
             print(f"\nTrade #{i}")
             print("-" * 80)
-            print(f"  Serial Number: #{trade['serial']}")
+            serial_display = f"#{trade['serial']}" if trade['serial'] else "N/A"
+            print(f"  Serial Number: {serial_display}")
             print(f"  UAID: {trade['uaid']}")
             print(f"  Current Owner: {trade['current_owner_name']} (ID: {trade['current_owner_id']})")
+            
+            if trade.get('previous_owner_name'):
+                print(f"  Previous Owner: {trade['previous_owner_name']} (ID: {trade['previous_owner_id']})")
+            else:
+                print(f"  Previous Owner: Unknown")
             
             if trade['quantity_owned'] > 1:
                 print(f"  Owner has {trade['quantity_owned']} copies")
             
             # Format timestamp
-            dt = datetime.fromtimestamp(trade['transfer_timestamp'])
-            print(f"  Last Updated: {dt.strftime('%Y-%m-%d %H:%M:%S')}")
+            try:
+                dt = datetime.fromtimestamp(trade['transfer_timestamp'], tz=timezone.utc)
+                print(f"  Last Updated: {dt.strftime('%Y-%m-%d %H:%M:%S')} (UTC)")
+            except (OSError, ValueError):
+                print(f"  Last Updated: Invalid timestamp ({trade['transfer_timestamp']})")
             
-            # Show potentially traded items (max 4 per side in Roblox trades)
+            # Show potentially traded items
             if trade['potentially_traded'] and trade['potentially_traded']['traded_items']:
-                print(f"\n  Potentially Traded Items (max 4 items per side):")
+                print(f"\n  Items Given by Current Owner (Found in Previous Owner's Inventory):")
                 for item in trade['potentially_traded']['traded_items']:
                     time_diff = item['time_diff']
                     print(f"    - Item ID: {item['item_id']}, "
-                          f"Serial: #{item['serial']}, "
+                          f"Serial: #{item['serial'] if item['serial'] else 'N/A'}, "
                           f"Time Diff: {time_diff}s")
             
             print("=" * 80)
@@ -240,8 +319,8 @@ async def main():
     # CONFIGURATION
     # ============================================================================
     
-    ITEM_ID = "102611803"  # Example: Valkyrie Helm - replace with your item ID
-    NUM_TRADES = 10        # Number of recent trades to show
+    ITEM_ID = "1016144971"  # Example: Valkyrie Helm (1365767)
+    NUM_TRADES = 10      # Number of recent trades to show
     
     # ============================================================================
     
