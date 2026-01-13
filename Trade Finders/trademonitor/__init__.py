@@ -64,11 +64,38 @@ class Monitor:
             data = await response.json()
             history = data.get("ownership_history", [])
             
-            # Helper logic expects Newest -> Oldest (index 0 is current owner, index 1 is previous...)
-            # We sort by updated_ts descending to ensure this order.
-            history.sort(key=lambda x: x.get("updated_ts", 0), reverse=True)
+            # 1. Resolve hidden owners sharing the same updated_ts
+            # Map timestamp -> valid_owner_id
+            ts_owner_map = {}
+            for entry in history:
+                uid = entry.get("owner_user_id")
+                ts = entry.get("updated_ts")
+                # If we have a valid int/str ID, store it for this timestamp
+                if uid is not None and ts is not None:
+                    ts_owner_map[ts] = uid
             
-            return [str(entry["owner_user_id"]) for entry in history]
+            # 2. Backfill hidden entries
+            resolved_history = []
+            for entry in history:
+                uid = entry.get("owner_user_id")
+                ts = entry.get("updated_ts")
+                
+                if uid is None and ts in ts_owner_map:
+                    entry["owner_user_id"] = ts_owner_map[ts]
+                
+                resolved_history.append(entry)
+
+            # 3. Sort by updated_ts descending (Newest -> Oldest)
+            resolved_history.sort(key=lambda x: x.get("updated_ts", 0), reverse=True)
+            
+            # 4. Extract IDs, filtering out any that remain None
+            results = []
+            for entry in resolved_history:
+                uid = entry.get("owner_user_id")
+                if uid is not None:
+                    results.append(str(uid))
+                    
+            return results
 
     async def check_uaid_avaible_for_trade(self, uaid: str) -> bool:
         return await self.db.can_uaid_be_traded(int(uaid))
@@ -102,7 +129,7 @@ class Monitor:
         for item_id, item_datas in user_assets_html.items():
             for item_data in item_datas:
                 if await self.check_uaid_avaible_for_trade(str(item_data[0])):
-                    if abs(time_occured - item_data[3]) <= 600000:
+                    if abs(time_occured - item_data[3]) <= 3600000:
                         possible_items.append((int(item_id), int(item_data[0])))
 
         return possible_items
@@ -203,16 +230,29 @@ class Monitor:
                         self.last_iteration_time = []
 
     async def fetch_rolimons_data(self):
-        try:
-            async with self.session.get("https://www.rolimons.com/itemapi/itemdetails") as response:
-                if response.status == 200:
-                    data = await response.json()
-                    self.rolimons_items = data.get("items", {})
-                    print(f"Loaded {len(self.rolimons_items)} items from Rolimons.")
-                else:
-                    print(f"Failed to fetch Rolimons data: {response.status}")
-        except Exception as e:
-            print(f"Error fetching Rolimons data: {e}")
+        print("Fetching Rolimons item details (direct connection)...")
+        url = "https://www.rolimons.com/itemapi/itemdetails"
+        
+        for attempt in range(3):
+            try:
+                # Use a direct session to bypass potential proxy issues with Rolimons API
+                async with aiohttp.ClientSession() as direct_session:
+                    async with direct_session.get(url) as response:
+                        if response.status == 200:
+                            data = await response.json()
+                            self.rolimons_items = data.get("items", {})
+                            print(f"Loaded {len(self.rolimons_items)} items from Rolimons.")
+                            return # Success
+                        else:
+                            print(f"Attempt {attempt+1}/3 failed: Status {response.status}")
+            except Exception as e:
+                print(f"Attempt {attempt+1}/3 error: {e}")
+            
+            if attempt < 2:
+                print("Waiting 3 seconds before retry...")
+                await asyncio.sleep(3)
+                
+        print("Failed to fetch Rolimons data after 3 attempts.")
 
     async def get_username(self, user_id: str) -> str:
         if user_id in self.username_cache:
@@ -276,14 +316,35 @@ class Monitor:
         name_block += f"  Items Sent: {sent_name_str}\n"
         name_block += f"  Items Received: {recv_name_str}\n\n"
         
-        with open("ID.json", "a", encoding="utf-8") as f:
+        # Helper to get absolute path for output files (in project root, parent of 'trademonitor')
+        base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        id_json_path = os.path.join(base_dir, "ID.json")
+        name_json_path = os.path.join(base_dir, "Name.json")
+        
+        with open(id_json_path, "a", encoding="utf-8") as f:
             f.write(id_block)
             
-        with open("Name.json", "a", encoding="utf-8") as f:
+        with open(name_json_path, "a", encoding="utf-8") as f:
             f.write(name_block)
 
     async def scan_item_history(self, item_id: str, limit: int) -> None:
         try:
+            # 1. Clear export files
+            print("Clearing Output Files...")
+            base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            id_json_path = os.path.join(base_dir, "ID.json")
+            name_json_path = os.path.join(base_dir, "Name.json")
+            
+            with open(id_json_path, "w", encoding="utf-8") as f:
+                f.write("")
+            with open(name_json_path, "w", encoding="utf-8") as f:
+                f.write("")
+
+            print("Fetching Rolimons item details...")
+            await self.fetch_rolimons_data()
+            
+            # Check removed as requested
+            
             item_info = await self.get_limited_item_info(item_id)
             if isinstance(item_info, errors.Request.Failed):
                 print(f"Failed to get info for {item_id}")
@@ -296,69 +357,83 @@ class Monitor:
             all_owners.sort(key=lambda x: x[2], reverse=True)
             
             print(f"Analyzing {len(all_owners)} copies for item {item_id}...")
-            # DEBUG: Print the most recent update time
             if all_owners:
                 print(f"Most recent update: {datetime.fromtimestamp(all_owners[0][2]/1000).strftime('%Y-%m-%d %H:%M:%S')}")
 
             trades_found = 0
+            total_copies = len(all_owners)
             
-            for uaid, owner_id, time_occured in all_owners:
+            for idx, (uaid, owner_id, time_occured) in enumerate(all_owners):
                 if trades_found >= limit:
                     print(f"Reached limit of {limit} trades.")
                     break
                 
-                # DEBUG info
-                print(f"Checking UAID {uaid} owned by {owner_id}, updated {time_occured}")
+                # Progress indicator
+                print(f"Processing copy {idx + 1}/{total_copies} (UAID: {uaid})...")
 
                 # Logic from process_items_batch
                 old_owners = await self.get_uaid_past_owners(uaid)
                 if not old_owners:
-                    print(f"  > No past owners found for {uaid}")
+                    print(f"  > Skipping UAID {uaid}: No past owners found (API empty)")
                     continue
 
                 try:
                     current_index = old_owners.index(str(owner_id))
                 except ValueError:
-                    print(f"  > Owner {owner_id} not found in history for {uaid}")
+                    print(f"  > Skipping UAID {uaid}: Current owner {owner_id} not found in history.")
                     current_index = None
 
                 old_index = current_index + 1 if current_index is not None else 0
                 if old_index >= len(old_owners):
-                    print(f"  > No previous owner (index {old_index})")
+                    print(f"  > Skipping UAID {uaid}: No previous owner found (Index {old_index} out of range)")
                     continue
 
                 old_owner_id = old_owners[old_index]
                 if old_owner_id == str(owner_id):
+                    print(f"  > Skipping UAID {uaid}: Previous owner is same as current ({owner_id})")
                     continue
 
-                print(f"  > Candidate Trade: {old_owner_id} -> {owner_id}")
+                print(f"  > Checking Candidate: {old_owner_id} -> {owner_id}")
 
-                possible_received = await self.possible_items_received(owner_id, time_occured)
-                print(f"  > Possible Received: {len(possible_received) if possible_received else 0} items")
+                try:
+                    possible_received = await self.possible_items_received(owner_id, time_occured)
+                except Exception as e:
+                    print(f"  > Skipping: Failed to fetch inventory for Receiver {owner_id}: {e}")
+                    possible_received = None
 
-                possible_sent = await self.possible_items_received(old_owner_id, time_occured)
-                print(f"  > Possible Sent: {len(possible_sent) if possible_sent else 0} items")
+                try:
+                    possible_sent = await self.possible_items_received(old_owner_id, time_occured)
+                except Exception as e:
+                    print(f"  > Skipping: Failed to fetch inventory for Sender {old_owner_id}: {e}")
+                    possible_sent = None
 
                 if not (possible_received and possible_sent):
-                    print("  > Missing send/receive data")
+                    print(f"  > Skipping: Missing inventory data (Recv: {len(possible_received) if possible_received else 0}, Sent: {len(possible_sent) if possible_sent else 0})")
                     continue
 
                 items_received = await self.deep_check_items_received(possible_received, owner_id, old_owner_id)
                 items_sent = await self.deep_check_items_received(possible_sent, old_owner_id, owner_id)
                 
-                print(f"  > Deep Check: Received {len(items_received)}, Sent {len(items_sent)}")
+                print(f"  > Deep Check Results: Received {len(items_received)}, Sent {len(items_sent)}")
 
+                
                 if items_received and items_sent:
                     trades_found += 1
                     trade_id = str(uuid.uuid4())
                     timestamp = int(datetime.now(timezone.utc).timestamp() * 1000)
                     
+                    trade_time_str = datetime.fromtimestamp(time_occured/1000).strftime('%Y-%m-%d')
+                    
                     # Log to console
                     print(f"\n[Trade Found] {trade_id}")
-                    print(f"  Timestamp: {datetime.fromtimestamp(time_occured/1000).strftime('%Y-%m-%d %H:%M:%S')}")
+                    print(f"  Timestamp: {trade_time_str}")
                     print(f"  User {old_owner_id} -> {owner_id}")
-                    print(f"  Items Received: {items_received}")
-                    print(f"  Items Sent: {items_sent}")
+                    # Flip: Sent first. items_received is what New Owner gained (what Old Owner Sent).
+                    print(f"  Items Sent: {items_received}")
+                    print(f"  Items Received: {items_sent}")
+                    
+                    # Export to JSON files
+                    await self.export_trades(trades_found, trade_time_str, old_owner_id, owner_id, items_received, items_sent)
 
                     # Save to DB
                     await self.db.insert_trade(trade_id, str(owner_id), str(old_owner_id), timestamp)
@@ -367,10 +442,13 @@ class Monitor:
                     for i_id, i_uaid in items_sent:
                         await self.db.insert_trade_item(trade_id, str(old_owner_id), i_id, i_uaid, False)
                 else:
-                    print("  > Deep check failed")
+                    pass
+                    # print("  > Deep check failed")
 
             if trades_found == 0:
                 print("No recent trades found in the analyzed copies.")
 
         except Exception as e:
             print(f"Error scanning item {item_id}: {e}")
+            import traceback
+            traceback.print_exc()
