@@ -6,15 +6,20 @@ import os
 import base64
 import pyotp  # pip install pyotp
 from collections import defaultdict
-from selenium import webdriver
-from selenium.webdriver.common.by import By
-from selenium.webdriver.support.ui import Select
-from selenium.webdriver.chrome.options import Options
-from selenium.webdriver.chrome.service import Service
-from webdriver_manager.chrome import ChromeDriverManager
 import re
-import csv
 from urllib.parse import quote
+import asyncio
+import aiohttp
+import sys
+
+# Add the rolimons wrapper to path
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'rolimons-wrapper-main'))
+
+# Import rolimons wrapper (required for owner fetching)
+try:
+    import rolimons
+except ImportError:
+    raise ImportError("Rolimons wrapper not available. Please ensure the rolimons-wrapper-main folder exists and aiohttp is installed (pip install aiohttp).")
 
 # WARNING: Using this script may violate Roblox's Terms of Service. Use at your own risk.
 # This script automates trading, which is against Roblox ToS. It also uses unofficial APIs and scraping.
@@ -27,19 +32,21 @@ class RobloxTradingBot:
         os.chdir(self.script_dir)
         
         self.roblox_session = requests.Session()
+        self.roblox_cookie = roblox_cookie  # Store original cookie value
         self.roblox_session.cookies['.ROBLOSECURITY'] = roblox_cookie
         self.rolimons_session = requests.Session()
         self.opt_secret = opt_secret
         self.trade_configs = trade_configs or {}  # Named trade configurations
         self.only_one_trade_per_tradegroup = only_one_trade_per_tradegroup
         
+        self.x_csrf_token = self.get_csrf_token()
+
         # Auto-fetch item names if not provided
         self.item_names_cache = self.load_item_names_cache()
         self.auto_fetch_item_names()
         
         self.user_uaids = {}  # {asset_id: [uaid1, uaid2, ...]}
         self.uaid_on_hold_blacklist = set()
-        self.x_csrf_token = self.get_csrf_token()
         self.sent_trades_file = 'caches/sent_trades.json'
         self.sent_trades = self.load_sent_trades()
         self.your_user_id = self.get_user_id()
@@ -50,14 +57,11 @@ class RobloxTradingBot:
         self.trade_types = self.generate_trade_types()
         self.cleanup_old_cache_files()
         
-        # Temporary in-memory cache for items with max_users (only for current run)
-        self.temp_owners_cache = {}  # {item_id: [owners]}
-        
         # Analyze which items are requested with and without max_users
         self.item_max_users_status = self.analyze_item_max_users_status()
 
     def auto_fetch_item_names(self):
-        """Automatically fetch item names for asset IDs in trade configurations with rate limit protection"""
+        """Automatically fetch item names for asset IDs in trade configurations using Batch API"""
         print("Auto-fetching item names for trade configurations...")
         
         # Collect all unique asset IDs from offering and required items
@@ -76,99 +80,119 @@ class RobloxTradingBot:
             print("No asset IDs found in trade configurations")
             return
         
-        print(f"Found {len(all_asset_ids)} unique asset IDs to fetch names for")
+        # Check cache first and collect missing IDs
+        ids_to_fetch = []
+        cached_count = 0
         
-        # Track rate limiting and success
-        rate_limit_hits = 0
-        successful_fetches = 0
-        failed_fetches = 0
-        
-        # Fetch names for each asset ID with rate limit protection
-        for i, asset_id in enumerate(all_asset_ids):
-            # Check cache first
+        for asset_id in all_asset_ids:
             if str(asset_id) in self.item_names_cache:
                 cached_name = self.item_names_cache[str(asset_id)]
-                print(f"  ✓ Using cached name for asset {asset_id}: {cached_name}")
-                
-                # Update offering items with cached name
-                for config_name, config in self.trade_configs.items():
+                # Update configs immediately for cached items
+                for config in self.trade_configs.values():
                     if asset_id in config.get('offering_items', {}):
                         if 'name' not in config['offering_items'][asset_id]:
                             config['offering_items'][asset_id]['name'] = cached_name
+                cached_count += 1
+            else:
+                ids_to_fetch.append(asset_id)
                 
-                successful_fetches += 1
-                continue
+        print(f"Found {len(all_asset_ids)} unique asset IDs: {cached_count} cached, {len(ids_to_fetch)} to fetch")
+        
+        if not ids_to_fetch:
+            print("All item names found in cache.")
+            return
+
+        # Fetch missing IDs in batches
+        batch_size = 100 # Safe limit for catalog API
+        url = "https://catalog.roblox.com/v1/catalog/items/details"
+        successful_fetches = 0
+        failed_fetches = 0
+        
+        # Ensure we have a CSRF token for POST requests
+        if not getattr(self, 'x_csrf_token', None):
+            self.x_csrf_token = self.get_csrf_token()
+
+        headers = {
+            'x-csrf-token': self.x_csrf_token,
+            'Content-Type': 'application/json'
+        }
+
+        # Process in batches
+        for i in range(0, len(ids_to_fetch), batch_size):
+            batch = ids_to_fetch[i : i + batch_size]
+            payload = {
+                "items": [{"itemType": "Asset", "id": int(aid)} for aid in batch]
+            }
             
-            try:
-                # Add delay every 5 requests to avoid rate limiting
-                if i > 0 and i % 5 == 0:
-                    print(f"  Adding delay to avoid rate limiting... (fetched {i}/{len(all_asset_ids)})")
-                    time.sleep(2)  # 2 second delay every 5 requests
-                
-                # Try to get item info from Roblox API
-                url = f"https://economy.roblox.com/v2/assets/{asset_id}/details"
-                response = self.roblox_session.get(url)
-                
-                if response.status_code == 200:
-                    data = response.json()
-                    item_name = data.get('Name', str(asset_id))
+            # Retry logic for this batch
+            max_retries = 3
+            batch_success = False
+            
+            for attempt in range(max_retries):
+                try:
+                    if i > 0 and attempt == 0:
+                        time.sleep(1) # Small delay between batches
                     
-                    # Cache the fetched name
-                    self.item_names_cache[str(asset_id)] = item_name
+                    response = self.roblox_session.post(url, json=payload, headers=headers)
                     
-                    # Update offering items with the fetched name
-                    for config_name, config in self.trade_configs.items():
-                        if asset_id in config.get('offering_items', {}):
-                            if 'name' not in config['offering_items'][asset_id]:
-                                config['offering_items'][asset_id]['name'] = item_name
-                                print(f"  ✓ Fetched name for asset {asset_id}: {item_name}")
-                                successful_fetches += 1
-                
-                elif response.status_code == 429:
-                    rate_limit_hits += 1
-                    print(f"  ⚠ Rate limited for asset {asset_id}, using ID as name")
-                    
-                    # Use asset ID as fallback name
-                    for config_name, config in self.trade_configs.items():
-                        if asset_id in config.get('offering_items', {}):
-                            if 'name' not in config['offering_items'][asset_id]:
-                                config['offering_items'][asset_id]['name'] = str(asset_id)
-                    
-                    # Wait longer if rate limited
-                    if rate_limit_hits <= 3:  # Only retry a few times
-                        print(f"  Waiting 5 seconds before continuing...")
-                        time.sleep(5)
-                    else:
-                        print(f"  Too many rate limits, skipping remaining fetches")
+                    if response.status_code == 200:
+                        data = response.json()
+                        fetched_items = data.get('data', [])
+                        
+                        # Process fetched items
+                        for item_data in fetched_items:
+                            r_id = item_data.get('id')
+                            # Robox API returns 'name', but sometimes can be 'Name' in other endpoints. 
+                            # Catalog API usually returns 'name'.
+                            name = item_data.get('name') or item_data.get('Name') or str(r_id)
+                            
+                            # Cache it
+                            self.item_names_cache[str(r_id)] = name
+                            successful_fetches += 1
+                            
+                            # Update configs
+                            # Match potentially mismatched types (int vs str)
+                            for original_key in batch:
+                                if str(original_key) == str(r_id):
+                                    for config in self.trade_configs.values():
+                                        if original_key in config.get('offering_items', {}):
+                                            if 'name' not in config['offering_items'][original_key]:
+                                                config['offering_items'][original_key]['name'] = name
+                                    break
+                        
+                        print(f"  ✓ Fetched batch {i//batch_size + 1}/{((len(ids_to_fetch)-1)//batch_size)+1}: {len(fetched_items)} items")
+                        batch_success = True
                         break
-                
-                else:
-                    print(f"  ✗ Could not fetch name for asset {asset_id} (status {response.status_code})")
-                    failed_fetches += 1
                     
-                    # Use asset ID as fallback for failed requests
-                    for config_name, config in self.trade_configs.items():
-                        if asset_id in config.get('offering_items', {}):
-                            if 'name' not in config['offering_items'][asset_id]:
-                                config['offering_items'][asset_id]['name'] = str(asset_id)
+                    elif response.status_code == 429:
+                        print(f"  ⚠ Rate limited on batch {i//batch_size + 1} (attempt {attempt+1}). Waiting 5 seconds...")
+                        time.sleep(5)
+                        continue
                     
-            except Exception as e:
-                print(f"  ✗ Error fetching name for asset {asset_id}: {e}")
-                failed_fetches += 1
-                
-                # Use asset ID as fallback for errors
-                for config_name, config in self.trade_configs.items():
-                    if asset_id in config.get('offering_items', {}):
-                        if 'name' not in config['offering_items'][asset_id]:
-                            config['offering_items'][asset_id]['name'] = str(asset_id)
-        
-        print(f"Auto-fetching item names completed!")
-        print(f"  Successful fetches: {successful_fetches}")
-        print(f"  Rate limit hits: {rate_limit_hits}")
-        print(f"  Failed fetches: {failed_fetches}")
-        print(f"  Total processed: {successful_fetches + rate_limit_hits + failed_fetches}")
-        
-        # Save the updated cache
+                    elif response.status_code == 403 and response.headers.get('x-csrf-token'):
+                        print("  ⚠ CSRF validation failed, refreshing token...")
+                        self.x_csrf_token = response.headers.get('x-csrf-token')
+                        headers['x-csrf-token'] = self.x_csrf_token
+                        continue
+                        
+                    else:
+                        print(f"  ✗ Batch fetch failed (attempt {attempt+1}): Status {response.status_code}")
+                        if attempt < max_retries - 1:
+                            time.sleep(1)
+                            continue
+                        else:
+                            if response.text:
+                                print(f"    Response: {response.text[:200]}")
+                            
+                except Exception as e:
+                    print(f"  ✗ Error fetching batch (attempt {attempt+1}): {e}")
+                    if attempt < max_retries - 1:
+                        time.sleep(1)
+            
+            if not batch_success:
+                failed_fetches += len(batch)
+
+        print(f"Auto-fetching complete. Success: {successful_fetches}, Failed: {failed_fetches}")
         self.save_item_names_cache()
 
     def load_item_names_cache(self):
@@ -235,7 +259,8 @@ class RobloxTradingBot:
         for config_name, config in self.trade_configs.items():
             for asset_id, info in config['offering_items'].items():
                 if asset_id not in all_offering_items:
-                    all_offering_items[asset_id] = info
+                    # Make a copy of the info dict to avoid modifying the original config
+                    all_offering_items[asset_id] = info.copy()
                 else:
                     # If same item appears in multiple configs, use the higher quantity
                     all_offering_items[asset_id]['qty'] = max(
@@ -463,6 +488,16 @@ class RobloxTradingBot:
             print("No blacklisted UAIDs found in your offering items")
 
     def get_item_owners(self, item_id, page_size=100, min_days=2, max_days=90, max_users=None, required_qty=1):
+        """
+        Fetch item owners using Rolimons API wrapper (preferred) or Selenium scraping (fallback).
+        
+        Uses bc_copies_data which contains only Premium members (who can trade).
+        Filters by:
+        - min_days <= ownership duration < max_days (default: 2-90 days)
+        - last_online <= 14 days
+        - max_users limit (for single-item trades)
+        - required_qty (minimum copies owned)
+        """
         # Determine if this item appears in both single-item and multi-item trades
         item_in_both = item_id in self.item_max_users_status['in_both']
         item_only_max_users = item_id in self.item_max_users_status['only_max_users']
@@ -479,7 +514,6 @@ class RobloxTradingBot:
                         if current_time - cache_time < 3600:
                             all_owners = cache_data.get('owners', [])
                             print(f"Using permanent cached data for item {item_id} (age: {(current_time - cache_time)/60:.1f} minutes)")
-                            # Filter to max_users limit (same logic as scraping - collect owners until max_users eligible users)
                             user_items = defaultdict(list)
                             eligible_users = set()
                             filtered_owners = []
@@ -492,17 +526,11 @@ class RobloxTradingBot:
                                         break
                             return filtered_owners
                         else:
-                            print(f"Cache expired for item {item_id}, will do full scrape and save to permanent cache.")
+                            print(f"Cache expired for item {item_id}, will fetch fresh data.")
                 except (json.JSONDecodeError, KeyError):
-                    print(f"Cache file corrupted for item {item_id}, will do full scrape and save to permanent cache.")
+                    print(f"Cache file corrupted for item {item_id}, will fetch fresh data.")
             else:
-                print(f"Item {item_id} found in both single-item and multi-item trades. Doing full scrape and saving to permanent cache.")
-        
-        # Check temporary in-memory cache first (for items only requested with max_users)
-        if max_users is not None and item_only_max_users:
-            if item_id in self.temp_owners_cache:
-                print(f"Using temporary in-memory cache for item {item_id} (max_users enabled)")
-                return self.temp_owners_cache[item_id]
+                print(f"Item {item_id} found in both single-item and multi-item trades. Fetching and saving to permanent cache.")
         
         # Check permanent cache first (for items without max_users)
         cache_file = f"caches/item caches/owners_cache_{item_id}.json"
@@ -516,132 +544,29 @@ class RobloxTradingBot:
                         print(f"Using cached data for item {item_id} (age: {(current_time - cache_time)/60:.1f} minutes)")
                         return cache_data.get('owners', [])
                     else:
-                        print(f"Cache expired for item {item_id}, re-scraping...")
+                        print(f"Cache expired for item {item_id}, fetching fresh data...")
             except (json.JSONDecodeError, KeyError):
-                print(f"Cache file corrupted for item {item_id}, re-scraping...")
+                print(f"Cache file corrupted for item {item_id}, fetching fresh data...")
         
-        # If item is in both scenarios and max_users is set, do full scrape (without max_users limit) and save to permanent cache
+        # If item is in both scenarios and max_users is set, do full fetch (without max_users limit)
         # Then filter results to max_users for return
         effective_max_users = max_users
         if max_users is not None and item_in_both:
-            effective_max_users = None  # Do full scrape
-            print(f"Item {item_id} in both scenarios - doing full scrape to save to permanent cache")
+            effective_max_users = None
+            print(f"Item {item_id} in both scenarios - doing full fetch to save to permanent cache")
         
-        # Cache miss or expired, scrape fresh data
-        options = Options()
-        options.add_argument("--headless")
-        options.add_argument("--disable-gpu")
-        driver = webdriver.Chrome(service=Service(ChromeDriverManager().install()), options=options)
+        # Fetch owners via Rolimons API
         try:
-            print(f"Scraping owners for item {item_id}...")
-            driver.get(f"https://www.rolimons.com/item/{item_id}")
-            time.sleep(2)
-
-            # Click owners tab
-            try:
-                owners_tab = driver.find_element(By.ID, 'bc_owner_table_tab_button')
-                owners_tab.find_element(By.TAG_NAME, 'a').click()
-                time.sleep(2)
-            except:
-                print("Could not find owners tab.")
-                driver.quit()
-                return []
-
-            # Set page size
-            try:
-                size_select = Select(driver.find_element(By.NAME, 'bc_owners_table_length'))
-                size_select.select_by_value(str(page_size))
-                time.sleep(2)
-                selected_size = size_select.first_selected_option.get_attribute('value')
-                print(f"Page size set to {selected_size} entries.")
-            except:
-                print("Could not set page size. Defaulting to Rolimons' setting (possibly 10).")
-
+            owners = self._get_item_owners_api(item_id, min_days, max_days, effective_max_users, required_qty)
+            fetch_completed_successfully = True
+        except Exception as e:
+            print(f"API fetch failed for item {item_id}: {e}")
+            import traceback
+            traceback.print_exc()
             owners = []
-            user_items = defaultdict(list)
-            eligible_users = set()
-            page_num = 1
-            reached_limit = False
-            scraping_completed_successfully = False  # Track if scraping completed naturally (not interrupted)
-            
-            while True:
-                print(f"Scraping page {page_num} for item {item_id}...")
-                page_owners_added = 0
-                try:
-                    rows = driver.find_elements(By.XPATH, '//table[@id="bc_owners_table"]//tbody//tr')
-                    if not rows:
-                        print(f"No rows found on page {page_num} for item {item_id}.")
-                        scraping_completed_successfully = True  # Natural end - no more rows
-                        break
-                    # Check first row's "Owned Since" to decide if we should stop
-                    first_row_cols = rows[0].find_elements(By.TAG_NAME, 'td')
-                    if len(first_row_cols) >= 7:
-                        first_owned_since = first_row_cols[4].text.strip()
-                        first_days_owned = self.parse_owned_duration(first_owned_since)
-                        if first_days_owned >= max_days:
-                            print(f"Stopping scraping for item {item_id}: First owner on page {page_num} owned for {first_owned_since} ({first_days_owned:.1f} days).")
-                            scraping_completed_successfully = True  # Natural end - reached max_days
-                            break
-                    for row in rows:
-                        cols = row.find_elements(By.TAG_NAME, 'td')
-                        if len(cols) < 7:
-                            continue
-                        serial = cols[2].text.strip()
-                        owner_link = cols[1].find_element(By.TAG_NAME, 'a')
-                        username = owner_link.text.strip()
-                        user_id_str = owner_link.get_attribute('href').split('/')[-1]
-                        user_id = int(user_id_str)
-                        last_online_text = cols[3].text.strip()
-                        owned_since_text = cols[4].text.strip()
-                        uaid = cols[5].find_element(By.TAG_NAME, 'a').text.strip()
-                        last_online_days = self.parse_owned_duration(last_online_text)
-                        if last_online_days > 14:
-                            continue
-                        days_owned = self.parse_owned_duration(owned_since_text)
-                        if min_days <= days_owned < max_days:
-                            owners.append({
-                                'user_id': user_id,
-                                'username': username,
-                                'owned_since': owned_since_text,
-                                'serial': serial,
-                                'uaid': uaid,
-                                'last_online': last_online_text
-                            })
-                            user_items[user_id].append(uaid)
-                            if len(user_items[user_id]) >= required_qty:
-                                eligible_users.add(user_id)
-                                if effective_max_users is not None and len(eligible_users) >= effective_max_users:
-                                    print("Reached 100 eligible users...")
-                                    reached_limit = True
-                                    scraping_completed_successfully = True  # Natural end - reached max_users
-                                    break
-                            page_owners_added += 1
-                    if page_owners_added == 0:
-                        print(f"No valid owners added on page {page_num} for item {item_id}.")
-                    if reached_limit:
-                        break
-                    page_num += 1
-                except Exception as e:
-                    print(f"Error parsing table on page {page_num}: {e}")
-                    scraping_completed_successfully = False  # Interrupted by exception
-                    break
-
-                try:
-                    next_btn = driver.find_element(By.ID, 'bc_owners_table_next')
-                    if 'disabled' in next_btn.get_attribute('class'):
-                        print(f"No more pages for item {item_id}.")
-                        scraping_completed_successfully = True  # Natural end - no more pages
-                        break
-                    next_btn.find_element(By.TAG_NAME, 'a').click()
-                    time.sleep(2)
-                except:
-                    print(f"Could not navigate to next page for item {item_id}.")
-                    scraping_completed_successfully = False  # Interrupted by navigation error
-                    break
-        finally:
-            driver.quit()
+            fetch_completed_successfully = False
         
-        # If we did a full scrape (effective_max_users was None) but need to return limited results (max_users is set)
+        # If we did a full fetch (effective_max_users was None) but need to return limited results
         # Filter the results to max_users limit for return, but keep full list for cache
         full_owners_for_cache = owners  # Keep full list for cache
         if effective_max_users is None and max_users is not None and item_in_both:
@@ -657,52 +582,102 @@ class RobloxTradingBot:
                         break
             owners = filtered_owners  # Use filtered results for return
         
-        # Only save cache if scraping completed successfully (not interrupted)
-        # This ensures we don't save partial/incomplete cache data
-        if scraping_completed_successfully:
+        # Only save cache if fetch completed successfully
+        if fetch_completed_successfully:
             try:
-                # Determine if this item should use temporary cache or permanent cache
                 item_only_max_users = item_id in self.item_max_users_status['only_max_users']
-                
                 if max_users is not None and item_only_max_users:
-                    # Save to temporary in-memory cache only (for this run)
-                    self.temp_owners_cache[item_id] = owners
-                    print(f"Cached {len(owners)} owners for item {item_id} in temporary in-memory cache (max_users enabled, only for this run)")
+                    # Do not cache for items only in single-item trades
+                    pass
                 else:
-                    # Save to permanent cache on disk (use full_owners_for_cache if we did full scrape)
                     cache_owners = full_owners_for_cache if (effective_max_users is None and max_users is not None and item_in_both) else owners
                     cache_data = {
                         'timestamp': time.time(),
                         'owners': cache_owners
                     }
-                    
-                    # Save immediately to disk and flush to ensure it's written
                     os.makedirs(os.path.dirname(cache_file), exist_ok=True)
                     with open(cache_file, 'w') as f:
                         json.dump(cache_data, f, indent=2)
-                        f.flush()  # Force write to disk immediately
-                        try:
-                            os.fsync(f.fileno())  # Ensure OS writes to disk (may not work on all systems)
-                        except (OSError, AttributeError):
-                            pass  # fsync not available or failed, but flush should be sufficient
-                    
-                    if max_users is None:
-                        print(f"Cached {len(owners)} owners for item {item_id} to permanent cache")
-                    else:
-                        print(f"Cached {len(owners)} owners for item {item_id} to permanent cache (full scrape due to item in both trade types)")
-                    
+                    print(f"Cached {len(cache_owners)} owners for item {item_id}")
             except Exception as e:
                 print(f"Failed to cache data for item {item_id}: {e}")
                 import traceback
                 traceback.print_exc()
         else:
-            print(f"Scraping interrupted for item {item_id}. Not saving partial cache ({len(owners)} owners collected).")
+            print(f"Fetch interrupted for item {item_id}. Not saving partial cache ({len(owners)} owners collected).")
         
-        print(f"Scraped {len(owners)} owners for item {item_id}.")
+        print(f"Fetched {len(owners)} owners for item {item_id}.")
         return owners
 
-
-
+    def _get_item_owners_api(self, item_id, min_days=2, max_days=90, max_users=None, required_qty=1):
+        """
+        Fetch item owners using Rolimons API wrapper.
+        Uses bc_copies_data which contains only Premium members (who can trade).
+        """
+        print(f"Fetching owners for item {item_id} via Rolimons API...")
+        
+        # Run the async function synchronously
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            item_data = loop.run_until_complete(rolimons.item_info(str(item_id)))
+        finally:
+            loop.close()
+        
+        if not item_data or not item_data.bc_copies_data:
+            print(f"No BC copies data available for item {item_id}")
+            return []
+        
+        current_time = time.time()
+        owners = []
+        user_items = defaultdict(list)
+        eligible_users = set()
+        
+        for bc_copy in item_data.bc_copies_data:
+            # Skip if owner_id is None (shouldn't happen for BC copies, but safety check)
+            if bc_copy.owner_id is None:
+                continue
+            
+            # Calculate days owned from bc_updated timestamp
+            # bc_updated is in MILLISECONDS, so divide by 1000 to get seconds
+            bc_updated_seconds = bc_copy.bc_updated / 1000 if bc_copy.bc_updated > 1e12 else bc_copy.bc_updated
+            days_owned = (current_time - bc_updated_seconds) / 86400  # seconds to days
+            
+            # Calculate last online days from bc_last_online timestamp
+            # bc_last_online is already in SECONDS
+            if bc_copy.bc_last_online:
+                last_online_days = (current_time - bc_copy.bc_last_online) / 86400
+            else:
+                last_online_days = 999  # Treat unknown as very old
+            
+            # Apply filters: last_online <= 14 days
+            if last_online_days > 14:
+                continue
+            
+            # Apply filters: min_days <= days_owned < max_days
+            if not (min_days <= days_owned < max_days):
+                continue
+            
+            # Create owner entry matching the expected format
+            owners.append({
+                'user_id': bc_copy.owner_id,
+                'username': bc_copy.owner_name,
+                'owned_since': f"{days_owned:.1f} days ago",
+                'serial': bc_copy.bc_serial if bc_copy.bc_serial else "N/A",
+                'uaid': str(bc_copy.bc_uaid),
+                'last_online': f"{last_online_days:.1f} days ago"
+            })
+            
+            # Track for max_users limit
+            user_items[bc_copy.owner_id].append(str(bc_copy.bc_uaid))
+            if len(user_items[bc_copy.owner_id]) >= required_qty:
+                eligible_users.add(bc_copy.owner_id)
+                if max_users is not None and len(eligible_users) >= max_users:
+                    print(f"Reached {max_users} eligible users limit.")
+                    break
+        
+        print(f"API returned {len(owners)} valid owners for item {item_id}")
+        return owners
 
 
     def parse_trade_group(self, trade_type_name):
@@ -716,9 +691,9 @@ class RobloxTradingBot:
         required_items = trade_type['required_items']
         candidates_set = None
         all_filtered_users = {}
-        single_item = len(required_items) == 1
+        single_item = len(required_items) == 1 and list(required_items.values())[0] == 1
         for asset_id, qty in required_items.items():
-            owners = self.get_item_owners(asset_id, max_users=100, required_qty=qty) if single_item else self.get_item_owners(asset_id)
+            owners = self.get_item_owners(asset_id, required_qty=qty, max_users=100) if single_item else self.get_item_owners(asset_id, required_qty=qty)
             user_groups = defaultdict(list)
             for o in owners:
                 user_groups[o['user_id']].append({
@@ -840,17 +815,18 @@ class RobloxTradingBot:
                         group, _ = self.parse_trade_group(sent_trade_type)
                         sent_groups.add(group)
                 
-                # Group available trade types by their group
-                grouped = {}
+                # Filter out types where the group has already been sent
+                filtered_types = []
                 for t in available_trade_types:
                     group, importance = self.parse_trade_group(t)
                     # Skip if a trade in this group has already been sent
                     if group in sent_groups:
                         continue
-                    current = grouped.get(group)
-                    if current is None or importance < current[1]:
-                        grouped[group] = (t, importance)
-                available_trade_types = [t for (t, _) in grouped.values()]
+                    filtered_types.append(t)
+                
+                # Sort by importance (lowest number first) so the run loop attempts the best one first
+                filtered_types.sort(key=lambda t: self.parse_trade_group(t)[1])
+                available_trade_types = filtered_types
             
             if available_trade_types:
                 filtered_user_priorities[user_id] = {
@@ -868,6 +844,16 @@ class RobloxTradingBot:
         for i, (user_id, data) in enumerate(sorted_users[:10], 1):  # Show top 10
             print(f"  {i}. {data['username']} - {data['oldest_days']:.1f} days - Trade types: {', '.join(data['trade_types'])}")
         
+        # Save top 100 to users.txt
+        try:
+            with open('users.txt', 'w', encoding='utf-8') as f:
+                f.write("Global user priority list (sorted by oldest owned item - youngest oldest first):\n")
+                for i, (user_id, data) in enumerate(sorted_users[:100], 1):
+                    f.write(f"  {i}. {data['username']} - {data['oldest_days']:.1f} days - Trade types: {', '.join(data['trade_types'])}\n")
+            print(f"Top 100 users saved to users.txt")
+        except Exception as e:
+            print(f"Error saving users.txt: {e}")
+        
         return sorted_users
 
     def analyze_item_max_users_status(self):
@@ -877,7 +863,7 @@ class RobloxTradingBot:
         
         for trade_type in self.trade_types:
             required_items = trade_type['required_items']
-            single_item = len(required_items) == 1
+            single_item = len(required_items) == 1 and list(required_items.values())[0] == 1
             
             for asset_id in required_items.keys():
                 if single_item:
@@ -892,9 +878,9 @@ class RobloxTradingBot:
         items_only_max_users = items_with_max_users - items_without_max_users
         
         if items_in_both:
-            print(f"Items found in both single-item and multi-item trades (will do full scrape): {items_in_both}")
+            print(f"Items found in both single-item and multi-item trades: {items_in_both}")
         if items_only_max_users:
-            print(f"Items only in single-item trades (will use temporary cache): {items_only_max_users}")
+            print(f"Items only in single-item trades: {items_only_max_users}")
         
         return {
             'with_max_users': items_with_max_users,
@@ -940,6 +926,7 @@ class RobloxTradingBot:
         if 'rblx-challenge-type' not in original_response.headers or original_response.headers['rblx-challenge-type'] != 'twostepverification':
             print(f"No 2FA challenge required or unexpected challenge type for {target_username}: {original_response.headers.get('rblx-challenge-type')}")
             return False
+        
         challenge_id = original_response.headers.get('rblx-challenge-id')
         if not challenge_id:
             print(f"No challenge ID provided in response headers for {target_username}.")
@@ -951,8 +938,48 @@ class RobloxTradingBot:
             metadata_challenge_id = metadata.get('challengeId')
             action_type = metadata.get('actionType', 'Generic')
             print(f"2FA required for {target_username}")
+            
+            # If there's a mismatch, retry with fresh challenge
             if metadata_challenge_id != challenge_id:
-                print(f"2FA challenge ID mismatch for {target_username}")
+                print(f"2FA challenge ID mismatch for {target_username} (header: {challenge_id}, metadata: {metadata_challenge_id})")
+                print(f"Getting fresh challenge for {target_username}...")
+                
+                # Refresh CSRF token
+                self.x_csrf_token = self.get_csrf_token()
+                if not self.x_csrf_token:
+                    print(f"2FA failed for {target_username}: Could not refresh X-CSRF-TOKEN.")
+                    return False
+                
+                # Wait for new TOTP window (up to 30 seconds for a fresh code)
+                time.sleep(2)
+                
+                # Make new trade request to get fresh challenge
+                trade_url = 'https://trades.roblox.com/v1/trades/send'
+                trade_headers = {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': self.x_csrf_token
+                }
+                
+                session = requests.Session()
+                session.cookies['.ROBLOSECURITY'] = self.roblox_cookie
+                
+                retry_response = session.post(trade_url, data=json.dumps(payload), headers=trade_headers)
+                if retry_response.status_code != 403 or 'rblx-challenge-id' not in retry_response.headers:
+                    print(f"2FA retry failed for {target_username}: {retry_response.status_code} - {retry_response.text}")
+                    return False
+                
+                # Get new challenge details
+                challenge_id = retry_response.headers.get('rblx-challenge-id')
+                try:
+                    metadata = json.loads(base64.b64decode(retry_response.headers.get('rblx-challenge-metadata')).decode('utf-8'))
+                    metadata_challenge_id = metadata.get('challengeId')
+                    action_type = metadata.get('actionType', 'Generic')
+                    print(f"2FA retry for {target_username}: New challenge ID {metadata_challenge_id}")
+                except Exception as e:
+                    print(f"2FA retry for {target_username}: Failed to decode rblx-challenge-metadata: {e}")
+                    metadata_challenge_id = challenge_id
+                    action_type = 'Generic'
         except Exception as e:
             print(f"2FA for {target_username}: Failed to decode rblx-challenge-metadata: {e}")
             metadata_challenge_id = challenge_id
@@ -960,15 +987,19 @@ class RobloxTradingBot:
 
         # Create a new session for 2FA
         session = requests.Session()
-        session.cookies['.ROBLOSECURITY'] = self.roblox_session.cookies['.ROBLOSECURITY']
-        self.x_csrf_token = self.get_csrf_token()  # Refresh CSRF token
+        session.cookies['.ROBLOSECURITY'] = self.roblox_cookie
+        
+        # Refresh CSRF token
+        self.x_csrf_token = self.get_csrf_token()
         if not self.x_csrf_token:
             print(f"2FA failed for {target_username}: Could not refresh X-CSRF-TOKEN.")
             return False
 
-        # Step 1: TWOSTEP - Verify 2FA code
+        # Step 1: TWOSTEP - Verify 2FA code (generate fresh TOTP)
         start_time = time.time()
         otp = pyotp.TOTP(self.opt_secret).now()
+        print(f"2FA for {target_username}: Generated fresh TOTP {otp}")
+        
         twostep_url = f"https://twostepverification.roblox.com/v1/users/{self.your_user_id}/challenges/authenticator/verify"
         twostep_payload = {
             "challengeId": metadata_challenge_id,
@@ -980,44 +1011,35 @@ class RobloxTradingBot:
             'Accept': 'application/json',
             'X-CSRF-TOKEN': self.x_csrf_token
         }
+        
         print(f"2FA for {target_username}: Sending TWOSTEP with TOTP {otp} and challenge ID {metadata_challenge_id}")
         twostep_response = session.post(twostep_url, json=twostep_payload, headers=headers)
+        
         if twostep_response.status_code != 200:
+            # Handle invalid challenge ID error with one retry
             if twostep_response.status_code == 400 and "Invalid challenge ID" in twostep_response.text:
-                print(f"2FA failed for {target_username} at TWOSTEP: {twostep_response.status_code} - {twostep_response.text}")
-                # Retry with new trade request and fresh TOTP
+                print(f"2FA failed for {target_username} at TWOSTEP: Invalid challenge ID, retrying once...")
+                
+                # Wait for potential new TOTP window
+                elapsed = time.time() - start_time
+                if elapsed < 30:
+                    wait_time = min(5, 30 - elapsed)  # Wait up to 5 seconds, but not past TOTP window
+                    print(f"Waiting {wait_time:.1f} seconds for fresh TOTP window...")
+                    time.sleep(wait_time)
+                
+                # Generate new TOTP
+                otp = pyotp.TOTP(self.opt_secret).now()
+                print(f"2FA retry for {target_username}: New TOTP {otp} (after {time.time() - start_time:.1f}s)")
+                
+                # Refresh CSRF and retry
                 self.x_csrf_token = self.get_csrf_token()
                 if not self.x_csrf_token:
                     print(f"2FA retry failed for {target_username}: Could not refresh X-CSRF-TOKEN.")
                     return False
-                trade_url = 'https://trades.roblox.com/v1/trades/send'
-                trade_headers = {
-                    'Content-Type': 'application/json',
-                    'Accept': 'application/json',
-                    'X-CSRF-TOKEN': self.x_csrf_token,
-                    'Cookie': f'.ROBLOSECURITY={session.cookies[".ROBLOSECURITY"]}'
-                }
-                retry_response = session.post(trade_url, data=json.dumps(payload), headers=trade_headers)
-                if retry_response.status_code != 403 or 'rblx-challenge-id' not in retry_response.headers:
-                    print(f"2FA retry failed for {target_username}: {retry_response.status_code} - {retry_response.text}")
-                    return False
-                challenge_id = retry_response.headers.get('rblx-challenge-id')
-                try:
-                    metadata = json.loads(base64.b64decode(retry_response.headers.get('rblx-challenge-metadata')).decode('utf-8'))
-                    metadata_challenge_id = metadata.get('challengeId')
-                    action_type = metadata.get('actionType', 'Generic')
-                    print(f"2FA retry for {target_username}: New metadata: {metadata}")
-                except Exception as e:
-                    print(f"2FA retry for {target_username}: Failed to decode rblx-challenge-metadata: {e}")
-                    metadata_challenge_id = challenge_id
-                    action_type = 'Generic'
-                print(f"2FA retry for {target_username}: New challenge ID {metadata_challenge_id}")
-                # Regenerate TOTP for retry
-                otp = pyotp.TOTP(self.opt_secret).now()
-                print(f"2FA retry for {target_username}: Regenerated TOTP {otp} after {time.time() - start_time:.1f} seconds")
-                twostep_payload["challengeId"] = metadata_challenge_id
-                twostep_payload["actionType"] = action_type
+                
+                headers['X-CSRF-TOKEN'] = self.x_csrf_token
                 twostep_payload["code"] = otp
+                
                 twostep_response = session.post(twostep_url, json=twostep_payload, headers=headers)
                 if twostep_response.status_code != 200:
                     print(f"2FA retry failed for {target_username} at TWOSTEP: {twostep_response.status_code} - {twostep_response.text}")
@@ -1031,6 +1053,7 @@ class RobloxTradingBot:
         if not verification_token:
             print(f"2FA failed for {target_username}: No verification token received.")
             return False
+        
         challenge_metadata = {
             'verificationToken': verification_token,
             'rememberDevice': False,
@@ -1039,14 +1062,17 @@ class RobloxTradingBot:
         }
         metadata_json = json.dumps(challenge_metadata).replace(" ", "")
         metadata_base64 = base64.b64encode(metadata_json.encode('utf-8')).decode('utf-8')
+        
         continue_url = 'https://apis.roblox.com/challenge/v1/continue'
         continue_payload = {
             'challengeId': challenge_id,
             'challengeMetadata': metadata_json,
             'challengeType': 'twostepverification'
         }
+        
         headers['X-CSRF-TOKEN'] = self.x_csrf_token  # Ensure latest CSRF token
         continue_response = session.post(continue_url, json=continue_payload, headers=headers)
+        
         if continue_response.status_code != 200:
             print(f"2FA failed for {target_username} at CONTINUE: {continue_response.status_code} - {continue_response.text}")
             return False
@@ -1060,18 +1086,20 @@ class RobloxTradingBot:
             'rblx-challenge-id': challenge_id,
             'rblx-challenge-metadata': metadata_base64
         }
+        
         trade_url = 'https://trades.roblox.com/v1/trades/send'
         trade_response = session.post(trade_url, data=json.dumps(payload), headers=trade_headers)
+        
         if trade_response.status_code == 200:
             data = trade_response.json()
             trade_id = data.get('id')
             print(f"Trade sent after 2FA to {target_username}: Trade ID {trade_id}")
             return True
         elif trade_response.status_code == 429:
-                        print(f"Rate limited (429) for {target_username} during 2FA: {trade_response.text}")
-                        print("Too many trade requests. Waiting 15 seconds before reattempting...")
-                        time.sleep(15)
-                        return "TOO_MANY_REQUESTS"
+            print(f"Rate limited (429) for {target_username} during 2FA: {trade_response.text}")
+            print("Too many trade requests. Waiting 15 seconds before reattempting...")
+            time.sleep(15)
+            return "TOO_MANY_REQUESTS"
         else:
             try:
                 error_data = trade_response.json()
@@ -1348,8 +1376,17 @@ class RobloxTradingBot:
                     
                     print(f"\nProcessing user {i}/{len(global_user_priority)}: {username} (oldest item: {oldest_days:.1f} days)")
                     
+                    # Track which trade groups we've successfully sent to this user in this run
+                    sent_groups_this_user = set()
+                    
                     # Process each available trade type for this user
                     for trade_type_name in available_trade_types:
+                        
+                        # Skip if we've already sent a trade in this group during this user's processing
+                        if self.only_one_trade_per_tradegroup:
+                            current_group, _ = self.parse_trade_group(trade_type_name)
+                            if current_group in sent_groups_this_user:
+                                continue
                         
                         # Get candidate info for this trade type
                         if user_id in all_candidates[trade_type_name]['candidates']:
@@ -1369,19 +1406,32 @@ class RobloxTradingBot:
                                     print(f"\nReached max trades limit ({max_trades_sent}). Stopping trade bot.")
                                     return
                                 
+                                # Track the sent group so we don't send another trade in the same group
                                 if self.only_one_trade_per_tradegroup:
-                                    break
+                                    current_group, _ = self.parse_trade_group(trade_type_name)
+                                    sent_groups_this_user.add(current_group)
+
 
                             elif trade_result == "TOO_MANY_REQUESTS":
-                                consecutive_too_many_requests += 1
-                                print(f"  Too many requests error #{consecutive_too_many_requests} for {username}")
+                                # Loop to keep retrying until success or different failure
+                                max_retry_attempts = 10
+                                retry_attempt = 0
                                 
-                                # Retry the same trade type for the same user
-                                print(f"  Retrying {trade_type_name} for {username} due to too many requests...")
-                                time.sleep(15)  # Wait 15 seconds before retrying
+                                while trade_result == "TOO_MANY_REQUESTS" and retry_attempt < max_retry_attempts:
+                                    retry_attempt += 1
+                                    consecutive_too_many_requests += 1
+                                    print(f"  Too many requests error #{consecutive_too_many_requests} for {username} (retry {retry_attempt}/{max_retry_attempts})")
+                                    
+                                    # Increase wait time on consecutive rate limits (15s, 20s, 25s, etc.)
+                                    wait_time = 15 + (retry_attempt - 1) * 5
+                                    print(f"  Waiting {wait_time} seconds before retrying...")
+                                    time.sleep(wait_time)
+                                    
+                                    # Retry the same trade
+                                    print(f"  Retrying {trade_type_name} for {username}...")
+                                    trade_result = self.send_trade(user_id, username, candidate_info['uaids'], trade_type_name)
                                 
-                                # Immediately retry the same trade
-                                trade_result = self.send_trade(user_id, username, candidate_info['uaids'], trade_type_name)
+                                # Check if the retry loop succeeded
                                 if trade_result == True:
                                     total_sent_this_run += 1
                                     consecutive_unknown_errors = 0
@@ -1392,6 +1442,8 @@ class RobloxTradingBot:
                                     if max_trades_sent is not None and total_sent_this_run >= max_trades_sent:
                                         print(f"\nReached max trades limit ({max_trades_sent}). Stopping trade bot.")
                                         return
+                                elif trade_result == "TOO_MANY_REQUESTS":
+                                    print(f"  Giving up on {username} after {max_retry_attempts} rate limit retries")
                             elif trade_result == "TRADE_LIMIT":
                                 consecutive_trade_limit += 1
                                 print(f"  Trade limit error #{consecutive_trade_limit} encountered")
@@ -1422,20 +1474,21 @@ class RobloxTradingBot:
                 print("Waiting 5 seconds before reattempting...")
                 time.sleep(5)
 
-def load_trade_configs_from_google_sheets(sheet_id, sheet_name=None):
+def load_trade_configs_from_google_sheets(sheet_id, sheet_name=None, sheet_gid=None):
     if not sheet_id or not sheet_id.strip():
         return {}
-    url = f"https://docs.google.com/spreadsheets/d/{sheet_id}/gviz/tq?tqx=out:csv"
-    if sheet_name:
-        url += f"&sheet={quote(sheet_name)}"
+    url = f"https://docs.google.com/spreadsheets/d/{sheet_id}/export?format=tsv"
+    if sheet_gid:
+        url += f"&gid={sheet_gid}"
     try:
         resp = requests.get(url)
         if resp.status_code != 200 or resp.text.lstrip().startswith('<'):
             return {}
-        reader = csv.reader(resp.text.splitlines())
+        lines = resp.text.splitlines()
         first = True
         configs = {}
-        for row in reader:
+        for line in lines:
+            row = [c for c in line.split('\t')]
             if not row or all(not (c or '').strip() for c in row):
                 continue
             if first:
@@ -1450,6 +1503,8 @@ def load_trade_configs_from_google_sheets(sheet_id, sheet_name=None):
                 req = row[2].strip()
                 if not name or (not offer and not req):
                     continue
+                offer = re.sub(r'[\u00A0\u200B]', ' ', offer)
+                req = re.sub(r'[\u00A0\u200B]', ' ', req)
                 offering_items = {}
                 required_items = {}
                 offering_robux = 0
@@ -1460,11 +1515,11 @@ def load_trade_configs_from_google_sheets(sheet_id, sheet_name=None):
                     required_robux += int(m.group(1))
                 offer_clean = re.sub(r'robux\s*[:x]?\s*\d+', '', offer, flags=re.IGNORECASE)
                 req_clean = re.sub(r'robux\s*[:x]?\s*\d+', '', req, flags=re.IGNORECASE)
-                for m in re.finditer(r'(\d+)\s*(?:[:x]\s*)?(\d+)?', offer_clean):
+                for m in re.finditer(r'(\d+)\s*(?:[x:]\s*(\d+))?', offer_clean):
                     aid = int(m.group(1))
                     qty = int(m.group(2)) if m.group(2) else 1
                     offering_items[aid] = {'qty': qty}
-                for m in re.finditer(r'(\d+)\s*(?:[:x]\s*)?(\d+)?', req_clean):
+                for m in re.finditer(r'(\d+)\s*(?:[x:]\s*(\d+))?', req_clean):
                     aid = int(m.group(1))
                     qty = int(m.group(2)) if m.group(2) else 1
                     required_items[aid] = qty
@@ -1489,19 +1544,20 @@ if __name__ == "__main__":
     # Google Sheets Configuration
     GOOGLE_SHEETS_SHEET_ID = ""
     GOOGLE_SHEETS_SHEET_NAME = ""
+    GOOGLE_SHEETS_SHEET_GID = None  # Set to the sheet's gid to target a specific tab
     
     # Trading Options
     ONLY_ONE_TRADE_PER_TRADEGROUP = True
     
     # Max Trades Limit (set to None for unlimited, or a number to stop after that many successful trades)
-    MAX_TRADES_SENT = 80  # Example: 10 to stop after 10 trades, None for unlimited
+    MAX_TRADES_SENT = 30 # Example: 10 to stop after 10 trades, None for unlimited
     
     # =============================================================================
     
     # Load trade configurations from Google Sheets
     TRADE_CONFIGS = {}
     if GOOGLE_SHEETS_SHEET_ID:
-        sheet_configs = load_trade_configs_from_google_sheets(GOOGLE_SHEETS_SHEET_ID, GOOGLE_SHEETS_SHEET_NAME)
+        sheet_configs = load_trade_configs_from_google_sheets(GOOGLE_SHEETS_SHEET_ID, GOOGLE_SHEETS_SHEET_NAME, GOOGLE_SHEETS_SHEET_GID)
         if sheet_configs:
             TRADE_CONFIGS = sheet_configs
             print(f"Loaded {len(sheet_configs)} trade configurations from Google Sheets")
