@@ -83,6 +83,7 @@ class RolimonsUpgradeFinder:
                     "name": item_data[IDX_NAME],
                     "acronym": item_data[IDX_ACRONYM],
                     "value": value,
+                    "rap": item_data[IDX_RAP],
                     "demand": item_data[IDX_DEMAND]
                 }
                 self.rolimons_items[item_id] = item_obj
