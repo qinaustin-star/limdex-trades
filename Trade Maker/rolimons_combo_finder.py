@@ -7,12 +7,12 @@ and finds all combinations of items whose total value equals specified targets.
 """
 
 import argparse
-import csv
 import json
 import sys
 import time
 from collections import Counter
 from itertools import combinations_with_replacement
+import traceback
 from typing import Dict, List, Optional, Set, Tuple
 
 try:
@@ -30,7 +30,7 @@ except ImportError:
 
 
 # API Configuration
-ROLIMONS_API_URL = "https://www.rolimons.com/itemapi/itemdetails"
+ROLIMONS_API_URL = "https://api.rolimons.com/items/v2/itemdetails"
 REQUEST_TIMEOUT = 30
 MAX_RETRIES = 3
 RETRY_DELAY = 2  # seconds
@@ -69,6 +69,7 @@ class RolimonsComboFinder:
         target_3_items: int,
         target_4_items: int,
         blacklisted_ids: Optional[List[int]] = None,
+        whitelisted_ids: Optional[List[int]] = None,
         include_unassigned_demand: bool = False,
         verbose: bool = True
     ):
@@ -79,7 +80,8 @@ class RolimonsComboFinder:
             target_2_items: Target value for 2-item combinations
             target_3_items: Target value for 3-item combinations
             target_4_items: Target value for 4-item combinations
-            blacklisted_ids: List of item IDs to exclude from combinations
+            blacklisted_ids: List of item IDs to exclude from combinations (ignored if whitelisted_ids is provided)
+            whitelisted_ids: List of item IDs to exclusively use. If provided, only these IDs will be used.
             include_unassigned_demand: If True, include items with unassigned demand
             verbose: If True, print progress information
         """
@@ -89,6 +91,7 @@ class RolimonsComboFinder:
             4: target_4_items
         }
         self.blacklisted_ids: Set[int] = set(blacklisted_ids or [])
+        self.whitelisted_ids: Optional[Set[int]] = set(whitelisted_ids) if whitelisted_ids else None
         self.include_unassigned_demand = include_unassigned_demand
         self.verbose = verbose
         
@@ -173,6 +176,9 @@ class RolimonsComboFinder:
         """
         Filter items based on demand and value constraints.
         
+        If whitelisted_ids is provided and non-empty, only those IDs will be used,
+        ignoring blacklist and other filters.
+        
         Returns:
             Dictionary of filtered items
         """
@@ -182,12 +188,22 @@ class RolimonsComboFinder:
         excluded_demand = 0
         excluded_value = 0
         excluded_blacklist = 0
+        excluded_not_whitelisted = 0
+        
+        # If whitelist is provided and non-empty, use only whitelisted IDs
+        use_whitelist = self.whitelisted_ids is not None and len(self.whitelisted_ids) > 0
         
         for item_id, item in self.items.items():
-            # Check blacklist
-            if item_id in self.blacklisted_ids:
-                excluded_blacklist += 1
-                continue
+            # If whitelist is active, only include whitelisted items
+            if use_whitelist:
+                if item_id not in self.whitelisted_ids:
+                    excluded_not_whitelisted += 1
+                    continue
+            else:
+                # Check blacklist (only if whitelist is not active)
+                if item_id in self.blacklisted_ids:
+                    excluded_blacklist += 1
+                    continue
             
             # Check demand (exclude unassigned unless specified)
             if not self.include_unassigned_demand and item["demand"] == -1:
@@ -202,9 +218,13 @@ class RolimonsComboFinder:
             filtered[item_id] = item
         
         self.log(f"Filtered items: {len(filtered)} remaining")
+        if use_whitelist:
+            self.log(f"  - Using whitelist mode: {len(self.whitelisted_ids)} whitelisted IDs")
+            self.log(f"  - Excluded {excluded_not_whitelisted} items not in whitelist")
+        else:
+            self.log(f"  - Excluded {excluded_blacklist} blacklisted items")
         self.log(f"  - Excluded {excluded_demand} items with unassigned demand")
         self.log(f"  - Excluded {excluded_value} items with value > {max_target}")
-        self.log(f"  - Excluded {excluded_blacklist} blacklisted items")
         
         return filtered
     
@@ -265,7 +285,11 @@ class RolimonsComboFinder:
                     item_ids = sorted([item["id"] for item in combo])
                     # Store with TOTAL item count (len of list), not unique item count
                     total_items = len(item_ids)  # This is the TOTAL items, not unique
-                    self.results.append((total_items, item_ids))
+                    
+                    # Calculate Average Demand
+                    avg_demand = sum(item["demand"] for item in combo) / total_items
+                    
+                    self.results.append((total_items, item_ids, avg_demand))
                     combo_count += 1
             
             self.log(f"  Found {combo_count} matching {combo_size}-item combinations")
@@ -306,42 +330,43 @@ class RolimonsComboFinder:
         """
         formatted = []
         
-        # Sort results: by TOTAL item count first (2, 3, 4), then by item IDs
-        sorted_results = sorted(self.results, key=lambda x: (x[0], x[1]))
+        # Sort results: by TOTAL item count ASC (2, 3, 4), then by Avg Demand DESC
+        sorted_results = sorted(self.results, key=lambda x: (x[0], -x[2]))
         
-        for total_items, item_ids in sorted_results:
+        for total_items, item_ids, avg_demand in sorted_results:
             formatted.append(self.format_combination(item_ids))
         
         return formatted
     
-    def export_ids_json(self, filename: str) -> None:
+    def export_ids_txt(self, filename: str) -> None:
         """
-        Export results to a JSON file with IDs only.
+        Export results to a text file with IDs only.
         
         Args:
             filename: Output filename
         """
-        export_data = []
+        lines = []
         
-        for total_items, item_ids in sorted(self.results, key=lambda x: (x[0], x[1])):
+        # Sort results: by TOTAL item count ASC (2, 3, 4), then by Avg Demand DESC
+        for total_items, item_ids, avg_demand in sorted(self.results, key=lambda x: (x[0], -x[2])):
             # Format as "id x count" or just "id"
-            export_data.append(self.format_combination(item_ids))
+            lines.append(self.format_combination(item_ids))
         
         with open(filename, 'w', encoding='utf-8') as f:
-            json.dump(export_data, f, indent=2)
+            f.write('\n'.join(lines))
         
         self.log(f"Exported {len(self.results)} combinations (IDs) to {filename}")
     
-    def export_names_json(self, filename: str) -> None:
+    def export_names_txt(self, filename: str) -> None:
         """
-        Export results to a JSON file with names only.
+        Export results to a text file with names only.
         
         Args:
             filename: Output filename
         """
-        export_data = []
+        lines = []
         
-        for total_items, item_ids in sorted(self.results, key=lambda x: (x[0], x[1])):
+        for total_items, item_ids, avg_demand in sorted(self.results, key=lambda x: (x[0], -x[2])):
             counts = Counter(item_ids)
             parts = []
             
@@ -354,10 +379,10 @@ class RolimonsComboFinder:
                 else:
                     parts.append(name)
             
-            export_data.append(", ".join(parts))
+            lines.append(", ".join(parts))
         
         with open(filename, 'w', encoding='utf-8') as f:
-            json.dump(export_data, f, indent=2)
+            f.write('\n'.join(lines))
         
         self.log(f"Exported {len(self.results)} combinations (names) to {filename}")
     
@@ -414,10 +439,11 @@ def load_config(config_path: str = None) -> dict:
                 "4_items": 32000
             },
             "blacklisted_ids": [],
+            "whitelisted_ids": [],
             "include_unassigned_demand": False,
             "export": {
-                "csv_file": "results.csv",
-                "json_file": "results.json"
+                "ids_file": "results_ids.txt",
+                "names_file": "results_names.txt"
             }
         }
         
@@ -452,28 +478,32 @@ def main():
     if config is None:
         return 1
     
-    # Extract settings from config
-    targets = config.get("targets", {})
-    target_2 = targets.get("2_items", 24000)
-    target_3 = targets.get("3_items", 24000)
-    target_4 = targets.get("4_items", 32000)
-    
+    # Parse config
+    target_2 = config.get("targets", {}).get("2_items")
+    target_3 = config.get("targets", {}).get("3_items")
+    target_4 = config.get("targets", {}).get("4_items")
     blacklist = config.get("blacklisted_ids", [])
+    whitelist = config.get("whitelisted_ids", [])
     include_unassigned = config.get("include_unassigned_demand", False)
     
-    export_settings = config.get("export", {})
-    ids_file = export_settings.get("ids_file", "")
-    names_file = export_settings.get("names_file", "")
+    # Export config
+    export_cfg = config.get("export", {})
+    ids_file = export_cfg.get("ids_file", "results_ids.txt")
+    names_file = export_cfg.get("names_file", "results_names.txt")
     
-    # Print loaded settings
-    print(f"\nLoaded settings from config.json:")
-    print(f"  Target for 2 items: {target_2:,}")
-    print(f"  Target for 3 items: {target_3:,}")
-    print(f"  Target for 4 items: {target_4:,}")
-    print(f"  Blacklisted IDs: {blacklist if blacklist else 'None'}")
+    # Print config summary
+    print(f"\nConfiguration:")
+    print(f"  Target strings:")
+    print(f"    2 items: {target_2}")
+    print(f"    3 items: {target_3}")
+    print(f"    4 items: {target_4}")
+    print(f"  Blacklisted IDs: {len(blacklist)}")
+    print(f"  Whitelisted IDs: {whitelist if whitelist else 'None'}")
+    if whitelist:
+        print(f"  → Whitelist mode ACTIVE: Only using whitelisted IDs (blacklist ignored)")
     print(f"  Include unassigned demand: {include_unassigned}")
-    print(f"  Export IDs JSON: {ids_file if ids_file else 'Disabled'}")
-    print(f"  Export Names JSON: {names_file if names_file else 'Disabled'}")
+    print(f"  Export IDs Text: {ids_file if ids_file else 'Disabled'}")
+    print(f"  Export Names Text: {names_file if names_file else 'Disabled'}")
     print()
     
     # Create finder instance
@@ -482,6 +512,7 @@ def main():
         target_3_items=target_3,
         target_4_items=target_4,
         blacklisted_ids=blacklist,
+        whitelisted_ids=whitelist if whitelist else None,
         include_unassigned_demand=include_unassigned,
         verbose=True
     )
@@ -494,11 +525,11 @@ def main():
     
     if ids_file:
         ids_path = os.path.join(script_dir, ids_file) if not os.path.isabs(ids_file) else ids_file
-        finder.export_ids_json(ids_path)
+        finder.export_ids_txt(ids_path)
     
     if names_file:
         names_path = os.path.join(script_dir, names_file) if not os.path.isabs(names_file) else names_file
-        finder.export_names_json(names_path)
+        finder.export_names_txt(names_path)
     
     # Print results
     if results:
@@ -515,5 +546,15 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception:
+        print("\n" + "="*50)
+        print("AN ERROR OCCURRED:")
+        traceback.print_exc()
+        print("="*50)
+        sys.exit(1)
+    finally:
+        print("\nExecution finished.")
+        input("Press Enter to close this window...")
 
