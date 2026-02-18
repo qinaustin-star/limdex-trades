@@ -208,16 +208,14 @@ class Monitor:
                 console_print(f"  > Skipping: Current owner {owner_id} not in history")
                 return False
 
-            # Find previous valid owner (first in history that is different from current)
-            current_str = str(owner_id)
-            old_owner_id = None
-            for i in range(current_index + 1, len(old_owners)):
-                candidate = old_owners[i]
-                if candidate and candidate != current_str:
-                    old_owner_id = candidate
-                    break
-            if old_owner_id is None:
-                console_print(f"  > Skipping: No previous valid owner found")
+            old_index = current_index + 1
+            if old_index >= len(old_owners):
+                console_print(f"  > Skipping: No previous owner found")
+                return False
+
+            old_owner_id = old_owners[old_index]
+            if old_owner_id == str(owner_id):
+                console_print(f"  > Skipping: Previous owner is same as current")
                 return False
 
             console_print(f"  > Candidate: {old_owner_id} -> {owner_id}")
@@ -292,16 +290,14 @@ class Monitor:
                 console_print(f"  > Skipping: Current owner {owner_id} not in history")
                 return False
 
-            # Find previous valid owner (first in history that is different from current)
-            current_str = str(owner_id)
-            old_owner_id = None
-            for i in range(current_index + 1, len(old_owners)):
-                candidate = old_owners[i]
-                if candidate and candidate != current_str:
-                    old_owner_id = candidate
-                    break
-            if old_owner_id is None:
-                console_print(f"  > Skipping: No previous valid owner found")
+            old_index = current_index + 1 if current_index is not None else 0
+            if old_index >= len(old_owners):
+                console_print(f"  > Skipping: No previous owner found")
+                return False
+
+            old_owner_id = old_owners[old_index]
+            if old_owner_id == str(owner_id):
+                console_print(f"  > Skipping: Previous owner is same as current")
                 return False
 
             console_print(f"  > Candidate: {old_owner_id} -> {owner_id}")
