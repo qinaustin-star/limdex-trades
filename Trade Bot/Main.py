@@ -1,15 +1,12 @@
 import requests
 import json
 import time
-from datetime import datetime, timedelta
 import os
 import base64
 import pyotp  # pip install pyotp
 from collections import defaultdict
 import re
-from urllib.parse import quote
 import asyncio
-import aiohttp
 import sys
 
 # Add the rolimons wrapper to path
@@ -17,7 +14,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'rol
 
 # Import rolimons wrapper (required for owner fetching)
 try:
-    import rolimons
+    import rolimons  # type: ignore[import]
 except ImportError:
     raise ImportError("Rolimons wrapper not available. Please ensure the rolimons-wrapper-main folder exists and aiohttp is installed (pip install aiohttp).")
 
@@ -26,7 +23,9 @@ except ImportError:
 # You are responsible for any account actions or bans.
 
 class RobloxTradingBot:
-    def __init__(self, roblox_cookie, opt_secret=None, trade_configs=None, only_one_trade_per_tradegroup=False):
+    def __init__(self, roblox_cookie, opt_secret=None, trade_configs=None, only_one_trade_per_tradegroup=False, 
+                 start_time_delay=0, owned_min_days=2, owned_max_days=90, last_online_days=14,
+                 delay_between_trade_types=1, delay_between_users=5, discord_webhook_url=None):
         # Ensure we're working in the script's directory
         self.script_dir = os.path.dirname(os.path.abspath(__file__))
         os.chdir(self.script_dir)
@@ -34,10 +33,19 @@ class RobloxTradingBot:
         self.roblox_session = requests.Session()
         self.roblox_cookie = roblox_cookie  # Store original cookie value
         self.roblox_session.cookies['.ROBLOSECURITY'] = roblox_cookie
-        self.rolimons_session = requests.Session()
+
         self.opt_secret = opt_secret
         self.trade_configs = trade_configs or {}  # Named trade configurations
         self.only_one_trade_per_tradegroup = only_one_trade_per_tradegroup
+        
+        # Configuration
+        self.start_time_delay = start_time_delay
+        self.owned_min_days = owned_min_days
+        self.owned_max_days = owned_max_days
+        self.last_online_days = last_online_days
+        self.delay_between_trade_types = delay_between_trade_types
+        self.delay_between_users = delay_between_users
+        self.discord_webhook_url = discord_webhook_url
         
         self.x_csrf_token = self.get_csrf_token()
 
@@ -56,9 +64,22 @@ class RobloxTradingBot:
         self.filter_blacklisted_uaids()
         self.trade_types = self.generate_trade_types()
         self.cleanup_old_cache_files()
+
+    def send_discord_webhook(self, content):
+        if not self.discord_webhook_url:
+            return
         
-        # Analyze which items are requested with and without max_users
-        self.item_max_users_status = self.analyze_item_max_users_status()
+        data = {
+            "content": content,
+            "username": ""
+        }
+        
+        try:
+            response = requests.post(self.discord_webhook_url, json=data)
+            if response.status_code not in [200, 204]:
+                print(f"Failed to send Discord webhook: {response.status_code} - {response.text}")
+        except Exception as e:
+            print(f"Error sending Discord webhook: {e}")
 
     def auto_fetch_item_names(self):
         """Automatically fetch item names for asset IDs in trade configurations using Batch API"""
@@ -487,33 +508,35 @@ class RobloxTradingBot:
         else:
             print("No blacklisted UAIDs found in your offering items")
 
-    def get_item_owners(self, item_id, page_size=100, min_days=2, max_days=90, max_users=None, required_qty=1):
+    def get_item_owners(self, item_id, min_days=None, max_days=None, max_users=None, required_qty=1):
         """
-        Fetch item owners using Rolimons API wrapper (preferred) or Selenium scraping (fallback).
+        Fetch item owners using Rolimons API.
         
         Uses bc_copies_data which contains only Premium members (who can trade).
+        Always does a full fetch and caches all owners.
         Filters by:
-        - min_days <= ownership duration < max_days (default: 2-90 days)
-        - last_online <= 14 days
-        - max_users limit (for single-item trades)
+        - min_days <= ownership duration < max_days (configurable)
+        - last_online <= last_online_days (configurable)
+        - max_users limit (applied after cache, for single-item trades)
         - required_qty (minimum copies owned)
         """
-        # Determine if this item appears in both single-item and multi-item trades
-        item_in_both = item_id in self.item_max_users_status['in_both']
-        item_only_max_users = item_id in self.item_max_users_status['only_max_users']
-        
-        # If item is in both scenarios and max_users is set, check permanent cache first
-        if max_users is not None and item_in_both:
-            cache_file = f"caches/item caches/owners_cache_{item_id}.json"
-            if os.path.exists(cache_file):
-                try:
-                    with open(cache_file, 'r') as f:
-                        cache_data = json.load(f)
-                        cache_time = cache_data.get('timestamp', 0)
-                        current_time = time.time()
-                        if current_time - cache_time < 3600:
-                            all_owners = cache_data.get('owners', [])
-                            print(f"Using permanent cached data for item {item_id} (age: {(current_time - cache_time)/60:.1f} minutes)")
+        # Set defaults from instance config if not provided
+        if min_days is None: min_days = self.owned_min_days
+        if max_days is None: max_days = self.owned_max_days
+
+        # Check cache first
+        cache_file = f"caches/item caches/owners_cache_{item_id}.json"
+        if os.path.exists(cache_file):
+            try:
+                with open(cache_file, 'r') as f:
+                    cache_data = json.load(f)
+                    cache_time = cache_data.get('timestamp', 0)
+                    current_time = time.time()
+                    if current_time - cache_time < 3600:
+                        all_owners = cache_data.get('owners', [])
+                        print(f"Using cached data for item {item_id} (age: {(current_time - cache_time)/60:.1f} minutes)")
+                        # If max_users is set, filter the cached results
+                        if max_users is not None:
                             user_items = defaultdict(list)
                             eligible_users = set()
                             filtered_owners = []
@@ -525,39 +548,15 @@ class RobloxTradingBot:
                                     if len(eligible_users) >= max_users:
                                         break
                             return filtered_owners
-                        else:
-                            print(f"Cache expired for item {item_id}, will fetch fresh data.")
-                except (json.JSONDecodeError, KeyError):
-                    print(f"Cache file corrupted for item {item_id}, will fetch fresh data.")
-            else:
-                print(f"Item {item_id} found in both single-item and multi-item trades. Fetching and saving to permanent cache.")
-        
-        # Check permanent cache first (for items without max_users)
-        cache_file = f"caches/item caches/owners_cache_{item_id}.json"
-        if max_users is None and os.path.exists(cache_file):
-            try:
-                with open(cache_file, 'r') as f:
-                    cache_data = json.load(f)
-                    cache_time = cache_data.get('timestamp', 0)
-                    current_time = time.time()
-                    if current_time - cache_time < 3600:
-                        print(f"Using cached data for item {item_id} (age: {(current_time - cache_time)/60:.1f} minutes)")
-                        return cache_data.get('owners', [])
+                        return all_owners
                     else:
                         print(f"Cache expired for item {item_id}, fetching fresh data...")
             except (json.JSONDecodeError, KeyError):
                 print(f"Cache file corrupted for item {item_id}, fetching fresh data...")
         
-        # If item is in both scenarios and max_users is set, do full fetch (without max_users limit)
-        # Then filter results to max_users for return
-        effective_max_users = max_users
-        if max_users is not None and item_in_both:
-            effective_max_users = None
-            print(f"Item {item_id} in both scenarios - doing full fetch to save to permanent cache")
-        
-        # Fetch owners via Rolimons API
+        # Always do a full fetch (no max_users limit) so we cache all owners
         try:
-            owners = self._get_item_owners_api(item_id, min_days, max_days, effective_max_users, required_qty)
+            owners = self._get_item_owners_api(item_id, min_days, max_days, required_qty)
             fetch_completed_successfully = True
         except Exception as e:
             print(f"API fetch failed for item {item_id}: {e}")
@@ -566,10 +565,26 @@ class RobloxTradingBot:
             owners = []
             fetch_completed_successfully = False
         
-        # If we did a full fetch (effective_max_users was None) but need to return limited results
-        # Filter the results to max_users limit for return, but keep full list for cache
-        full_owners_for_cache = owners  # Keep full list for cache
-        if effective_max_users is None and max_users is not None and item_in_both:
+        # Save full results to cache
+        if fetch_completed_successfully:
+            try:
+                cache_data = {
+                    'timestamp': time.time(),
+                    'owners': owners
+                }
+                os.makedirs(os.path.dirname(cache_file), exist_ok=True)
+                with open(cache_file, 'w') as f:
+                    json.dump(cache_data, f, indent=2)
+                print(f"Cached {len(owners)} owners for item {item_id}")
+            except Exception as e:
+                print(f"Failed to cache data for item {item_id}: {e}")
+                import traceback
+                traceback.print_exc()
+        else:
+            print(f"Fetch interrupted for item {item_id}. Not saving partial cache ({len(owners)} owners collected).")
+        
+        # If max_users is set, filter results before returning
+        if max_users is not None:
             user_items = defaultdict(list)
             eligible_users = set()
             filtered_owners = []
@@ -580,47 +595,47 @@ class RobloxTradingBot:
                     eligible_users.add(o['user_id'])
                     if len(eligible_users) >= max_users:
                         break
-            owners = filtered_owners  # Use filtered results for return
-        
-        # Only save cache if fetch completed successfully
-        if fetch_completed_successfully:
-            try:
-                item_only_max_users = item_id in self.item_max_users_status['only_max_users']
-                if max_users is not None and item_only_max_users:
-                    # Do not cache for items only in single-item trades
-                    pass
-                else:
-                    cache_owners = full_owners_for_cache if (effective_max_users is None and max_users is not None and item_in_both) else owners
-                    cache_data = {
-                        'timestamp': time.time(),
-                        'owners': cache_owners
-                    }
-                    os.makedirs(os.path.dirname(cache_file), exist_ok=True)
-                    with open(cache_file, 'w') as f:
-                        json.dump(cache_data, f, indent=2)
-                    print(f"Cached {len(cache_owners)} owners for item {item_id}")
-            except Exception as e:
-                print(f"Failed to cache data for item {item_id}: {e}")
-                import traceback
-                traceback.print_exc()
-        else:
-            print(f"Fetch interrupted for item {item_id}. Not saving partial cache ({len(owners)} owners collected).")
+            owners = filtered_owners
         
         print(f"Fetched {len(owners)} owners for item {item_id}.")
         return owners
 
-    def _get_item_owners_api(self, item_id, min_days=2, max_days=90, max_users=None, required_qty=1):
+    def _get_item_owners_api(self, item_id, min_days=None, max_days=None, required_qty=1):
         """
-        Fetch item owners using Rolimons API wrapper.
+        Fetch all item owners using Rolimons API wrapper.
         Uses bc_copies_data which contains only Premium members (who can trade).
+        Always fetches all owners (no max_users limit) so the full result can be cached.
         """
+        # Set defaults from instance config if not provided
+        if min_days is None: min_days = self.owned_min_days
+        if max_days is None: max_days = self.owned_max_days
+        
         print(f"Fetching owners for item {item_id} via Rolimons API...")
         
-        # Run the async function synchronously
+        # Run the async function synchronously with retry on Rolimons rate limits (HTTP 429)
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
         try:
-            item_data = loop.run_until_complete(rolimons.item_info(str(item_id)))
+            last_error = None
+            for attempt in range(20):
+                try:
+                    item_data = loop.run_until_complete(rolimons.item_info(str(item_id)))
+                    break
+                except Exception as e:
+                    last_error = e
+                    msg = str(e)
+                    is_rate_limited = "STATUS: 429" in msg
+                    if is_rate_limited and attempt < 19:
+                        print(f"Rolimons rate limited for item {item_id} (attempt {attempt + 1}/20). Waiting 0.5 seconds before retry...")
+                        time.sleep(0.5)
+                        continue
+                    # Not a 429 or out of retries – re-raise
+                    raise
+            else:
+                # Safety: if loop exits without break and without raising (shouldn't happen), raise last error
+                if last_error:
+                    raise last_error
+                raise RuntimeError(f"Failed to fetch Rolimons data for item {item_id} after retries.")
         finally:
             loop.close()
         
@@ -630,8 +645,6 @@ class RobloxTradingBot:
         
         current_time = time.time()
         owners = []
-        user_items = defaultdict(list)
-        eligible_users = set()
         
         for bc_copy in item_data.bc_copies_data:
             # Skip if owner_id is None (shouldn't happen for BC copies, but safety check)
@@ -650,8 +663,8 @@ class RobloxTradingBot:
             else:
                 last_online_days = 999  # Treat unknown as very old
             
-            # Apply filters: last_online <= 14 days
-            if last_online_days > 14:
+            # Apply filters: last_online <= configured days
+            if last_online_days > self.last_online_days:
                 continue
             
             # Apply filters: min_days <= days_owned < max_days
@@ -667,14 +680,6 @@ class RobloxTradingBot:
                 'uaid': str(bc_copy.bc_uaid),
                 'last_online': f"{last_online_days:.1f} days ago"
             })
-            
-            # Track for max_users limit
-            user_items[bc_copy.owner_id].append(str(bc_copy.bc_uaid))
-            if len(user_items[bc_copy.owner_id]) >= required_qty:
-                eligible_users.add(bc_copy.owner_id)
-                if max_users is not None and len(eligible_users) >= max_users:
-                    print(f"Reached {max_users} eligible users limit.")
-                    break
         
         print(f"API returned {len(owners)} valid owners for item {item_id}")
         return owners
@@ -704,7 +709,7 @@ class RobloxTradingBot:
                 })
             filtered_users = {}
             for u, g in user_groups.items():
-                if len(g) >= qty and all(item['days'] >= 2 and item['days'] < 90 for item in g):
+                if len(g) >= qty and all(item['days'] >= self.owned_min_days and item['days'] < self.owned_max_days for item in g):
                     # Sort by owned duration (oldest first) and take the required quantity
                     sorted_items = sorted(g, key=lambda x: x['days'], reverse=True)
                     filtered_users[u] = {
@@ -774,7 +779,7 @@ class RobloxTradingBot:
 
     def get_global_user_priority(self, all_candidates):
         """Create a global priority list of users sorted by their oldest owned item (youngest oldest item first)"""
-        user_priorities = {}  # {user_id: {'username': str, 'oldest_days': float, 'trade_types': [str]}}
+        user_priorities = {}  # {user_id: {'username': str, 'oldest_days': float, 'trade_types': [str], 'all_trade_types': [str]}}
         
         # Collect all users from all trade types
         for trade_type_name, trade_data in all_candidates.items():
@@ -783,24 +788,29 @@ class RobloxTradingBot:
                     user_priorities[user_id] = {
                         'username': info['username'],
                         'oldest_days': info['days_owned'],
-                        'trade_types': []
+                        # trade_types: will be filtered based on ONLY_ONE_TRADE_PER_TRADEGROUP / sent history
+                        'trade_types': [],
+                        # all_trade_types: every trade this user qualifies for (for logging)
+                        'all_trade_types': []
                     }
                 
                 # Track the oldest days owned across all trade types
                 if info['days_owned'] > user_priorities[user_id]['oldest_days']:
                     user_priorities[user_id]['oldest_days'] = info['days_owned']
                 
-                # Add this trade type to the user's available trade types
+                # Add this trade type to the user's collections
                 user_priorities[user_id]['trade_types'].append(trade_type_name)
+                user_priorities[user_id]['all_trade_types'].append(trade_type_name)
         
         # Filter out users we've already sent all their available trade types to
         filtered_user_priorities = {}
         for user_id, user_data in user_priorities.items():
             user_id_str = str(user_id)
+            # Start from all_trade_types so logging is independent from ONLY_ONE_TRADE_PER_TRADEGROUP
             available_trade_types = []
             
             # Check which trade types we haven't sent to this user yet
-            for trade_type_name in user_data['trade_types']:
+            for trade_type_name in user_data['all_trade_types']:
                 sent = self.sent_trades.get(user_id_str, [])
                 if '*' in sent or trade_type_name in sent:
                     continue
@@ -824,15 +834,26 @@ class RobloxTradingBot:
                         continue
                     filtered_types.append(t)
                 
-                # Sort by importance (lowest number first) so the run loop attempts the best one first
+                # Within each group, keep only the best (lowest importance number) so we only ATTEMPT one trade per group
                 filtered_types.sort(key=lambda t: self.parse_trade_group(t)[1])
-                available_trade_types = filtered_types
+                deduped_types = []
+                seen_groups = set()
+                for t in filtered_types:
+                    group, _ = self.parse_trade_group(t)
+                    if group in seen_groups:
+                        continue
+                    seen_groups.add(group)
+                    deduped_types.append(t)
+                available_trade_types = deduped_types
             
             if available_trade_types:
                 filtered_user_priorities[user_id] = {
                     'username': user_data['username'],
                     'oldest_days': user_data['oldest_days'],
-                    'trade_types': available_trade_types
+                    # trade_types: what we will actually attempt to send
+                    'trade_types': available_trade_types,
+                    # all_trade_types: every trade they qualify for (for logging to users.txt)
+                    'all_trade_types': user_data['all_trade_types']
                 }
         
         # Sort users by oldest days owned (ascending - youngest oldest item first)
@@ -842,52 +863,22 @@ class RobloxTradingBot:
         
         print(f"\nGlobal user priority list (sorted by oldest owned item - youngest oldest first):")
         for i, (user_id, data) in enumerate(sorted_users[:10], 1):  # Show top 10
-            print(f"  {i}. {data['username']} - {data['oldest_days']:.1f} days - Trade types: {', '.join(data['trade_types'])}")
+            all_types_preview = data.get('all_trade_types', data['trade_types'])
+            print(f"  {i}. {data['username']} - {data['oldest_days']:.1f} days - Trade types: {', '.join(all_types_preview)}")
         
         # Save top 100 to users.txt
         try:
             with open('users.txt', 'w', encoding='utf-8') as f:
                 f.write("Global user priority list (sorted by oldest owned item - youngest oldest first):\n")
                 for i, (user_id, data) in enumerate(sorted_users[:100], 1):
-                    f.write(f"  {i}. {data['username']} - {data['oldest_days']:.1f} days - Trade types: {', '.join(data['trade_types'])}\n")
+                    all_types = data.get('all_trade_types', data['trade_types'])
+                    f.write(f"  {i}. {data['username']} - {data['oldest_days']:.1f} days - Trade types: {', '.join(all_types)}\n")
             print(f"Top 100 users saved to users.txt")
         except Exception as e:
             print(f"Error saving users.txt: {e}")
         
         return sorted_users
 
-    def analyze_item_max_users_status(self):
-        """Analyze which items are requested with max_users and which without across all trade types"""
-        items_with_max_users = set()  # Items requested with max_users=100 (single item trades)
-        items_without_max_users = set()  # Items requested without max_users (multi-item trades)
-        
-        for trade_type in self.trade_types:
-            required_items = trade_type['required_items']
-            single_item = len(required_items) == 1 and list(required_items.values())[0] == 1
-            
-            for asset_id in required_items.keys():
-                if single_item:
-                    items_with_max_users.add(asset_id)
-                else:
-                    items_without_max_users.add(asset_id)
-        
-        # Items that appear in both scenarios (with and without max_users)
-        items_in_both = items_with_max_users & items_without_max_users
-        
-        # Items only requested with max_users
-        items_only_max_users = items_with_max_users - items_without_max_users
-        
-        if items_in_both:
-            print(f"Items found in both single-item and multi-item trades: {items_in_both}")
-        if items_only_max_users:
-            print(f"Items only in single-item trades: {items_only_max_users}")
-        
-        return {
-            'with_max_users': items_with_max_users,
-            'without_max_users': items_without_max_users,
-            'in_both': items_in_both,
-            'only_max_users': items_only_max_users
-        }
 
     def cleanup_old_cache_files(self):
         """Delete cache files older than 1 hour on startup"""
@@ -1336,8 +1327,13 @@ class RobloxTradingBot:
             # Suppress verbose error logging for individual trade failures
             return False
 
-    def run(self, interval=86400, max_trades_sent=None):  # Run daily
+    def run(self, max_trades_sent=None):  # Runs once then exits
+        if self.start_time_delay > 0:
+            print(f"Waiting {self.start_time_delay} minutes before starting...")
+            time.sleep(self.start_time_delay * 60)
+            
         print("Starting trading bot...")
+        self.send_discord_webhook("🚀 **Trade Bot Started**\nInitializing run...")
         
         # Count unique trade groups
         trade_groups = set()
@@ -1351,25 +1347,23 @@ class RobloxTradingBot:
         if max_trades_sent is not None:
             print(f"Max trades limit set to: {max_trades_sent}")
         total_sent_this_run = 0
-        day_start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
-        consecutive_unknown_errors = 0
         consecutive_too_many_requests = 0
         consecutive_trade_limit = 0
         
-        while True:
-            try:
-                if datetime.now() >= day_start + timedelta(days=1):
-                    day_start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
-                    # Keep existing sent trades - don't clear the file
-                    print("New day started - preserving sent trades list")
-                
-                all_candidates = self.find_candidates()
-                
-                # Get global user priority list (sorted by oldest owned item - youngest oldest first)
-                global_user_priority = self.get_global_user_priority(all_candidates)
-                
-                # Process users in global priority order
-                for i, (user_id, user_data) in enumerate(global_user_priority, 1):
+        try:
+            all_candidates = self.find_candidates()
+            
+            # Get global user priority list (sorted by oldest owned item - youngest oldest first)
+            global_user_priority = self.get_global_user_priority(all_candidates)
+            
+            # Count total candidates
+            total_candidates = len(global_user_priority)
+            summary_msg = f"✅ **Candidates Found**\nFound {total_candidates} users to process."
+            self.send_discord_webhook(summary_msg)
+            
+            # Process users in global priority order
+            for i, (user_id, user_data) in enumerate(global_user_priority, 1):
+                try:
                     username = user_data['username']
                     oldest_days = user_data['oldest_days']
                     available_trade_types = user_data['trade_types']
@@ -1398,12 +1392,12 @@ class RobloxTradingBot:
                             trade_result = self.send_trade(user_id, username, candidate_info['uaids'], trade_type_name)
                             if trade_result == True:
                                 total_sent_this_run += 1
-                                consecutive_unknown_errors = 0  # Reset error counter on successful trade
                                 consecutive_too_many_requests = 0  # Reset too many requests counter on successful trade
                                 
                                 # Check if we've reached the max trades limit
                                 if max_trades_sent is not None and total_sent_this_run >= max_trades_sent:
                                     print(f"\nReached max trades limit ({max_trades_sent}). Stopping trade bot.")
+                                    self.send_discord_webhook(f"🛑 **Trade Cap Reached**\nSent {total_sent_this_run} trades (limit: {max_trades_sent}). Bot stopping.")
                                     return
                                 
                                 # Track the sent group so we don't send another trade in the same group
@@ -1434,7 +1428,6 @@ class RobloxTradingBot:
                                 # Check if the retry loop succeeded
                                 if trade_result == True:
                                     total_sent_this_run += 1
-                                    consecutive_unknown_errors = 0
                                     consecutive_too_many_requests = 0
                                     consecutive_trade_limit = 0
                                     
@@ -1449,30 +1442,33 @@ class RobloxTradingBot:
                                 print(f"  Trade limit error #{consecutive_trade_limit} encountered")
                                 if consecutive_trade_limit >= 2:
                                     print("  Trade limit reached twice consecutively. Exiting.")
+                                    self.send_discord_webhook(f"⚠️ **Trade Limit Hit**\nEncountered trade limits twice consecutively. Bot stopping.\nTotal sent this run: {total_sent_this_run}")
                                     return
                             
                             # Small delay between trade types for the same user
-                            time.sleep(1)
+                            time.sleep(self.delay_between_trade_types)
                     
                     # Adaptive delay between users
                     if i < len(global_user_priority):  # Don't sleep after the last user
-                        time.sleep(5)
-                
-                # Reset error counters after successful cycle
-                consecutive_unknown_errors = 0
-                consecutive_too_many_requests = 0
-                time.sleep(interval)
-            except KeyboardInterrupt:
-                print("\nBot stopped by user.")
-                break
-            except Exception as e:
-                consecutive_unknown_errors += 1
-                print(f"Unknown error in run loop (attempt {consecutive_unknown_errors}): {e}")
-                
-                # Continue retrying instead of exiting after consecutive errors
-                print("Unknown error detected. Continuing to retry...")
-                print("Waiting 5 seconds before reattempting...")
-                time.sleep(5)
+                        time.sleep(self.delay_between_users)
+
+                except Exception as e:
+                    print(f"Error processing user {user_id}: {e}")
+                    import traceback
+                    traceback.print_exc()
+                    continue
+            
+            print("\nFinished processing all users.")
+            self.send_discord_webhook(f"🏁 **Run Finished**\nProcessed all {len(global_user_priority)} candidates.\nTotal trades sent: {total_sent_this_run}")
+            
+        except KeyboardInterrupt:
+            print("\nBot stopped by user.")
+            self.send_discord_webhook("🛑 **Bot Stopped**\nUser manually stopped the bot.")
+        except Exception as e:
+            print(f"Error in run loop: {e}")
+            self.send_discord_webhook(f"🚨 **Critical Error**\nAn unexpected error occurred in the main loop:\n```{str(e)}```")
+            import traceback
+            traceback.print_exc()
 
 def load_trade_configs_from_google_sheets(sheet_id, sheet_name=None, sheet_gid=None):
     if not sheet_id or not sheet_id.strip():
@@ -1550,7 +1546,22 @@ if __name__ == "__main__":
     ONLY_ONE_TRADE_PER_TRADEGROUP = True
     
     # Max Trades Limit (set to None for unlimited, or a number to stop after that many successful trades)
-    MAX_TRADES_SENT = 30 # Example: 10 to stop after 10 trades, None for unlimited
+    MAX_TRADES_SENT = 80 # Example: 10 to stop after 10 trades, None for unlimited
+    
+    # Startup Delay (in minutes)
+    START_TIME_DELAY_MINUTES = 60
+    
+    # Filter Options
+    OWNED_SINCE_MIN_DAYS = 2  # Minimum days user must have owned the item
+    OWNED_SINCE_MAX_DAYS = 90 # Maximum days user must have owned the item
+    LAST_ONLINE_MAX_DAYS = 14 # Max days since user was last online
+    
+    # Delays (seconds)
+    DELAY_BETWEEN_TRADE_TYPES_SECONDS = 1
+    DELAY_BETWEEN_USERS_SECONDS = 5
+    
+    # Discord Configuration
+    DISCORD_WEBHOOK_URL = "" # Paste your Discord Webhook URL here
     
     # =============================================================================
     
@@ -1573,7 +1584,14 @@ if __name__ == "__main__":
             ROBLOX_COOKIE,
             OPT_SECRET,
             TRADE_CONFIGS,
-            only_one_trade_per_tradegroup=ONLY_ONE_TRADE_PER_TRADEGROUP
+            only_one_trade_per_tradegroup=ONLY_ONE_TRADE_PER_TRADEGROUP,
+            start_time_delay=START_TIME_DELAY_MINUTES,
+            owned_min_days=OWNED_SINCE_MIN_DAYS,
+            owned_max_days=OWNED_SINCE_MAX_DAYS,
+            last_online_days=LAST_ONLINE_MAX_DAYS,
+            delay_between_trade_types=DELAY_BETWEEN_TRADE_TYPES_SECONDS,
+            delay_between_users=DELAY_BETWEEN_USERS_SECONDS,
+            discord_webhook_url=DISCORD_WEBHOOK_URL
         )
         if bot.your_user_id and bot.user_uaids and bot.x_csrf_token:
             bot.run(max_trades_sent=MAX_TRADES_SENT)
