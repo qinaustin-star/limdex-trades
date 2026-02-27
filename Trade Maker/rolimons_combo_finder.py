@@ -68,6 +68,7 @@ class RolimonsComboFinder:
         target_2_items: int,
         target_3_items: int,
         target_4_items: int,
+        item_value: int = 0,
         blacklisted_ids: Optional[List[int]] = None,
         whitelisted_ids: Optional[List[int]] = None,
         include_unassigned_demand: bool = False,
@@ -80,6 +81,7 @@ class RolimonsComboFinder:
             target_2_items: Target value for 2-item combinations
             target_3_items: Target value for 3-item combinations
             target_4_items: Target value for 4-item combinations
+            item_value: Value of the item being downgraded (used for overpay calculation)
             blacklisted_ids: List of item IDs to exclude from combinations (ignored if whitelisted_ids is provided)
             whitelisted_ids: List of item IDs to exclusively use. If provided, only these IDs will be used.
             include_unassigned_demand: If True, include items with unassigned demand
@@ -90,6 +92,7 @@ class RolimonsComboFinder:
             3: target_3_items,
             4: target_4_items
         }
+        self.item_value = item_value
         self.blacklisted_ids: Set[int] = set(blacklisted_ids or [])
         self.whitelisted_ids: Optional[Set[int]] = set(whitelisted_ids) if whitelisted_ids else None
         self.include_unassigned_demand = include_unassigned_demand
@@ -289,7 +292,13 @@ class RolimonsComboFinder:
                     # Calculate Average Demand
                     avg_demand = sum(item["demand"] for item in combo) / total_items
                     
-                    self.results.append((total_items, item_ids, avg_demand))
+                    # Calculate total RAP for the combo
+                    give_rap = sum(item.get("rap", 0) for item in combo)
+                    
+                    # Calculate total value for the combo
+                    give_value = sum(item["value"] for item in combo)
+                    
+                    self.results.append((total_items, item_ids, avg_demand, give_rap, give_value))
                     combo_count += 1
             
             self.log(f"  Found {combo_count} matching {combo_size}-item combinations")
@@ -333,7 +342,7 @@ class RolimonsComboFinder:
         # Sort results: by TOTAL item count ASC (2, 3, 4), then by Avg Demand DESC
         sorted_results = sorted(self.results, key=lambda x: (x[0], -x[2]))
         
-        for total_items, item_ids, avg_demand in sorted_results:
+        for total_items, item_ids, avg_demand, give_rap, give_value in sorted_results:
             formatted.append(self.format_combination(item_ids))
         
         return formatted
@@ -348,7 +357,7 @@ class RolimonsComboFinder:
         lines = []
         
         # Sort results: by TOTAL item count ASC (2, 3, 4), then by Avg Demand DESC
-        for total_items, item_ids, avg_demand in sorted(self.results, key=lambda x: (x[0], -x[2])):
+        for total_items, item_ids, avg_demand, give_rap, give_value in sorted(self.results, key=lambda x: (x[0], -x[2])):
             # Format as "id x count" or just "id"
             lines.append(self.format_combination(item_ids))
         
@@ -359,14 +368,16 @@ class RolimonsComboFinder:
     
     def export_names_txt(self, filename: str) -> None:
         """
-        Export results to a text file with names only.
+        Export results to a text file with formatted trade descriptions.
+        
+        Format: Give: Name1, Name2, ... (total_value) | Overpay: X.XX% | AvgDemand: X.XX | RAP: X,XXX
         
         Args:
             filename: Output filename
         """
         lines = []
         
-        for total_items, item_ids, avg_demand in sorted(self.results, key=lambda x: (x[0], -x[2])):
+        for total_items, item_ids, avg_demand, give_rap, give_value in sorted(self.results, key=lambda x: (x[0], -x[2])):
             counts = Counter(item_ids)
             parts = []
             
@@ -379,7 +390,16 @@ class RolimonsComboFinder:
                 else:
                     parts.append(name)
             
-            lines.append(", ".join(parts))
+            give_names_str = ", ".join(parts)
+            
+            # Calculate overpay percentage relative to Item_Value
+            if self.item_value > 0:
+                overpay_pct = ((give_value - self.item_value) / self.item_value) * 100
+            else:
+                overpay_pct = 0.0
+            
+            line = f"Give: {give_names_str} ({give_value:,}) | Overpay: {overpay_pct:.2f}% | AvgDemand: {avg_demand:.2f} | RAP: {give_rap:,}"
+            lines.append(line)
         
         with open(filename, 'w', encoding='utf-8') as f:
             f.write('\n'.join(lines))
@@ -433,6 +453,7 @@ def load_config(config_path: str = None) -> dict:
         print("Creating default config.json...")
         
         default_config = {
+            "Item_Value": 0,
             "targets": {
                 "2_items": 24000,
                 "3_items": 24000,
@@ -479,6 +500,7 @@ def main():
         return 1
     
     # Parse config
+    item_value = config.get("Item_Value", 0)
     target_2 = config.get("targets", {}).get("2_items")
     target_3 = config.get("targets", {}).get("3_items")
     target_4 = config.get("targets", {}).get("4_items")
@@ -493,6 +515,7 @@ def main():
     
     # Print config summary
     print(f"\nConfiguration:")
+    print(f"  Item Value: {item_value:,}")
     print(f"  Target strings:")
     print(f"    2 items: {target_2}")
     print(f"    3 items: {target_3}")
@@ -511,6 +534,7 @@ def main():
         target_2_items=target_2,
         target_3_items=target_3,
         target_4_items=target_4,
+        item_value=item_value,
         blacklisted_ids=blacklist,
         whitelisted_ids=whitelist if whitelist else None,
         include_unassigned_demand=include_unassigned,
