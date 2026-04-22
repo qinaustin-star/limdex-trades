@@ -163,6 +163,9 @@ class RobloxTradingBot:
         self.ccid_on_hold_blacklist = set()
         self.sent_trades_file       = 'caches/sent_trades.json'
         self.sent_trades            = self.load_sent_trades()
+        self.owners_memory_cache    = {}  # {int item_id: list[dict]}
+        self._cleanup_old_cache_files()
+
         self.your_user_id           = self.get_user_id()
 
         if self.opt_secret:
@@ -343,7 +346,7 @@ class RobloxTradingBot:
         all_items = []
         page_token = None
         while True:
-            url = f'https://apis.roblox.com/cloud/v2/users/{user_id}/inventory-items?maxPageSize=100'
+            url = f'https://apis.roblox.com/cloud/v2/users/{user_id}/inventory-items?maxPageSize=100&filter=onlyCollectibles=true;inventoryItemAssetTypes=*'
             if page_token:
                 url += f'&pageToken={page_token}'
             try:
@@ -352,6 +355,30 @@ class RobloxTradingBot:
                     print(f"  Cloud V2 inventory error for user {user_id}: {r.status_code} - {r.text[:200]}")
                     break
                 data = r.json()
+
+                # Handle long-running operations
+                if 'path' in data and not data.get('done', True):
+                    operation_path = data['path']
+                    print(f"  Long-running inventory operation for user {user_id}. Polling...")
+                    max_retries = 10
+                    retry_delay = 1
+                    for attempt in range(max_retries):
+                        time.sleep(retry_delay)
+                        poll_url = f"https://apis.roblox.com/cloud/{operation_path}"
+                        pr = requests.get(poll_url, headers={'x-api-key': self.cloud_api_key}, timeout=15)
+                        if pr.status_code == 200:
+                            data = pr.json()
+                            if data.get('done'):
+                                data = data.get('response', {})
+                                break
+                        else:
+                            print(f"  Polling failed for {user_id} ({pr.status_code})")
+                            break
+                        retry_delay *= 2
+                    else:
+                        print(f"  Polling timed out for user {user_id}")
+                        break
+
                 for item in data.get('inventoryItems', []):
                     asset_details = item.get('assetDetails')
                     if not asset_details:
@@ -494,12 +521,22 @@ class RobloxTradingBot:
     # ---- Owner fetching ----------------------------------------------------
 
     def get_item_owners(self, item_id: int, required_qty: int = 1, max_users: int = None):
+        # 1. Check in-memory cache first
+        if item_id in self.owners_memory_cache:
+            cached_data = self.owners_memory_cache[item_id]
+            age = time.time() - cached_data.get('timestamp', 0)
+            if age < _CACHE_TTL:
+                owners = [o for o in cached_data['owners'] if self._passes_filters(o)]
+                return self._apply_max_users(owners, required_qty, max_users)
+
+        # 2. Check disk cache
         cache_file = f"caches/item caches/owners_cache_{item_id}.json"
         cached = self._load_json_cache(cache_file, None)
         if cached:
             age = time.time() - cached.get('timestamp', 0)
             if age < _CACHE_TTL:
                 print(f"Using cached data for item {item_id} (age: {age/60:.1f} min)")
+                self.owners_memory_cache[item_id] = cached
                 owners = [o for o in cached['owners'] if self._passes_filters(o)]
                 return self._apply_max_users(owners, required_qty, max_users)
             print(f"Cache expired for item {item_id}, fetching fresh data...")
@@ -511,15 +548,26 @@ class RobloxTradingBot:
             traceback.print_exc()
             return []
 
-        self._save_json_cache(cache_file, {'timestamp': time.time(), 'owners': owners})
+        data = {'timestamp': time.time(), 'owners': owners}
+        self.owners_memory_cache[item_id] = data
+        self._save_json_cache(cache_file, data)
         print(f"Cached {len(owners)} owners for item {item_id}")
 
         owners = [o for o in owners if self._passes_filters(o)]
         return self._apply_max_users(owners, required_qty, max_users)
 
     def _passes_filters(self, owner: dict) -> bool:
-        days_owned   = self._parse_days(owner.get('owned_since', '0 days ago'))
-        last_online  = self._parse_days(owner.get('last_online',  '999 days ago'))
+        # Support both new float format and old string format (migration)
+        if 'days_owned' in owner:
+            days_owned = owner['days_owned']
+        else:
+            days_owned = self._parse_days(owner.get('owned_since', '0 days ago'))
+            
+        if 'last_online_days' in owner:
+            last_online = owner['last_online_days']
+        else:
+            last_online = self._parse_days(owner.get('last_online', '999 days ago'))
+            
         return (last_online <= self.last_online_days
                 and self.owned_min_days <= days_owned < self.owned_max_days)
 
@@ -565,10 +613,10 @@ class RobloxTradingBot:
             owners.append({
                 'user_id':    bc.owner_id,
                 'username':   bc.owner_name,
-                'owned_since': f"{days_owned} days ago",
+                'days_owned':  days_owned,
+                'last_online_days': last_online,
                 'serial':     bc.bc_serial or "N/A",
                 'uaid':       str(bc.bc_uaid),
-                'last_online': f"{last_online} days ago",
             })
         print(f"  Rolimons returned {len(owners)} owners for item {item_id}")
         return owners
@@ -646,11 +694,18 @@ class RobloxTradingBot:
             # Group copies by user
             by_user = defaultdict(list)
             for o in owners:
+                # Support both new float format and old string format
+                days = o.get('days_owned')
+                if days is None:
+                    days = self._parse_days(o.get('owned_since', '0 days ago'))
+                
+                owned_since_str = o.get('owned_since') or f"{days:.1f} days ago"
+
                 by_user[o['user_id']].append({
-                    'days':       self._parse_days(o['owned_since']),
+                    'days':       days,
                     'username':   o['username'],
                     'uaid':       o['uaid'],
-                    'owned_since': o['owned_since'],
+                    'owned_since': owned_since_str,
                 })
 
             eligible = {}
@@ -1263,22 +1318,22 @@ if __name__ == "__main__":
     GOOGLE_SHEETS_SHEET_GID         = None      # Set to int GID to target a specific tab
 
     ONLY_ONE_TRADE_PER_TRADEGROUP   = True
-    MAX_TRADES_SENT                 = 80        # None for unlimited
+    MAX_TRADES_SENT                 = 85        # None for unlimited
     START_TIME_DELAY_MINUTES        = 0
 
     OWNED_SINCE_MIN_DAYS            = 2
     OWNED_SINCE_MAX_DAYS            = 90
     LAST_ONLINE_MAX_DAYS            = 14
 
-    DELAY_BETWEEN_TRADE_TYPES_SECONDS = 0
-    DELAY_BETWEEN_USERS_SECONDS       = 0
+    DELAY_BETWEEN_TRADE_TYPES_SECONDS = 1
+    DELAY_BETWEEN_USERS_SECONDS       = 5
 
     DISCORD_WEBHOOK_URL             = ""
 
     SHARKING_MODE                   = False
     SHARKING_MAX_TRADE_ADS          = 100
 
-    MAX_USER_VALUE_ENABLED          = True        # Toggle max user value filter
+    MAX_USER_VALUE_ENABLED          = False        # Toggle max user value filter
     MAX_USER_VALUE                  = 100_000     # Skip users with RAP above this
 
     ROBLOX_CLOUD_API_KEY            = ""
