@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CCID Fetcher</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg:        #1a1c22;
+      --panel:     #22252e;
+      --card:      #2a2d38;
+      --card-hover:#303440;
+      --border:    #363a48;
+      --accent:    #4f8ef7;
+      --accent2:   #3a6fd4;
+      --selected:  #1e3a6e;
+      --sel-border:#4f8ef7;
+      --hold:      #e8c84a;
+      --warn:      #f07a3a;
+      --text:      #d4d8e8;
+      --muted:     #7a8099;
+      --mono:      'Share Tech Mono', monospace;
+      --sans:      'Barlow', sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      min-height: 100vh;
+    }
+
+    /* ── Header ── */
+    header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+
+    header h1 {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent);
+      white-space: nowrap;
+      font-family: var(--mono);
+    }
+
+    .search-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: 1;
+    }
+
+    .search-row input {
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 13px;
+      padding: 8px 12px;
+      border-radius: 5px;
+      width: 200px;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+
+    .search-row input:focus {
+      border-color: var(--accent);
+    }
+
+    .search-row input::placeholder { color: var(--muted); }
+
+    .btn {
+      padding: 8px 18px;
+      border: none;
+      border-radius: 5px;
+      font-family: var(--sans);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, opacity 0.15s;
+      white-space: nowrap;
+    }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--accent2); }
+
+    .btn-export {
+      background: #2e7d52;
+      color: #fff;
+    }
+    .btn-export:hover:not(:disabled) { background: #256643; }
+    .btn-export:disabled { background: #1e4535; color: var(--muted); }
+
+    .btn-clear {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+    .btn-clear:hover:not(:disabled) { color: var(--text); border-color: var(--muted); }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-left: auto;
+    }
+
+    #sel-count {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    #sel-count span { color: var(--accent); }
+
+    /* ── Toast ── */
+    #toast {
+      position: fixed;
+      bottom: 28px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 13px;
+      font-family: var(--mono);
+      padding: 10px 22px;
+      border-radius: 6px;
+      opacity: 0;
+      transition: opacity 0.25s, transform 0.25s;
+      pointer-events: none;
+      z-index: 999;
+      white-space: nowrap;
+    }
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+    #toast.success { border-color: #2e7d52; color: #5fcf8a; }
+    #toast.error   { border-color: #8b2e2e; color: #f07070; }
+
+    /* ── Main Content ── */
+    main {
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    /* ── State displays ── */
+    #state-idle, #state-loading, #state-error {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 80px 20px;
+      text-align: center;
+      gap: 12px;
+      width: 100%;
+    }
+    #state-idle { display: flex; }
+    #state-loading { display: none; }
+    #state-error { display: none; }
+
+    .state-icon {
+      font-size: 48px;
+      line-height: 1;
+      margin-bottom: 4px;
+    }
+    .state-label {
+      font-size: 15px;
+      color: var(--muted);
+    }
+    #error-msg {
+      font-family: var(--mono);
+      font-size: 13px;
+      color: #f07070;
+      background: #2e1a1a;
+      border: 1px solid #5c2e2e;
+      padding: 12px 22px;
+      border-radius: 6px;
+      max-width: 500px;
+    }
+
+    /* Loading spinner */
+    .spinner {
+      width: 40px;
+      height: 40px;
+      border: 3px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Grid ── */
+    #grid {
+      display: none;
+      width: 100%;
+      max-width: calc(8 * 200px + 7 * 12px); /* 8 cols + 7 gaps, hard cap */
+    }
+
+    .grid-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+    }
+    .grid-title {
+      font-size: 12px;
+      font-family: var(--mono);
+      color: var(--muted);
+      letter-spacing: 0.08em;
+    }
+    .grid-title span { color: var(--text); }
+
+    .cards-wrap {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      gap: 12px;
+    }
+
+    /* ── Card ── */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      overflow: hidden;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s, transform 0.1s;
+      user-select: none;
+      position: relative;
+    }
+    .card:hover {
+      background: var(--card-hover);
+      border-color: #555a6e;
+      transform: translateY(-1px);
+    }
+    .card.selected {
+      background: var(--selected);
+      border-color: var(--sel-border);
+      box-shadow: 0 0 0 1px var(--sel-border);
+    }
+
+    /* Image area */
+    .card-img {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      background: #1e2028;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      overflow: hidden;
+    }
+    .card-img img {
+      width: 80%;
+      height: 80%;
+      object-fit: contain;
+    }
+    .card-img .placeholder {
+      width: 60px;
+      height: 60px;
+      border-radius: 50%;
+      background: var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      color: var(--muted);
+    }
+
+    /* Badges on image */
+    .badge-hold {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      font-size: 15px;
+      line-height: 1;
+      filter: drop-shadow(0 1px 2px rgba(0,0,0,0.7));
+      pointer-events: none;
+    }
+    .badge-warn {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      font-size: 15px;
+      line-height: 1;
+      filter: drop-shadow(0 1px 2px rgba(0,0,0,0.7));
+      pointer-events: none;
+    }
+
+    /* Selected checkmark */
+    .check-mark {
+      position: absolute;
+      bottom: 6px;
+      right: 6px;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: var(--accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      transform: scale(0.6);
+      transition: opacity 0.15s, transform 0.15s;
+      pointer-events: none;
+    }
+    .check-mark svg { width: 11px; height: 11px; fill: #fff; }
+    .card.selected .check-mark {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    /* Card body */
+    .card-body {
+      padding: 9px 10px 10px;
+    }
+    .card-name {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      line-height: 1.3;
+      margin-bottom: 7px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .card-stats {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      margin-bottom: 7px;
+    }
+    .stat-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .stat-label {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    .stat-value {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text);
+      font-weight: 500;
+    }
+    .stat-value.dash { color: var(--muted); }
+
+    .card-ccid {
+      font-family: var(--mono);
+      font-size: 9px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      letter-spacing: 0.03em;
+      border-top: 1px solid var(--border);
+      padding-top: 6px;
+      margin-top: 2px;
+    }
+    .card-ccid strong { color: #6a7090; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>⬡ CCID Fetcher</h1>
+    <div class="search-row">
+      <input
+        type="password"
+        id="cookie-input"
+        placeholder=".ROBLOSECURITY Cookie"
+        title="Your Roblox cookie (will be saved locally)"
+      />
+      <input
+        type="text"
+        id="user-id-input"
+        placeholder="Enter Roblox User ID..."
+        inputmode="numeric"
+      />
+      <button class="btn btn-primary" id="load-btn" onclick="loadItems()">Load Items</button>
+    </div>
+    <div class="header-right">
+      <span id="sel-count">Selected: <span id="count-num">0</span></span>
+      <button class="btn btn-clear" id="clear-btn" onclick="clearSelection()" disabled>Clear</button>
+      <button class="btn btn-export" id="export-btn" onclick="exportCCIDs()" disabled>Copy CCIDs</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Idle state -->
+    <div id="state-idle">
+      <div class="state-icon">🎩</div>
+      <div class="state-label">Enter a Roblox user ID above to load their tradable items.</div>
+    </div>
+
+    <!-- Loading state -->
+    <div id="state-loading">
+      <div class="spinner"></div>
+      <div class="state-label" id="loading-msg">Fetching items...</div>
+    </div>
+
+    <!-- Error state -->
+    <div id="state-error">
+      <div class="state-icon">⚠️</div>
+      <div id="error-msg"></div>
+    </div>
+
+    <!-- Grid -->
+    <div id="grid">
+      <div class="grid-header">
+        <div class="grid-title">Showing <span id="item-count">0</span> items — click to select</div>
+      </div>
+      <div class="cards-wrap" id="cards-wrap"></div>
+    </div>
+  </main>
+
+  <div id="toast"></div>
+
+  <script>
+    let selectedCCIDs = new Set();
+    let allCards = [];
+
+    const $ = id => document.getElementById(id);
+
+    function setState(s) {
+      $('state-idle').style.display    = s === 'idle'    ? 'flex' : 'none';
+      $('state-loading').style.display = s === 'loading' ? 'flex' : 'none';
+      $('state-error').style.display   = s === 'error'   ? 'flex' : 'none';
+      $('grid').style.display          = s === 'grid'    ? 'block': 'none';
+    }
+
+    function showToast(msg, type = 'info') {
+      const t = $('toast');
+      t.textContent = msg;
+      t.className = 'show ' + type;
+      clearTimeout(t._timer);
+      t._timer = setTimeout(() => { t.className = ''; }, 3000);
+    }
+
+    function updateSelectionUI() {
+      const n = selectedCCIDs.size;
+      $('count-num').textContent = n;
+      $('export-btn').disabled = n === 0;
+      $('clear-btn').disabled  = n === 0;
+    }
+
+    function toggleCard(ccid, cardEl) {
+      if (selectedCCIDs.has(ccid)) {
+        selectedCCIDs.delete(ccid);
+        cardEl.classList.remove('selected');
+      } else {
+        selectedCCIDs.add(ccid);
+        cardEl.classList.add('selected');
+      }
+      updateSelectionUI();
+    }
+
+    function clearSelection() {
+      selectedCCIDs.clear();
+      document.querySelectorAll('.card.selected').forEach(el => el.classList.remove('selected'));
+      updateSelectionUI();
+    }
+
+    function fmtNum(n) {
+      if (n == null || n === undefined) return '<span class="dash">—</span>';
+      return Number(n).toLocaleString();
+    }
+
+    function buildCard(card) {
+      const el = document.createElement('div');
+      el.className = 'card';
+      el.dataset.ccid = card.ccid;
+
+      const imgContent = card.imageUrl
+        ? `<img src="${card.imageUrl}" alt="${card.name}" loading="lazy" onerror="this.parentElement.innerHTML='<div class=\\'placeholder\\'>🎩</div>'" />`
+        : `<div class="placeholder">🎩</div>`;
+
+      const holdBadge = card.isOnHold
+        ? `<div class="badge-hold" title="On Hold">🕐</div>` : '';
+
+      const warnBadge = card.projectExchange
+        ? `<div class="badge-warn" title="Projected Exchange">⚠️</div>` : '';
+
+      const shortCCID = card.ccid.substring(0, 8) + '…';
+
+      el.innerHTML = `
+        <div class="card-img">
+          ${imgContent}
+          ${holdBadge}
+          ${warnBadge}
+          <div class="check-mark">
+            <svg viewBox="0 0 12 12"><path d="M1.5 6l3 3 6-6" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="card-name" title="${card.name}">${card.name}</div>
+          <div class="card-stats">
+            <div class="stat-row">
+              <span class="stat-label">RAP</span>
+              <span class="stat-value">${fmtNum(card.rap)}</span>
+            </div>
+            <div class="stat-row">
+              <span class="stat-label">Value</span>
+              <span class="stat-value">${fmtNum(card.value)}</span>
+            </div>
+          </div>
+          <div class="card-ccid" title="CCID: ${card.ccid}"><strong>CCID</strong> ${shortCCID}</div>
+        </div>
+      `;
+
+      el.addEventListener('click', () => toggleCard(card.ccid, el));
+      return el;
+    }
+
+    async function loadItems() {
+      const userId = $('user-id-input').value.trim();
+      const cookie = $('cookie-input').value.trim();
+
+      if (!cookie) {
+        showToast('Please enter your .ROBLOSECURITY cookie.', 'error');
+        return;
+      }
+
+      if (!userId || isNaN(userId)) {
+        showToast('Please enter a valid numeric user ID.', 'error');
+        return;
+      }
+
+      setState('loading');
+      $('load-btn').disabled = true;
+      $('loading-msg').textContent = 'Fetching items from Roblox & Rolimons...';
+      clearSelection();
+      allCards = [];
+
+      try {
+        const res = await fetch(`/api/items/${userId}`, {
+          headers: {
+            'X-Roblox-Cookie': cookie
+          }
+        });
+        const data = await res.json();
+
+        if (!res.ok || data.error) {
+          $('error-msg').textContent = data.error || 'An unknown error occurred.';
+          setState('error');
+          return;
+        }
+
+        allCards = data.cards || [];
+        if (allCards.length === 0) {
+          $('error-msg').textContent = 'No tradable items found for this user.';
+          setState('error');
+          return;
+        }
+
+        const wrap = $('cards-wrap');
+        wrap.innerHTML = '';
+        allCards.forEach(card => wrap.appendChild(buildCard(card)));
+        $('item-count').textContent = allCards.length;
+        setState('grid');
+
+      } catch (err) {
+        $('error-msg').textContent = 'Failed to connect to the server: ' + err.message;
+        setState('error');
+      } finally {
+        $('load-btn').disabled = false;
+      }
+    }
+
+    async function exportCCIDs() {
+      if (selectedCCIDs.size === 0) return;
+
+      const formatted = [...selectedCCIDs].map(id => `"${id}"`).join(', ');
+      try {
+        await navigator.clipboard.writeText(formatted);
+        showToast(`✓ Copied ${selectedCCIDs.size} CCIDs to clipboard`, 'success');
+      } catch (err) {
+        showToast('Clipboard access denied: ' + err.message, 'error');
+      }
+    }
+
+    // Allow pressing Enter in the input to load
+    $('user-id-input').addEventListener('keydown', e => {
+      if (e.key === 'Enter') loadItems();
+    });
+
+    $('cookie-input').addEventListener('keydown', e => {
+      if (e.key === 'Enter') loadItems();
+    });
+
+    $('cookie-input').addEventListener('input', e => {
+      localStorage.setItem('roblox_cookie', e.target.value.trim());
+    });
+
+    window.addEventListener('DOMContentLoaded', () => {
+      const savedCookie = localStorage.getItem('roblox_cookie');
+      if (savedCookie) {
+        $('cookie-input').value = savedCookie;
+      }
+    });
+
+  </script>
+</body>
+</html>
