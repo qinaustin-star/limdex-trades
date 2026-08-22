@@ -97,6 +97,7 @@ class ProtocolRoundTrip(unittest.TestCase):
         tmp = tempfile.mkdtemp(prefix="nh_proto_")
         cfg = os.path.join(tmp, "config.json")
         env = dict(os.environ)
+        env["PYTHONDONTWRITEBYTECODE"] = "1"  # keep __pycache__ out of the extension dir
         code = (
             "import sys, json; sys.path.insert(0, r'%s');"
             "import native_host;"
@@ -121,4 +122,5 @@ class ProtocolRoundTrip(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
 
