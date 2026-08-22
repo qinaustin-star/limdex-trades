@@ -183,6 +183,46 @@ def create_app():
         lines = _ctx.get("log", [])
         return jsonify({"lines": lines[-n:]})
 
+    # ---- credential sync (Chrome extension beacon) ----
+    @app.get("/api/ping")
+    def ping():
+        return jsonify({"ok": True})
+
+    @app.post("/api/credentials-sync")
+    def credentials_sync():
+        body = request.get_json(force=True, silent=True)
+        if not isinstance(body, dict):
+            return jsonify({"error": "body must be a JSON object"}), 400
+        with _lock:
+            ctx = _build_context()
+            cfg = ctx["cfg"]
+            updated = []
+            # merge ONLY non-empty values; opt_secret / roblox_cloud_api_key are
+            # manual-forever and are never read or written here.
+            mapping = {
+                "roblox_cookie": ("credentials", "roblox_cookie"),
+                "roli_data": ("rolimons", "roli_data"),
+                "roli_verification": ("rolimons", "roli_verification"),
+            }
+            for field, (section, key) in mapping.items():
+                value = body.get(field)
+                if isinstance(value, str) and value.strip():
+                    if cfg[section].get(key) != value:
+                        cfg[section][key] = value
+                        updated.append(key)
+            user_id = body.get("user_id")
+            if user_id not in (None, ""):
+                try:
+                    user_id = int(user_id)
+                except (TypeError, ValueError):
+                    return jsonify({"error": "user_id must be an integer"}), 400
+                if cfg.get("app", {}).get("user_id") != user_id:
+                    cfg.setdefault("app", {})["user_id"] = user_id
+                    updated.append("user_id")
+            if updated:
+                core_config.save_config(cfg)
+        return jsonify({"ok": True, "updated": updated})
+
     return app
 
 
