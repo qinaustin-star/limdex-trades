@@ -11,6 +11,9 @@ import unittest
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _EXT_DIR = os.path.join(os.path.dirname(_HERE), "extension")
+# Chrome refuses to load an extension folder containing __pycache__; importing
+# native_host from there would otherwise create one.
+sys.dont_write_bytecode = True
 if _EXT_DIR not in sys.path:
     sys.path.insert(0, _EXT_DIR)
 
@@ -118,3 +121,4 @@ class ProtocolRoundTrip(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
