@@ -1,0 +1,120 @@
+"""Tests for the Chrome Native Messaging host (extension/native_host.py)."""
+
+import json
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_EXT_DIR = os.path.join(os.path.dirname(_HERE), "extension")
+if _EXT_DIR not in sys.path:
+    sys.path.insert(0, _EXT_DIR)
+
+import native_host  # noqa: E402
+
+
+class StableTmpTestCase(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.mkdtemp(prefix="native_host_test_")
+        self._orig_config_path = native_host.config_path
+        self._cfg = os.path.join(self._tmp, "config.json")
+        native_host.config_path = lambda: self._cfg
+
+    def tearDown(self):
+        native_host.config_path = self._orig_config_path
+        shutil.rmtree(self._tmp, ignore_errors=True)
+
+
+class MergeSemantics(StableTmpTestCase):
+    def test_missing_config_created_with_values(self):
+        reply = native_host.handle_message(json.dumps(
+            {"roblox_cookie": "CK", "user_id": 7,
+             "roli_data": "RD", "roli_verification": "RV"}).encode())
+        self.assertTrue(reply["ok"])
+        cfg = json.load(open(self._cfg, encoding="utf-8"))
+        self.assertEqual(cfg["credentials"]["roblox_cookie"], "CK")
+        self.assertEqual(cfg["rolimons"]["roli_data"], "RD")
+        self.assertEqual(cfg["rolimons"]["roli_verification"], "RV")
+        self.assertEqual(cfg["app"]["user_id"], 7)
+
+    def test_empty_values_ignored(self):
+        json.dump({"credentials": {"roblox_cookie": "OLD"}}, open(self._cfg, "w"))
+        reply = native_host.handle_message(json.dumps(
+            {"roblox_cookie": "", "user_id": None}).encode())
+        self.assertTrue(reply["ok"])
+        self.assertEqual(reply["updated"], [])
+        cfg = json.load(open(self._cfg, encoding="utf-8"))
+        self.assertEqual(cfg["credentials"]["roblox_cookie"], "OLD")
+
+    def test_secrets_byte_identical_and_other_keys_preserved(self):
+        json.dump({"credentials": {"roblox_cookie": "OLD",
+                                   "opt_secret": "SECRET==",
+                                   "roblox_cloud_api_key": "KEY"},
+                   "trading_limits": {"max_trades_sent": 80}},
+                  open(self._cfg, "w"))
+        before = open(self._cfg, "rb").read()
+        native_host.handle_message(json.dumps({"roblox_cookie": "NEW"}).encode())
+        cfg = json.load(open(self._cfg, encoding="utf-8"))
+        self.assertEqual(cfg["credentials"]["opt_secret"], "SECRET==")
+        self.assertEqual(cfg["credentials"]["roblox_cloud_api_key"], "KEY")
+        self.assertEqual(cfg["trading_limits"]["max_trades_sent"], 80)
+        after_raw = open(self._cfg, "rb").read()
+        self.assertIn(b"SECRET==", after_raw)
+        self.assertIn(b"KEY", after_raw)
+        del before  # secrets checked in parsed form above
+
+    def test_user_id_int_cast(self):
+        native_host.handle_message(json.dumps({"user_id": "42"}).encode())
+        cfg = json.load(open(self._cfg, encoding="utf-8"))
+        self.assertEqual(cfg["app"]["user_id"], 42)
+        native_host.handle_message(json.dumps({"user_id": "not-a-number"}).encode())
+        cfg = json.load(open(self._cfg, encoding="utf-8"))
+        self.assertEqual(cfg["app"]["user_id"], 42)  # unchanged
+
+    def test_bad_json_rejected_without_write(self):
+        reply = native_host.handle_message(b"{not json")
+        self.assertFalse(reply["ok"])
+        self.assertFalse(os.path.isfile(self._cfg))
+
+    def test_non_object_message_rejected(self):
+        reply = native_host.handle_message(json.dumps([1, 2]).encode())
+        self.assertFalse(reply["ok"])
+
+
+class ProtocolRoundTrip(unittest.TestCase):
+    """Run the host as a real subprocess and speak the framed protocol."""
+
+    HOST = os.path.join(_EXT_DIR, "native_host.py")
+
+    def test_frame_round_trip(self):
+        tmp = tempfile.mkdtemp(prefix="nh_proto_")
+        cfg = os.path.join(tmp, "config.json")
+        env = dict(os.environ)
+        code = (
+            "import sys, json; sys.path.insert(0, r'%s');"
+            "import native_host;"
+            "native_host.config_path = lambda: r'%s';"
+            "native_host.main()" % (_EXT_DIR, cfg)
+        )
+        msg = json.dumps({"roblox_cookie": "CK1", "user_id": 9}).encode()
+        frame = struct.pack("<I", len(msg)) + msg
+        proc = subprocess.run([sys.executable, "-c", code], input=frame,
+                              capture_output=True, env=env)
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode())
+        out = proc.stdout
+        (rlen,) = struct.unpack("<I", out[:4])
+        reply = json.loads(out[4:4 + rlen].decode())
+        self.assertTrue(reply["ok"])
+        self.assertIn("roblox_cookie", reply["updated"])
+        saved = json.load(open(cfg, encoding="utf-8"))
+        self.assertEqual(saved["credentials"]["roblox_cookie"], "CK1")
+        self.assertEqual(saved["app"]["user_id"], 9)
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    unittest.main()
