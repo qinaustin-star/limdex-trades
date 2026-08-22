@@ -42,6 +42,7 @@ def fetch_instances(client, user_id):
             "ccid": ccid,
             "asset_id": asset_id,
             "name": name or f"ID:{asset_id}",
+            "acronym": (entry[1] if entry and len(entry) > 1 else None),
             "serial_number": raw.get("serialNumber"),
             "is_on_hold": bool(raw.get("isOnHold", False)),
             "rap": rap,
