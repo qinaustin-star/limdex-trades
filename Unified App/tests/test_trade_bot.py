@@ -1,0 +1,130 @@
+"""Tests for executor.trade_bot - local groups, pick_ccids, run flow."""
+import os
+import shutil
+import tempfile
+import unittest
+from unittest import mock
+
+from core import state
+from executor.trade_bot import TradeBotService
+
+CFG = {
+    "trading_limits": {"only_one_trade_per_tradegroup": True, "max_trades_sent": None},
+    "delays": {"start_time_delay_minutes": 0, "between_trade_types_seconds": 0,
+               "between_users_seconds": 0},
+    "filters": {"owned_since_min_days": 2, "owned_since_max_days": 900,
+                "last_online_max_days": 140},
+    "discord": {"webhook_url": ""},
+}
+
+
+class _StableTmpTestCase(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.mkdtemp()
+        self._patcher = mock.patch.object(state, "data_dir", lambda: self._tmp)
+        self._patcher.start()
+
+    def tearDown(self):
+        self._patcher.stop()
+        shutil.rmtree(self._tmp, ignore_errors=True)
+
+
+class FakeClient:
+    def __init__(self):
+        self.sent = []
+
+    def get_user_id(self):
+        return 111
+
+    def iter_tradable_items(self, user_id):
+        yield {"itemTarget": {"targetId": 50}, "collectibleItemInstanceId": "cc-1",
+               "isOnHold": False}
+        yield {"itemTarget": {"targetId": 50}, "collectibleItemInstanceId": "cc-2",
+               "isOnHold": True}
+
+    def fetch_cloud_v2_inventory(self, uid):
+        raise AssertionError("network call in test")
+
+    def execute_trade_send(self, payload, username, uid, ttype, record_sent, record_skipped):
+        self.sent.append((username, ttype))
+        record_sent(uid, ttype)
+        return True
+
+
+def _seed_group(name="DownTest1"):
+    state.save_trade_groups([{
+        "name": name, "offer": {"50": 1}, "require": {"60": 1},
+        "offer_robux": 0, "require_robux": 0}])
+
+
+OWNERS = [{"user_id": 222, "username": "bob", "days_owned": 5.0,
+           "last_online_days": 1.0, "uaid": "u-9"}]
+
+
+class TestTradeBot(_StableTmpTestCase):
+    def _svc(self):
+        client = FakeClient()
+        return TradeBotService(client, CFG, log_fn=lambda m: None), client
+
+    def test_local_groups_become_trade_types(self):
+        _seed_group()
+        svc, _ = self._svc()
+        tt = svc.generate_trade_types()
+        self.assertEqual(len(tt), 1)
+        self.assertEqual(tt[0]["required_items"], {60: 1})
+        self.assertEqual(tt[0]["config_name"], "DownTest1")
+
+    def test_pick_ccids_rotation_and_hold_skip(self):
+        svc, _ = self._svc()
+        svc.fetch_own_inventory()  # sets your_user_id via client
+        self.assertEqual(svc._pick_ccids(50, 1), ["cc-1"])  # cc-2 on hold
+        self.assertIsNone(svc._pick_ccids(50, 2))           # only 1 available
+
+    def test_exclusions_filtered_from_pool(self):
+        state.add_exclusion("cc-1")
+        svc, _ = self._svc()
+        svc.fetch_own_inventory()
+        svc.filter_blacklisted_ccids()
+        self.assertEqual(svc.user_ccids.get(50), [{"ccid": "cc-2"}])  # hold copy stays; skipped at pick
+
+    def test_owner_cache_roundtrip(self):
+        svc, _ = self._svc()
+        with mock.patch.object(svc, "_get_item_owners_api", return_value=[{"x": 1}]):
+            first = svc._get_raw_item_owners(60)
+            again = svc._get_raw_item_owners(60)
+        self.assertEqual(first, again)
+        self.assertTrue(os.path.exists(
+            state.store_path(os.path.join("item caches", "owners_cache_60.json"))))
+
+    def test_get_item_owners_filters_window(self):
+        svc, _ = self._svc()
+        owners = [{"user_id": 1, "username": "a", "days_owned": 5.0,
+                   "last_online_days": 1.0, "uaid": "u1"},
+                  {"user_id": 2, "username": "b", "days_owned": 50.0,
+                   "last_online_days": 200.0, "uaid": "u2"}]
+        with mock.patch.object(svc, "_get_raw_item_owners", return_value=owners):
+            out = svc.get_item_owners(60)  # window 2..900d, online<=140d
+        self.assertEqual([o["user_id"] for o in out], [1])
+
+    def test_run_dry_run_completes_without_sending(self):
+        _seed_group()
+        svc, client = self._svc()
+        with mock.patch.object(svc, "_get_raw_item_owners", return_value=OWNERS):
+            svc.run(dry_run=True)
+        self.assertEqual(client.sent, [])
+        self.assertFalse(svc.status()["running"])
+
+    def test_run_real_send_records_history(self):
+        _seed_group()
+        svc, client = self._svc()
+        inv = lambda uid: [{"uaid": "u-9", "ccid": "t-cc-1"}]
+        with mock.patch.object(svc, "_get_raw_item_owners", return_value=OWNERS), \
+             mock.patch.object(client, "fetch_cloud_v2_inventory", side_effect=inv):
+            svc.run(max_trades_sent=1)
+        self.assertEqual(len(client.sent), 1)
+        store = state.load_sent_trades()
+        self.assertIn("DownTest1", store.get("222", []))
+
+
+if __name__ == "__main__":
+    unittest.main()

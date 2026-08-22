@@ -1,0 +1,643 @@
+r"""Trade executor - parity port of Trade Bot Main.py run pipeline.
+
+Structural diffs only (per plan):
+- trade groups come from the LOCAL store (core.state.load_trade_groups), not Google Sheets
+- sharking mode excluded entirely (user decision)
+- users.txt written under the app data dir
+- background-thread wrapper (start/stop/status/log_tail) for the WebUI
+- dry_run flag short-circuits real sends for QA
+"""
+import json
+import os
+import threading
+import time
+import traceback
+from collections import defaultdict
+
+from core import state
+from core.naming import parse_trade_group
+
+
+class TradeBotService:
+    def __init__(self, client, cfg, log_fn=print):
+        self.client = client
+        self.cfg = cfg
+        self.log = log_fn
+
+        tl = cfg["trading_limits"]
+        self.only_one_trade_per_tradegroup = bool(tl.get("only_one_trade_per_tradegroup", True))
+        self.default_max_trades = tl.get("max_trades_sent")
+        d = cfg["delays"]
+        self.start_time_delay_minutes = d.get("start_time_delay_minutes", 0)
+        self.delay_between_trade_types = d.get("between_trade_types_seconds", 1)
+        self.delay_between_users = d.get("between_users_seconds", 5)
+        f = cfg["filters"]
+        self.owned_min_days = f.get("owned_since_min_days", 2)
+        self.owned_max_days = f.get("owned_since_max_days", 900)
+        self.last_online_days = f.get("last_online_max_days", 140)
+        self.discord_webhook_url = cfg.get("discord", {}).get("webhook_url", "")
+
+        self.script_start_time = time.time()
+        self.item_names_cache = {}
+        self.user_ccids = {}
+        self.ccid_on_hold_blacklist = set()
+        self.owners_memory_cache = {}
+        self.your_user_id = None
+        self.sent_trades = {}
+
+        # background-thread plumbing
+        self._thread = None
+        self._stop_event = threading.Event()
+        self._status = {"running": False, "started_at": None,
+                        "trades_sent": 0, "last_error": None}
+
+    # ---------- logging helpers ----------
+    def print(self, msg):
+        self.log(msg)
+
+    def send_discord_webhook(self, content):
+        if self.discord_webhook_url:
+            try:
+                self.client.send_discord_webhook(self.discord_webhook_url, content)
+            except Exception as e:
+                self.print(f"Discord webhook failed: {e}")
+
+    # ---------- local groups -> trade types ----------
+    def load_local_groups(self):
+        groups = state.load_trade_groups()
+        configs = {}
+        for g in groups:
+            name = str(g.get("name", "")).strip()
+            if not name:
+                continue
+            offering = {int(aid): {"qty": int(qty)}
+                        for aid, qty in (g.get("offer") or {}).items()}
+            required = {int(aid): int(qty)
+                        for aid, qty in (g.get("require") or {}).items()}
+            configs[name] = {
+                "offering_items": offering,
+                "required_items": required,
+                "offering_robux": int(g.get("offer_robux", 0) or 0),
+                "required_robux": int(g.get("require_robux", 0) or 0),
+            }
+        return configs
+
+    def generate_trade_types(self):
+        """Parity of Main.generate_trade_types over local groups."""
+        trade_types = []
+        configs = self.load_local_groups()
+        for config_name, config in configs.items():
+            required_items = config["required_items"]
+            offering_items_desc = []
+            for asset_id, item_info in config["offering_items"].items():
+                qty = item_info.get("qty", 1)
+                name = item_info.get("name", str(asset_id))
+                offering_items_desc.append(f"{qty}x {name}" if qty > 1 else name)
+            offer_robux = config.get("offering_robux", 0)
+            if offer_robux:
+                offering_items_desc.append(f"Robux {offer_robux}")
+            offering_desc = " + ".join(offering_items_desc)
+            required_items_desc = []
+            for item_id, qty in required_items.items():
+                item_name = str(item_id)
+                if str(item_id) in self.item_names_cache:
+                    item_name = self.item_names_cache[str(item_id)]
+                required_items_desc.append(
+                    f"{qty}x {item_name}" if qty > 1 else item_name)
+            req_robux = config.get("required_robux", 0)
+            if req_robux:
+                required_items_desc.append(f"Robux {req_robux}")
+            required_desc = ", ".join(required_items_desc)
+            trade_types.append({
+                "type": config_name,
+                "config_name": config_name,
+                "required_items": required_items,
+                "description": f"{config_name}: {offering_desc} for {required_desc}",
+            })
+        self.print(f"Generated {len(trade_types)} trade types:")
+        for t in trade_types:
+            self.print(f"  - {t['type']}: {t['description']}")
+        return trade_types
+
+    # ---------- own inventory ----------
+    def fetch_own_inventory(self):
+        """Build user_ccids {asset_id: [{ccid,...}]} + hold blacklist from tradableItems."""
+        self.user_ccids = {}
+        self.ccid_on_hold_blacklist = set()
+        for raw in self.client.iter_tradable_items(self.your_user_id):
+            target = raw.get("itemTarget") or {}
+            asset_id = target.get("targetId")
+            ccid = raw.get("collectibleItemInstanceId")
+            if asset_id is None or not ccid:
+                continue
+            if raw.get("isOnHold"):
+                self.ccid_on_hold_blacklist.add(str(ccid))
+            self.user_ccids.setdefault(asset_id, []).append({"ccid": ccid})
+        self.print(f"Fetched inventory: {sum(len(v) for v in self.user_ccids.values())} instances")
+
+    def filter_blacklisted_ccids(self):
+        """Gate exclusions + legacy Trade Bot blacklist file, removed from offering pool."""
+        blacklisted = set(state.load_exclusions())
+        legacy = state.store_path("blacklisted_ccids.json")
+        try:
+            if os.path.exists(legacy):
+                with open(legacy, "r") as fh:
+                    blacklisted |= set(str(c) for c in json.load(fh).get("blacklisted_ccids", []))
+        except Exception as e:
+            self.print(f"Warning: could not load legacy blacklist: {e}")
+        if not blacklisted:
+            self.print("No blacklisted CCIDs found")
+            return
+        removed = 0
+        for asset_id, entries in self.user_ccids.items():
+            kept = [e for e in entries if str(e.get("ccid")) not in blacklisted]
+            removed += len(entries) - len(kept)
+            self.user_ccids[asset_id] = kept
+        self.print(f"Filtered out {removed} blacklisted/excluded CCID(s) total")
+
+    def _pick_ccids(self, asset_id, qty):
+        """Parity of Main._pick_ccids (rotation avoiding hold set)."""
+        entries = self.user_ccids.get(asset_id, [])
+        available = [e for e in entries if str(e.get("ccid")) not in self.ccid_on_hold_blacklist]
+        if len(available) < qty:
+            return None
+        chosen = available[:qty]
+        self.user_ccids[asset_id] = (
+            available[qty:] + chosen +
+            [e for e in entries if str(e.get("ccid")) in self.ccid_on_hold_blacklist]
+        )
+        return [str(e.get("ccid")) for e in chosen if e.get("ccid")]
+
+    # ---------- owners chain (bc_copies_data, TTL caches) ----------
+    def _get_raw_item_owners(self, item_id):
+        current_time = time.time()
+        if item_id in self.owners_memory_cache:
+            cache_time, owners = self.owners_memory_cache[item_id]
+            if current_time - cache_time < 3600:
+                return owners
+        cache_file = state.store_path(os.path.join("item caches", f"owners_cache_{item_id}.json"))
+        if os.path.exists(cache_file):
+            try:
+                with open(cache_file, "r") as fh:
+                    cache_data = json.load(fh)
+                    cache_time = cache_data.get("timestamp", 0)
+                    if current_time - cache_time < 3600:
+                        all_owners = cache_data.get("owners", [])
+                        self.owners_memory_cache[item_id] = (cache_time, all_owners)
+                        return all_owners
+            except (json.JSONDecodeError, KeyError):
+                pass
+        self.print(f"Cache missing/expired for item {item_id}, fetching fresh data...")
+        try:
+            owners = self._get_item_owners_api(item_id)
+        except Exception as e:
+            self.print(f"API fetch failed for item {item_id}: {e}")
+            return []
+        self.owners_memory_cache[item_id] = (current_time, owners)
+        try:
+            os.makedirs(os.path.dirname(cache_file), exist_ok=True)
+            with open(cache_file, "w") as fh:
+                json.dump({"timestamp": current_time, "owners": owners}, fh, indent=2)
+        except Exception as e:
+            self.print(f"Failed to save disk cache for item {item_id}: {e}")
+        return owners
+
+    def _get_item_owners_api(self, item_id):
+        """Premium-only owners from bc_copies_data (parity of Main 697-752)."""
+        self.print(f"Fetching owners for item {item_id} via Rolimons session...")
+        bc = self.client.fetch_bc_copies_data(item_id)
+        if not bc:
+            self.print(f"No BC copies data available for item {item_id}")
+            return []
+        current_time = time.time()
+        owners = []
+        num_bc_copies = int(bc.get("num_bc_copies", 0) or 0)
+        for idx in range(num_bc_copies):
+            owner_id = self.client._safe_get_indexed(bc.get("owner_ids", []), idx, None)
+            if owner_id is None:
+                continue
+            owner_name = self.client._safe_get_indexed(bc.get("owner_names", []), idx, "")
+            bc_uaid = self.client._safe_get_indexed(bc.get("bc_uaids", []), idx, "")
+            bc_serial = self.client._safe_get_indexed(bc.get("bc_serials", []), idx, None)
+            bc_updated = self.client._safe_get_indexed(bc.get("bc_updated", []), idx, 0)
+            bc_last_online = self.client._safe_get_indexed(bc.get("bc_last_online", []), idx, 0)
+            if not bc_updated:
+                continue
+            bc_updated_seconds = bc_updated / 1000 if bc_updated > 1e12 else bc_updated
+            days_owned = (current_time - bc_updated_seconds) / 86400
+            last_online_days = (current_time - bc_last_online) / 86400 if bc_last_online else 999
+            owners.append({
+                "user_id": owner_id,
+                "username": owner_name,
+                "days_owned": days_owned,
+                "last_online_days": last_online_days,
+                "serial": bc_serial if bc_serial else "N/A",
+                "uaid": str(bc_uaid),
+            })
+        self.print(f"API returned {len(owners)} valid owners for item {item_id}")
+        return owners
+
+    def get_item_owners(self, item_id, min_days=None, max_days=None, max_users=None, required_qty=1):
+        if min_days is None:
+            min_days = self.owned_min_days
+        if max_days is None:
+            max_days = self.owned_max_days
+        all_owners = self._get_raw_item_owners(item_id)
+        filtered_for_config = [
+            o for o in all_owners
+            if o["last_online_days"] <= self.last_online_days
+            and (min_days <= o["days_owned"] < max_days)
+        ]
+        owners = filtered_for_config
+        if max_users is not None:
+            user_items = defaultdict(list)
+            eligible_users = set()
+            filtered_owners = []
+            for o in owners:
+                filtered_owners.append(o)
+                user_items[o["user_id"]].append(o["uaid"])
+                if len(user_items[o["user_id"]]) >= required_qty:
+                    eligible_users.add(o["user_id"])
+                    if len(eligible_users) >= max_users:
+                        break
+            owners = filtered_owners
+        return owners
+
+    # ---------- candidates ----------
+    def find_candidates_for_trade_type(self, trade_type):
+        required_items = trade_type["required_items"]
+        candidates_set = None
+        all_filtered_users = {}
+        single_item = len(required_items) == 1 and list(required_items.values())[0] == 1
+        for asset_id, qty in required_items.items():
+            owners = (self.get_item_owners(asset_id, required_qty=qty, max_users=100)
+                      if single_item else self.get_item_owners(asset_id, required_qty=qty))
+            user_groups = defaultdict(list)
+            for o in owners:
+                user_groups[o["user_id"]].append({
+                    "days": o["days_owned"],
+                    "username": o["username"],
+                    "uaid": o["uaid"],
+                })
+            filtered_users = {}
+            for u, g in user_groups.items():
+                if len(g) >= qty and all(
+                        self.owned_min_days <= item["days"] < self.owned_max_days for item in g):
+                    sorted_items = sorted(g, key=lambda x: x["days"], reverse=True)
+                    filtered_users[u] = {
+                        "username": g[0]["username"],
+                        "uaids": [item["uaid"] for item in sorted_items[:qty]],
+                        "days_owned": sorted_items[0]["days"],
+                    }
+            all_filtered_users[asset_id] = filtered_users
+            user_set = set(filtered_users.keys())
+            candidates_set = user_set if candidates_set is None else candidates_set & user_set
+            self.print(f"Filtered {len(user_set)} users for item {asset_id} "
+                       f"in trade type {trade_type['type']}")
+        final_candidates = {}
+        for user_id in candidates_set or set():
+            username = None
+            all_uaids = []
+            max_days_owned = 0
+            for asset_id in required_items.keys():
+                if user_id in all_filtered_users[asset_id]:
+                    user_data = all_filtered_users[asset_id][user_id]
+                    if username is None:
+                        username = user_data["username"]
+                    all_uaids.extend(user_data["uaids"])
+                    if user_data["days_owned"] > max_days_owned:
+                        max_days_owned = user_data["days_owned"]
+            if username:
+                final_candidates[user_id] = {
+                    "username": username,
+                    "uaids": all_uaids,
+                    "days_owned": max_days_owned,
+                }
+        self.print(f"Found {len(final_candidates)} users for trade type {trade_type['type']}")
+        return final_candidates
+
+    def find_candidates(self, trade_types):
+        all_candidates = {}
+        for trade_type in trade_types:
+            self.print(f"\nFinding candidates for trade type: {trade_type['type']}")
+            all_candidates[trade_type["type"]] = {
+                "trade_type": trade_type,
+                "candidates": self.find_candidates_for_trade_type(trade_type),
+            }
+        return all_candidates
+
+    def get_global_user_priority(self, all_candidates):
+        """Verbatim adaptation of Main 954-1046."""
+        user_priorities = {}
+        for trade_type_name, trade_data in all_candidates.items():
+            for user_id, info in trade_data["candidates"].items():
+                if user_id not in user_priorities:
+                    user_priorities[user_id] = {
+                        "username": info["username"],
+                        "oldest_days": info["days_owned"],
+                        "trade_types": [],
+                        "all_trade_types": [],
+                    }
+                if info["days_owned"] > user_priorities[user_id]["oldest_days"]:
+                    user_priorities[user_id]["oldest_days"] = info["days_owned"]
+                user_priorities[user_id]["trade_types"].append(trade_type_name)
+                user_priorities[user_id]["all_trade_types"].append(trade_type_name)
+
+        filtered_user_priorities = {}
+        for user_id, user_data in user_priorities.items():
+            user_id_str = str(user_id)
+            available_trade_types = []
+            for trade_type_name in user_data["all_trade_types"]:
+                sent = self.sent_trades.get(user_id_str, [])
+                if "*" in sent or trade_type_name in sent:
+                    continue
+                available_trade_types.append(trade_type_name)
+            if self.only_one_trade_per_tradegroup:
+                sent = self.sent_trades.get(user_id_str, [])
+                sent_groups = set()
+                for sent_trade_type in sent:
+                    if sent_trade_type != "*":
+                        group, _ = parse_trade_group(sent_trade_type)
+                        sent_groups.add(group)
+                filtered_types = []
+                for t in available_trade_types:
+                    group, importance = parse_trade_group(t)
+                    if group in sent_groups:
+                        continue
+                    filtered_types.append(t)
+                filtered_types.sort(key=lambda t: parse_trade_group(t)[1])
+                deduped_types = []
+                seen_groups = set()
+                for t in filtered_types:
+                    group, _ = parse_trade_group(t)
+                    if group in seen_groups:
+                        continue
+                    seen_groups.add(group)
+                    deduped_types.append(t)
+                available_trade_types = deduped_types
+            if available_trade_types:
+                filtered_user_priorities[user_id] = {
+                    "username": user_data["username"],
+                    "oldest_days": user_data["oldest_days"],
+                    "trade_types": available_trade_types,
+                    "all_trade_types": user_data["all_trade_types"],
+                }
+        sorted_users = sorted(filtered_user_priorities.items(),
+                              key=lambda x: x[1]["oldest_days"], reverse=False)
+        self.print("\nGlobal user priority list (sorted by oldest owned item - youngest oldest first):")
+        for i, (user_id, data) in enumerate(sorted_users[:10], 1):
+            preview = data.get("all_trade_types", data["trade_types"])
+            self.print(f"  {i}. {data['username']} - {data['oldest_days']:.1f} days - "
+                       f"Trade types: {', '.join(preview)}")
+        self._write_users_txt(sorted_users)
+        return sorted_users
+
+    def _write_users_txt(self, sorted_users,
+                         header="Global user priority list (sorted by oldest owned item - youngest oldest first)"):
+        try:
+            path = state.store_path("users.txt")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(f"{header}:\n")
+                for i, (user_id, data) in enumerate(sorted_users[:100], 1):
+                    all_types = data.get("all_trade_types", data["trade_types"])
+                    f.write(f"  {i}. {data['username']} - {data['oldest_days']:.1f} days - "
+                            f"Trade types: {', '.join(all_types)}\n")
+            self.print(f"Top {min(100, len(sorted_users))} users saved to users.txt")
+        except Exception as e:
+            self.print(f"Error saving users.txt: {e}")
+
+    # ---------- sending ----------
+    def send_trade(self, target_user_id, target_username, target_uaids, trade_type,
+                   trade_types, dry_run=False):
+        user_id_str = str(target_user_id)
+        if self.only_one_trade_per_tradegroup:
+            current_group, _ = parse_trade_group(trade_type)
+            prior = self.sent_trades.get(user_id_str, [])
+            for prev in prior:
+                prev_group, _ = parse_trade_group(prev)
+                if prev_group == current_group:
+                    self.print(f"Already sent a trade in group {current_group} to {target_username}")
+                    return False
+        if user_id_str in self.sent_trades and (
+                trade_type in self.sent_trades[user_id_str]
+                or f"{trade_type}:SKIPPED" in self.sent_trades[user_id_str]):
+            self.print(f"Already sent or skipped trade {trade_type} to {target_username}")
+            return False
+
+        trade_type_info = next((t for t in trade_types if t["type"] == trade_type), None)
+        if not trade_type_info:
+            self.print(f"Trade type {trade_type} not found")
+            return False
+        config = self.load_local_groups()[trade_type_info["config_name"]]
+        offering_items = config["offering_items"]
+        offer_robux = config.get("offering_robux", 0)
+        req_robux = config.get("required_robux", 0)
+
+        if dry_run:
+            self.print(f"[DRY RUN] would send {trade_type} to {target_username} "
+                       f"(uaids {target_uaids})")
+            return True
+
+        target_inv = self.client.fetch_cloud_v2_inventory(target_user_id)
+        target_uaid_to_ccid = {}
+        for item in target_inv:
+            if item.get("uaid") and item.get("ccid"):
+                target_uaid_to_ccid[str(item["uaid"])] = str(item["ccid"])
+        target_ccids = []
+        for uaid in target_uaids:
+            ccid = target_uaid_to_ccid.get(str(uaid))
+            if not ccid:
+                self.print(f"Could not find CCID for target UAID {uaid} — skipping trade")
+                return False
+            target_ccids.append(ccid)
+
+        offer_ccids = []
+        for asset_id, item_info in offering_items.items():
+            required_qty = item_info.get("qty", 0)
+            picked = self._pick_ccids(asset_id, required_qty)
+            if picked is None:
+                name = item_info.get("name", str(asset_id))
+                self.print(f"Insufficient available CCIDs for {name} (need {required_qty})")
+                return False
+            offer_ccids.extend(picked)
+        if not offer_ccids:
+            self.print("No CCIDs for your items.")
+            return False
+
+        payload = {
+            "senderOffer": {
+                "userId": self.your_user_id,
+                "collectibleItemInstanceIds": offer_ccids,
+                "robux": offer_robux,
+            },
+            "recipientOffer": {
+                "userId": target_user_id,
+                "collectibleItemInstanceIds": target_ccids,
+                "robux": req_robux,
+            },
+        }
+
+        def record_sent(u, t):
+            self.sent_trades.setdefault(str(u), []).append(t)
+            state.save_sent_trades(self.sent_trades)
+
+        def record_skipped(u, t):
+            self.sent_trades.setdefault(str(u), []).append(f"{t}:SKIPPED")
+            state.save_sent_trades(self.sent_trades)
+
+        try:
+            return self.client.execute_trade_send(
+                payload, target_username, user_id_str, trade_type,
+                record_sent=record_sent, record_skipped=record_skipped)
+        except Exception as e:
+            self.print(f"Trade {trade_type} exception for {target_username}: {e}")
+            traceback.print_exc()
+            return False
+
+    # ---------- run loop (parity of Main.run minus sharking/sheets) ----------
+    def run(self, max_trades_sent=None, dry_run=False):
+        self.print("Starting trading bot...")
+        self.send_discord_webhook("🚀 **Trade Bot Started**\nInitializing run...")
+
+        self.your_user_id = self.client.get_user_id()
+        if not self.your_user_id:
+            self.print("Setup incomplete: could not resolve authenticated user.")
+            return
+        self.sent_trades = state.load_sent_trades()
+        self.fetch_own_inventory()
+        self.filter_blacklisted_ccids()
+
+        trade_types = self.generate_trade_types()
+        if not trade_types:
+            self.print("No trade groups configured. Add trades in the wizard first.")
+            return
+
+        trade_groups = set(parse_trade_group(t["type"])[0] for t in trade_types)
+        self.print(f"Found {len(trade_groups)} unique trade group(s): {', '.join(sorted(trade_groups))}")
+        total_trades = sum(len(v) for v in self.sent_trades.values())
+        self.print(f"Loaded {total_trades} previously sent trades across "
+                   f"{len(self.sent_trades)} users")
+        if max_trades_sent is not None:
+            self.print(f"Max trades limit set to: {max_trades_sent}")
+        total_sent_this_run = 0
+        consecutive_too_many_requests = 0
+
+        try:
+            all_candidates = self.find_candidates(trade_types)
+            global_user_priority = self.get_global_user_priority(all_candidates)
+            total_candidates = len(global_user_priority)
+            self.send_discord_webhook(f"✅ **Candidates Found**\nFound {total_candidates} users to process.")
+
+            if self.start_time_delay_minutes > 0:
+                elapsed_minutes = (time.time() - self.script_start_time) / 60
+                remaining_delay = max(0, self.start_time_delay_minutes * 60 / 60 - elapsed_minutes)
+                if remaining_delay > 0:
+                    self.print(f"Waiting {remaining_delay:.1f} more minutes before sending trades...")
+                    time.sleep(remaining_delay * 60)
+
+            for i, (user_id, user_data) in enumerate(global_user_priority, 1):
+                if self._stop_event.is_set():
+                    self.print("Stop requested - halting run.")
+                    break
+                try:
+                    username = user_data["username"]
+                    oldest_days = user_data["oldest_days"]
+                    available_trade_types = user_data["trade_types"]
+                    self.print(f"\nProcessing user {i}/{len(global_user_priority)}: "
+                               f"{username} (oldest item: {oldest_days:.1f} days)")
+                    sent_groups_this_user = set()
+                    for trade_type_name in available_trade_types:
+                        if self.only_one_trade_per_tradegroup:
+                            current_group, _ = parse_trade_group(trade_type_name)
+                            if current_group in sent_groups_this_user:
+                                continue
+                        if user_id in all_candidates[trade_type_name]["candidates"]:
+                            candidate_info = all_candidates[trade_type_name]["candidates"][user_id]
+                            trade_type_desc = all_candidates[trade_type_name]["trade_type"]["description"]
+                            self.print(f"  Sending {trade_type_name}: {trade_type_desc}")
+
+                            trade_result = self.send_trade(
+                                user_id, username, candidate_info["uaids"],
+                                trade_type_name, trade_types, dry_run=dry_run)
+                            if trade_result is True:
+                                total_sent_this_run += 1
+                                self._status["trades_sent"] = total_sent_this_run
+                                consecutive_too_many_requests = 0
+                                if max_trades_sent is not None and total_sent_this_run >= max_trades_sent:
+                                    self.print(f"\nReached max trades limit ({max_trades_sent}). Stopping trade bot.")
+                                    self.send_discord_webhook(
+                                        f"🛑 **Trade Cap Reached**\nSent {total_sent_this_run} trades "
+                                        f"(limit: {max_trades_sent}). Bot stopping.")
+                                    return
+                                if self.only_one_trade_per_tradegroup:
+                                    current_group, _ = parse_trade_group(trade_type_name)
+                                    sent_groups_this_user.add(current_group)
+                            elif trade_result == "TOO_MANY_REQUESTS":
+                                max_retry_attempts = 10
+                                retry_attempt = 0
+                                while trade_result == "TOO_MANY_REQUESTS" and retry_attempt < max_retry_attempts:
+                                    retry_attempt += 1
+                                    consecutive_too_many_requests += 1
+                                    wait_time = 15 + (retry_attempt - 1) * 5
+                                    self.print(f"  Waiting {wait_time} seconds before retrying...")
+                                    time.sleep(wait_time)
+                                    self.print(f"  Retrying {trade_type_name} for {username}...")
+                                    trade_result = self.send_trade(
+                                        user_id, username, candidate_info["uaids"],
+                                        trade_type_name, trade_types, dry_run=dry_run)
+                                if trade_result is True:
+                                    total_sent_this_run += 1
+                                    consecutive_too_many_requests = 0
+                                    if max_trades_sent is not None and total_sent_this_run >= max_trades_sent:
+                                        self.print(f"\nReached max trades limit ({max_trades_sent}). Stopping trade bot.")
+                                        return
+                                elif trade_result == "TOO_MANY_REQUESTS":
+                                    self.print(f"  Giving up on {username} after {max_retry_attempts} rate limit retries")
+                            time.sleep(self.delay_between_trade_types)
+                    if i < len(global_user_priority):
+                        time.sleep(self.delay_between_users)
+                except Exception as e:
+                    self.print(f"Error processing user {user_id}: {e}")
+                    traceback.print_exc()
+                    continue
+
+            self.print("\nFinished processing all users.")
+            self.send_discord_webhook(
+                f"🏁 **Run Finished**\nProcessed all {len(global_user_priority)} candidates.\n"
+                f"Total trades sent: {total_sent_this_run}")
+        except KeyboardInterrupt:
+            self.print("\nBot stopped by user.")
+            self.send_discord_webhook("🛑 **Bot Stopped**\nUser manually stopped the bot.")
+        except Exception as e:
+            self.print(f"Error in run loop: {e}")
+            self.send_discord_webhook(
+                f"🚨 **Critical Error**\nAn unexpected error occurred in the main loop:\n```{str(e)}```")
+            traceback.print_exc()
+
+    # ---------- background-thread wrapper ----------
+    def start(self, max_trades_sent=None, dry_run=False):
+        if self._status["running"]:
+            raise RuntimeError("bot already running")
+        self._stop_event.clear()
+        self._status.update({"running": True, "started_at": time.time(),
+                             "trades_sent": 0, "last_error": None})
+
+        def _worker():
+            try:
+                self.run(max_trades_sent=max_trades_sent, dry_run=dry_run)
+            except Exception as e:
+                self._status["last_error"] = str(e)
+            finally:
+                self._status["running"] = False
+
+        self._thread = threading.Thread(target=_worker, daemon=True)
+        self._thread.start()
+
+    def stop(self):
+        self._stop_event.set()
+
+    def status(self):
+        return dict(self._status)
+
+    def log_tail(self, n=50):
+        return []
