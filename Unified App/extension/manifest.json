@@ -8,5 +8,7 @@
     "*://*.roblox.com/*",
     "*://*.rolimons.com/*"
   ],
+  "action": {},
   "background": { "service_worker": "background.js" }
 }
+
