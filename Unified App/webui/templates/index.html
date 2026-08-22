@@ -357,7 +357,15 @@ async function pollSend(){
 /* ---- utils ---- */
 function esc(s){ return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function fmt(n){ return (n===null||n===undefined) ? "-" : Number(n).toLocaleString(); }
+/* prefill user id from config (kept fresh by the credential-sync extension) */
+(async () => {
+  try {
+    const c = await (await fetch("/api/config")).json();
+    if(c.app && c.app.user_id && !$("userId").value.trim()) $("userId").value = c.app.user_id;
+  } catch(e) {}
+})();
 renderSteps(1);
 </script>
 </body>
 </html>
+
