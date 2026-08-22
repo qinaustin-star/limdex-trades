@@ -1,14 +1,12 @@
 {
   "manifest_version": 3,
   "name": "Unified App Credential Sync",
-  "version": "1.0.0",
-  "description": "Pushes fresh Roblox/Rolimons session credentials into the local Unified App.",
-  "permissions": ["cookies", "alarms", "storage"],
+  "version": "1.0.2",
+  "description": "Hands fresh Roblox/Rolimons session credentials to the Unified App via native messaging.",
+  "permissions": ["cookies", "storage"],
   "host_permissions": [
     "*://*.roblox.com/*",
-    "*://*.rolimons.com/*",
-    "http://127.0.0.1/*",
-    "http://localhost/*"
+    "*://*.rolimons.com/*"
   ],
   "background": { "service_worker": "background.js" }
 }
