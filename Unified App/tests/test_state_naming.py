@@ -1,0 +1,127 @@
+r'''Tests for core.state (versioned stores) and core.naming (Down/Up naming +
+parse_trade_group parity port).'''
+
+import os
+import shutil
+import tempfile
+import unittest
+from unittest import mock
+
+from core import naming, state
+
+
+class _StableTmpTestCase(unittest.TestCase):
+    """One stable temp dir per test (lesson from todo 2: a fresh mkdtemp per
+    call makes internal paths diverge from the patched one)."""
+
+    def setUp(self):
+        self._tmp = tempfile.mkdtemp(prefix="ua_state_test_")
+        self._patcher = mock.patch.object(state, "data_dir", lambda: self._tmp)
+        self._patcher.start()
+
+    def tearDown(self):
+        self._patcher.stop()
+        shutil.rmtree(self._tmp, ignore_errors=True)
+
+
+class TestSentTrades(_StableTmpTestCase):
+    def test_missing_file_starts_empty_with_message(self):
+        with mock.patch("builtins.print") as p:
+            self.assertEqual(state.load_sent_trades(), {})
+        p.assert_any_call("Starting with empty trade history")
+
+    def test_roundtrip(self):
+        data = {"123": ["DownSTF1", "UpCH2"]}
+        state.save_sent_trades(data)
+        self.assertEqual(state.load_sent_trades(), data)
+
+    def test_corrupt_json_warns_and_returns_empty(self):
+        path = state.store_path(state.SENT_TRADES_FILE)
+        with open(path, "w") as f:
+            f.write("{not json")
+        with mock.patch("builtins.print"):
+            self.assertEqual(state.load_sent_trades(), {})
+
+    def test_non_dict_warns_and_returns_empty(self):
+        path = state.store_path(state.SENT_TRADES_FILE)
+        with open(path, "w") as f:
+            f.write("[1, 2]")
+        with mock.patch("builtins.print"):
+            self.assertEqual(state.load_sent_trades(), {})
+
+    def test_save_retries_on_permission_error_then_succeeds(self):
+        real_open = open
+        calls = {"n": 0}
+
+        def flaky_open(path, mode="r", *a, **k):
+            if str(path).endswith(state.SENT_TRADES_FILE) and "w" in mode:
+                calls["n"] += 1
+                if calls["n"] < 3:
+                    raise PermissionError("locked")
+            return real_open(path, mode, *a, **k)
+
+        with mock.patch("builtins.open", side_effect=flaky_open), \
+                mock.patch("time.sleep") as sleeper:
+            self.assertTrue(state.save_sent_trades({"1": ["x"]}))
+            self.assertEqual(calls["n"], 3)
+            self.assertEqual(sleeper.call_count, 2)
+
+
+class TestVersionedStores(_StableTmpTestCase):
+    def test_trade_groups_roundtrip_has_schema_version(self):
+        groups = [{"name": "DownSTF1", "offer": [], "require": [], "importance": 1000000000}]
+        state.save_trade_groups(groups)
+        with open(state.store_path(state.TRADE_GROUPS_FILE)) as f:
+            import json
+            doc = json.load(f)
+        self.assertEqual(doc["schema_version"], 1)
+        self.assertEqual(state.load_trade_groups(), groups)
+
+    def test_queue_roundtrip(self):
+        entries = [{"id": "a"}, {"id": "b"}]
+        state.save_queue(entries)
+        self.assertEqual(state.load_queue(), entries)
+
+    def test_exclusions_add_remove(self):
+        state.add_exclusion("abc-111")
+        state.add_exclusion("def-222")
+        self.assertEqual(state.load_exclusions(), {"abc-111", "def-222"})
+        state.remove_exclusion("abc-111")
+        self.assertEqual(state.load_exclusions(), {"def-222"})
+
+    def test_corrupt_versioned_store_returns_default(self):
+        path = state.store_path(state.QUEUE_FILE)
+        with open(path, "w") as f:
+            f.write("nope")
+        with mock.patch("builtins.print"):
+            self.assertEqual(state.load_queue(), [])
+
+
+class TestNaming(unittest.TestCase):
+    def test_down_name_uses_acronym(self):
+        self.assertEqual(naming.down_name({"name": "Sparkle Time Fedora", "acronym": "STF"}, 4), "DownSTF4")
+
+    def test_down_name_falls_back_to_sanitized_full_name(self):
+        self.assertEqual(
+            naming.down_name({"name": "Sparkle Time Fedora", "acronym": ""}, 2),
+            "DownSparkleTimeFedora2",
+        )
+
+    def test_up_name(self):
+        self.assertEqual(naming.up_name({"name": "Chestnut", "acronym": None}, 1), "UpChestnut1")
+
+    def test_parse_trade_group_plain(self):
+        self.assertEqual(naming.parse_trade_group("abc"), ("abc", 1000000000))
+
+    def test_parse_trade_group_numbered(self):
+        self.assertEqual(naming.parse_trade_group("abc3"), ("abc", 3))
+
+    def test_parse_trade_group_upg_numbered_is_independent(self):
+        self.assertEqual(naming.parse_trade_group("upg2"), ("upg2", 2))
+
+    def test_parse_trade_group_upg_unnumbered(self):
+        self.assertEqual(naming.parse_trade_group("upg"), ("upg", 1000000000))
+
+
+if __name__ == "__main__":
+    unittest.main()
