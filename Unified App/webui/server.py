@@ -77,7 +77,10 @@ def create_app():
     def gate_fetch():
         user_id = int(request.args["user_id"])
         ctx = _build_context()
-        instances = ccid_gate.fetch_instances(ctx["client"], user_id)
+        try:
+            instances = ccid_gate.fetch_instances(ctx["client"], user_id)
+        except Exception as e:
+            return jsonify({"error": f"fetch failed: {e}"}), 502
         excluded = state.load_exclusions()
         for inst in instances:
             inst["excluded"] = inst["ccid"] in excluded

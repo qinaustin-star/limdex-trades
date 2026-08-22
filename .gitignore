@@ -6,3 +6,4 @@ caches/
 *.spec.bak
 Unified App/data/*
 !Unified App/data/.gitkeep
+Unified App/UnifiedApp.spec
