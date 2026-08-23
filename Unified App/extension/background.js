@@ -1,4 +1,4 @@
-// Unified App credential sync - MV3 service worker.
+﻿// Unified App credential sync - MV3 service worker.
 // Hands session cookies to a registered Native Messaging host, which merges
 // them straight into the app's config.json. No polling, no HTTP push.
 // NEVER touches opt_secret / roblox_cloud_api_key.
@@ -71,9 +71,10 @@ async function syncNow(reason) {
       console.log(`[sync] host rejected sync (${reason}): ${JSON.stringify(reply)}`);
     }
   } catch (e) {
+    const diag = `err=${e} | extId=${chrome.runtime.id} | mv=${chrome.runtime.getManifest().version} | ${navigator.userAgent}`;
     setBadge(false, "ERR");
-    recordOutcome(false, "ERR", `native host unreachable (${reason}) - ran install_host.bat? error: ${e}`);
-    console.log(`[sync] native host unreachable (${reason}) - ran install_host.bat? error: ${e}`);
+    recordOutcome(false, "ERR", `native host unreachable (${reason}) - ${diag}`);
+    console.log(`[sync] DIAG ${diag}`);
   }
 }
 
