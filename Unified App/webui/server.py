@@ -126,7 +126,7 @@ def create_app():
         for i in items:
             if str(i.get("value_typed", "")).strip() != "":
                 continue  # explicit typed value wins over server fill
-            entry = details.get(str(i.get("id")))
+            entry = details.get(str(i.get("asset_id") or i.get("id")))
             filled = None
             if isinstance(entry, (list, tuple)):
                 if len(entry) > 3 and isinstance(entry[3], int) and entry[3] >= 0:
