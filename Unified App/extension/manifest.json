@@ -1,7 +1,7 @@
-{
+﻿{
   "manifest_version": 3,
   "name": "Unified App Credential Sync",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Hands fresh Roblox/Rolimons session credentials to the Unified App via native messaging.",
   "permissions": ["cookies", "storage"],
   "host_permissions": [

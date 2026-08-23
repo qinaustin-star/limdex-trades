@@ -14,6 +14,14 @@ function setBadge(ok, text) {
   chrome.action.setBadgeText({ text });
 }
 
+function recordOutcome(ok, text, detail) {
+  const entry = { ok, text, detail: detail || "", time: new Date().toISOString() };
+  chrome.storage.local.set({ lastSync: entry });
+  chrome.action.setTitle({
+    title: `Credential sync ${text} @ ${entry.time}${detail ? `\n${detail}` : ""}`,
+  });
+}
+
 async function collectCredentials() {
   const cookie = await chrome.cookies.get({ url: ROBLOX_COOKIE_URL, name: ".ROBLOSECURITY" });
   if (!cookie || !cookie.value) {
@@ -48,25 +56,30 @@ async function syncNow(reason) {
     const creds = await collectCredentials();
     if (!creds) {
       setBadge(false, "!");
+      recordOutcome(false, "!", "No .ROBLOSECURITY cookie - log into roblox.com in this browser.");
       return;
     }
     // sendNativeMessage starts the registered host per call and closes it after the reply.
     const reply = await chrome.runtime.sendNativeMessage(HOST_NAME, creds);
     if (reply && reply.ok) {
       setBadge(true, "OK");
+      recordOutcome(true, "OK", `reason=${reason}; updated: ${(reply.updated || []).join(", ") || "nothing changed"}`);
       console.log(`[sync] pushed via native host (${reason}), updated: ${(reply.updated || []).join(", ") || "nothing changed"}`);
     } else {
       setBadge(false, "ERR");
+      recordOutcome(false, "ERR", `host rejected sync (${reason}): ${JSON.stringify(reply)}`);
       console.log(`[sync] host rejected sync (${reason}): ${JSON.stringify(reply)}`);
     }
   } catch (e) {
     setBadge(false, "ERR");
+    recordOutcome(false, "ERR", `native host unreachable (${reason}) - ran install_host.bat? error: ${e}`);
     console.log(`[sync] native host unreachable (${reason}) - ran install_host.bat? error: ${e}`);
   }
 }
 
 chrome.runtime.onInstalled.addListener(() => syncNow("installed"));
 chrome.runtime.onStartup.addListener(() => syncNow("startup"));
+chrome.action.onClicked.addListener(() => syncNow("manual-click"));
 chrome.cookies.onChanged.addListener((change) => {
   if (change.cookie.name === ".ROBLOSECURITY") syncNow("cookie-change");
 });
