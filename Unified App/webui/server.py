@@ -119,9 +119,24 @@ def create_app():
     def combo_generate():
         body = request.get_json(force=True)
         items = body.get("items") or []
-        typed = [i for i in items if str(i.get("value_typed", "")).strip() != ""]
-        if not items or not typed:
-            return jsonify({"error": "no typed item values"}), 400
+        if not items:
+            return jsonify({"error": "no items provided"}), 400
+        ctx = _build_context()
+        details = ctx["client"].fetch_rolimons_item_details() or {}
+        for i in items:
+            if str(i.get("value_typed", "")).strip() != "":
+                continue  # explicit typed value wins over server fill
+            entry = details.get(str(i.get("id")))
+            filled = None
+            if isinstance(entry, (list, tuple)):
+                if len(entry) > 3 and isinstance(entry[3], int) and entry[3] >= 0:
+                    filled = entry[3]
+                elif len(entry) > 2 and isinstance(entry[2], int) and entry[2] >= 0:
+                    filled = entry[2]  # RAP fallback when no Rolimons value
+            i["value_typed"] = filled
+        typed = [i for i in items if i.get("value_typed") is not None]
+        if not typed:
+            return jsonify({"error": "no item values available (Rolimons lookup failed?)"}), 400
         targets_raw = body.get("targets") or {}
         targets = {}
         for size in (2, 3, 4):
@@ -145,7 +160,8 @@ def create_app():
         ucfg = ctx["cfg"]["finders"]["upgrade"]
         excluded = state.load_exclusions()
         results = upgrade_finder.generate_upgrades(
-            ctx["client"], ucfg, user_id, excluded_ccids=excluded)
+            ctx["client"], ucfg, user_id, excluded_ccids=excluded,
+            value_overrides=body.get("value_overrides"))
         return jsonify({"results": results})
 
     # ---- trade groups (name|offer|require schema, local store) ----

@@ -535,9 +535,12 @@ def scan_inventory(client, user_id, rolimons_items, blacklisted_ccids,
     return sorted(items_found)
 
 
-def generate_upgrades(client, ucfg, user_id, excluded_ccids=None, verbose=False):
+def generate_upgrades(client, ucfg, user_id, excluded_ccids=None, verbose=False,
+                      value_overrides=None):
     """Full pipeline: fetch pool -> overrides -> inventory -> drop detection ->
-    core search -> named editable results. Returns list of result dicts."""
+    core search -> named editable results. Returns list of result dicts.
+    value_overrides: {str(asset_id): value} from the UI Override column; wins
+    over both custom_values.txt entries and raw Rolimons values."""
     details = client.fetch_rolimons_item_details()
     if not details:
         print("Failed to fetch Rolimons data.")
@@ -547,6 +550,8 @@ def generate_upgrades(client, ucfg, user_id, excluded_ccids=None, verbose=False)
 
     data_dir = state.data_dir()
     custom_values = load_custom_values(data_dir)
+    custom_values = {**custom_values,
+                     **{int(k): v for k, v in (value_overrides or {}).items()}}
     target_values = load_target_values(data_dir)
 
     blacklisted_ccids = set(ucfg.get("blacklisted_ccids", [])) | set(excluded_ccids or [])
