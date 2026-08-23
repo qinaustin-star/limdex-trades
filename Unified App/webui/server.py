@@ -135,6 +135,9 @@ def create_app():
         body = request.get_json(force=True)
         ctx = _build_context()
         details = ctx["client"].fetch_rolimons_item_details() or {}
+        if not details:
+            return jsonify({"error": ctx["client"].get_rolimons_fetch_error()
+                            or "Rolimons fetch failed - try again"}), 502
         cfg_combo = ctx["cfg"].get("finders", {}).get("combo", {})
         exclude_bundles = bool(cfg_combo.get("exclude_bundles", True))
         pool = upgrade_finder.build_rolimons_pool(details, exclude_bundles=exclude_bundles)

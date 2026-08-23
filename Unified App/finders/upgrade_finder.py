@@ -448,9 +448,17 @@ class _Finder:
 # ---------------------------------------------------------------------------
 
 def build_rolimons_pool(details, exclude_bundles=True):
-    """Source fetch_rolimons_data parsing (lines 200-246) minus the HTTP call."""
-    raw_assets = details.get("assets", {})
-    raw_bundles = details.get("bundles", {})
+    """Source fetch_rolimons_data parsing (lines 200-246) minus the HTTP call.
+
+    Accepts BOTH shapes: the unmerged {'assets':{}, 'bundles':{}} wrapper, or
+    the flat merged dict {asset_id: [...]} that fetch_rolimons_item_details
+    actually returns ({**assets, **bundles})."""
+    if "assets" in details or "bundles" in details:
+        raw_assets = details.get("assets", {})
+        raw_bundles = details.get("bundles", {})
+    else:
+        raw_assets = details
+        raw_bundles = {}
     all_items = {}
     all_items.update(raw_assets)
     all_items.update(raw_bundles)

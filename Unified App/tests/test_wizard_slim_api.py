@@ -7,6 +7,9 @@ from webui import server as srv
 
 def _stub_ctx(details, combo=None):
     class C:
+        def get_rolimons_fetch_error(self):
+            return None
+
         def fetch_rolimons_item_details(self):
             return details
     return {"client": C(),
@@ -18,10 +21,13 @@ def _stub_ctx(details, combo=None):
 def _row(name, acr, rap, val):
     return [name, acr, rap, val, -1, -1, -1, -1]
 
-_DETAILS = {"assets": {"101": _row("Alpha", "ALP", 100, 250),
-                       "102": _row("Beta", "BET", 90, -1),    # unvalued: rap-only -> excluded
-                       "103": _row("Gamma", "GAM", 50, 100)},
-            "bundles": {}}
+# REAL fetch_rolimons_item_details output is the FLAT merged dict
+# {asset_id_str: [name, acr, rap, value, ?, demand, trend, projected]} —
+# not an {'assets':..,'bundles':..} wrapper. Regression guard for the
+# empty-pool bug this fixture shape once hid.
+_DETAILS = {"101": _row("Alpha", "ALP", 100, 250),
+            "102": _row("Beta", "BET", 90, -1),    # unvalued: rap-only -> excluded
+            "103": _row("Gamma", "GAM", 50, 100)}
 
 
 class TestComboMarketPool(unittest.TestCase):
@@ -88,7 +94,7 @@ class TestComboMarketPool(unittest.TestCase):
 
     def test_no_valued_items_502(self):
         with mock.patch.object(srv, "_build_context",
-                               return_value=_stub_ctx({"assets": {}, "bundles": {}})):
+                               return_value=_stub_ctx({})):
             r = self.app.post("/api/combo/generate", json={"targets": {}})
         self.assertEqual(r.status_code, 502)
 

@@ -110,7 +110,13 @@ class RobloxClient:
 
     def fetch_rolimons_item_details(self):
         '''Fetch all item details from Rolimons API (v3). Returns the merged
-        {asset_id: [name, acronym, rap, value, ...]} dict, or {} on failure.'''
+        {asset_id: [name, acronym, rap, value, ...]} dict, or {} on failure.
+        Successful fetches are cached 5 min (gate + combo share one request);
+        on failure a cache younger than 15 min is served instead of {}.'''
+        now = time.time()
+        cached = getattr(self, "_details_cache", None)
+        if cached and now - cached[0] < 300:
+            return cached[1]
         print("Fetching item details from Rolimons...")
         try:
             response = self.rolimons_session.get(ROLIMONS_ITEMDETAILS_URL, timeout=15)
@@ -120,17 +126,29 @@ class RobloxClient:
                     assets = data.get('assets', {})
                     bundles = data.get('bundles', {})
                     self.rolimons_item_values = {**assets, **bundles}
+                    self._details_cache = (now, self.rolimons_item_values)
                     print(f"[rolimons] fetched {len(self.rolimons_item_values)} item details from Rolimons")
                     return self.rolimons_item_values
                 else:
+                    self._details_fetch_error = "Rolimons API returned success=False"
                     print(f"[api] Rolimons API returned success=False")
             elif response.status_code == 429:
+                    self._details_fetch_error = f"Rolimons rate limited (HTTP 429)"
                     print(f"[api] Rolimons rate limited (429) item details fetch. Using Roblox fallback.")
             else:
+                self._details_fetch_error = f"Rolimons fetch failed: HTTP {response.status_code}"
                 print(f"[api] Failed to fetch Rolimons item details: HTTP {response.status_code}")
         except Exception as e:
+            self._details_fetch_error = f"Rolimons fetch error: {e}"
             print(f"[api] Error fetching Rolimons item details: {e}")
+        if cached and now - cached[0] < 900:
+            print("[api] serving stale rolimons details cache after failed refresh")
+            return cached[1]
         return {}
+
+    def get_rolimons_fetch_error(self):
+        '''Last failure reason for the details fetch, for honest 502 messages.'''
+        return getattr(self, "_details_fetch_error", "")
 
     def fetch_thumbnails(self, asset_ids):
         '''Batch-fetch card thumbnails (server-side; the API sends no CORS
