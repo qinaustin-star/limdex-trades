@@ -111,15 +111,15 @@ tr.row-excluded td { opacity:.4; }
   <!-- STEP 1: downgrade -->
   <section class="view active" id="v1">
     <h2>Step 1 &mdash; Downgrade</h2>
-    <p class="hint">Click the items you want to trade away (they highlight), then set your combo
-       totals. Values come from Rolimons automatically.</p>
-    <div class="row">
-      <span class="hint">Your user id:</span>
-      <input type="text" id="userId" placeholder="1234567890" />
-    </div>
+    <p class="hint">Click the items you want to trade away &mdash; target boxes appear once you pick
+       something. Values come from Rolimons automatically.</p>
     <div class="grid" id="downCards"></div>
+    <div class="row" id="targetBar" style="display:none;margin-top:14px">
+      <span class="field"><span>2-item total</span><input type="text" id="t2" /></span>
+      <span class="field"><span>3-item total</span><input type="text" id="t3" /></span>
+      <span class="field"><span>4-item total</span><input type="text" id="t4" /></span>
+    </div>
     <div class="row" style="margin-top:14px">
-      <button class="btn btn-primary" onclick="openTargets()">Set targets</button>
       <button class="btn btn-ok" onclick="runCombo()">Generate combos</button>
       <button class="btn btn-ghost" onclick="show(2)">Skip</button>
     </div>
@@ -131,14 +131,14 @@ tr.row-excluded td { opacity:.4; }
     <h2>Step 2 &mdash; Upgrade</h2>
     <p class="hint">Optionally type an override value per item (blank = real Rolimons value).
        Press <b>&#10005;</b> to exclude that copy from finding AND sending.</p>
-    <table class="inv"><thead><tr><th>Item</th><th>Acronym</th><th>RAP</th><th>Override value</th><th></th></tr></thead>
+    <table class="inv"><thead><tr><th>Item</th><th>Acronym</th><th>RAP</th><th>Value</th><th>Override value</th><th></th></tr></thead>
       <tbody id="invBody"></tbody></table>
-    <div class="row" style="margin-top:14px">
+    <div class="nav">
+      <button class="btn btn-ghost" onclick="show(1)">Back</button>
       <button class="btn btn-ok" onclick="runUpgrade()">Generate upgrades</button>
       <button class="btn btn-ghost" onclick="show(3)">Skip</button>
     </div>
     <div class="hint" id="upgradeNote"></div>
-    <div class="nav"><button class="btn btn-ghost" onclick="show(1)">Back</button></div>
   </section>
 
   <!-- STEP 3: review/edit -->
@@ -184,19 +184,7 @@ tr.row-excluded td { opacity:.4; }
   </section>
 </main>
 
-<!-- combo targets modal -->
-<div class="modal-back" id="targetModal">
-  <div class="modal">
-    <h3>Combo targets</h3>
-    <div class="field"><span>2-item combo total (blank = skip)</span><input type="text" id="t2" /></div>
-    <div class="field"><span>3-item combo total (blank = skip)</span><input type="text" id="t3" /></div>
-    <div class="field"><span>4-item combo total (blank = skip)</span><input type="text" id="t4" /></div>
-    <div class="row" style="justify-content:flex-end;margin:0">
-      <button class="btn btn-ghost" onclick="closeTargets()">Cancel</button>
-      <button class="btn btn-primary" onclick="saveTargets()">Save</button>
-    </div>
-  </div>
-</div>
+<!-- combo targets moved inline into step 1 (#targetBar) -->
 
 <script>
 "use strict";
@@ -220,8 +208,8 @@ function show(n){
 
 /* ---- gate (send-step strip) ---- */
 async function loadGate(){
-  const uid = $("userId").value.trim();
-  if(!uid){ alert("Enter your user id first"); return; }
+  const uid = state.userId;
+  if(!uid){ alert("User id unknown yet - let the extension sync once (or set it in config), then try again."); return; }
   let r, data;
   try {
     r = await fetch(`/api/gate?user_id=${uid}`);
@@ -270,8 +258,8 @@ async function toggleExcl(ccid, _baked, cardEl){
 /* ---- inventory ---- */
 async function loadInventory(){
   if(state.inv.length) return;
-  const uid = $("userId").value.trim();
-  if(!uid){ alert("Enter your user id first"); return; }
+  const uid = state.userId;
+  if(!uid){ alert("User id unknown yet - let the extension sync once (or set it in config), then try again."); return; }
   let r, data;
   try {
     r = await fetch(`/api/gate?user_id=${uid}`);
@@ -286,7 +274,7 @@ async function loadInventory(){
   for(const i of (data.instances||[])){
     if(i.asset_id===null || seen.has(String(i.asset_id))) continue;
     seen.add(String(i.asset_id));
-    state.inv.push({ asset_id:i.asset_id, name:i.name, acronym:i.acronym||"", rap:i.rap,
+    state.inv.push({ asset_id:i.asset_id, name:i.name, acronym:i.acronym||"", rap:i.rap, value:i.value,
       ccid:i.ccid, excluded:!!i.excluded, image_url:i.image_url||"",
       value_typed:"", selected:false, is_bundle:false });
   }
@@ -304,19 +292,23 @@ function renderCards(){
       <div class="cbody">
         <div class="cname" title="${esc(i.name)}">${esc(i.name)}</div>
         <div class="crow"><span>RAP</span><b>${fmt(i.rap)}</b></div>
+        <div class="crow"><span>Value</span><b>${fmt(i.value)}</b></div>
       </div>
     </div>`;
   }).join("") || '<p class="hint">No items.</p>';
+  const n = state.inv.filter(x=>x.selected).length;
+  $("targetBar").style.display = n ? "flex" : "none";
 }
 function toggleSel(idx, el){
   state.inv[idx].selected = !state.inv[idx].selected;
   el.classList.toggle("selected", state.inv[idx].selected);
+  renderCards();
 }
 function renderInv(){
   $("invBody").innerHTML = state.inv.map((i)=>{
     const idx = state.inv.indexOf(i);
     return `<tr class="${i.excluded?'row-excluded':''}">
-      <td>${esc(i.name)}</td><td>${esc(i.acronym||"-")}</td><td>${fmt(i.rap)}</td>
+      <td>${esc(i.name)}</td><td>${esc(i.acronym||"-")}</td><td>${fmt(i.rap)}</td><td>${fmt(i.value)}</td>
       <td><input class="val" type="text" value="${i.value_typed}" ${i.excluded?"disabled":""}
         oninput="state.inv[${idx}].value_typed=this.value"></td>
       <td><button class="btn btn-warn xbtn" title="${i.excluded?'include again':'exclude this copy'}"
@@ -334,9 +326,6 @@ async function exclRow(idx){
   i.excluded = excluded;
   renderInv();
 }
-function openTargets(){ loadInventory().then(()=>{ renderCards(); $("targetModal").classList.add("open"); }); }
-function closeTargets(){ $("targetModal").classList.remove("open"); }
-function saveTargets(){ closeTargets(); }
 
 async function runCombo(){
   await loadInventory();
@@ -352,7 +341,7 @@ async function runCombo(){
   noteCombo(made.length);
 }
 async function runUpgrade(){
-  const uid = $("userId").value.trim();
+  const uid = state.userId;
   const overrides = {};
   for(const i of state.inv){
     const v = String(i.value_typed).trim();
@@ -441,7 +430,7 @@ function fmt(n){ return (n===null||n===undefined||n===-1||n==="-1") ? "-" : Numb
 (async () => {
   try {
     const c = await (await fetch("/api/config")).json();
-    if(c.app && c.app.user_id && !$("userId").value.trim()) $("userId").value = c.app.user_id;
+    state.userId = String((c.app && c.app.user_id) || "");
   } catch(e) {}
   loadInventory().then(renderCards);
 })();
