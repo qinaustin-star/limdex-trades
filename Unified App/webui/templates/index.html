@@ -291,13 +291,15 @@ function renderGrid(elId, list=state.gate){
       </div>
     </div>`).join("") || '<p class="hint">No tradable instances found.</p>';
 }
-async function toggleExcl(ccid, excluded, cardEl){
+async function toggleExcl(ccid, _baked, cardEl){
+  const inst=state.gate.find(g=>g.ccid===ccid);
+  const excluded = !(inst ? inst.excluded : cardEl.classList.contains("excluded"));
   try {
     await fetch("/api/gate/exclusion",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({ccid,excluded})});
   } catch(e){ return; }
   cardEl.classList.toggle("excluded",excluded);
-  const inst=state.gate.find(g=>g.ccid===ccid); if(inst) inst.excluded=excluded;
+  if(inst) inst.excluded=excluded;
 }
 
 /* ---- inventory + combo ---- */
