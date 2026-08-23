@@ -42,13 +42,25 @@
     input:focus,select:focus { border-color:var(--accent); }
     .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:14px; }
     /* cards */
-    .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:12px; }
-    .card { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:12px; }
-    .card:hover { background:var(--card-hover); }
-    .card.excluded { opacity:.45; border-color:var(--warn); }
-    .card img { width:100%; border-radius:6px; background:#15161b; min-height:120px; object-fit:contain; }
-    .card .name { font-size:13px; font-weight:600; margin-top:8px; word-break:break-word; }
-    .card .meta { font-family:var(--mono); font-size:11px; color:var(--muted); margin-top:4px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(168px,1fr)); gap:12px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:7px; overflow:hidden; cursor:pointer; user-select:none; position:relative; transition:border-color .15s, background .15s, transform .1s; padding:0; }
+    .card:hover { background:var(--card-hover); transform:translateY(-1px); border-color:#555a6e; }
+    .card.excluded { background:var(--selected); border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+    .cimg { position:relative; aspect-ratio:1/1; background:#15161b; display:flex; align-items:center; justify-content:center; }
+    .cimg img { width:80%; height:80%; object-fit:contain; display:none; }
+    .cimg img.on { display:block; }
+    .ph { font-size:34px; color:var(--muted); }
+    .cbadge { position:absolute; top:6px; left:6px; font-size:15px; line-height:1; filter:drop-shadow(0 1px 2px rgba(0,0,0,.7)); pointer-events:none; }
+    .ckmark { position:absolute; bottom:6px; right:6px; width:20px; height:20px; border-radius:50%; background:var(--accent); display:flex; align-items:center; justify-content:center; opacity:0; transform:scale(.6); transition:opacity .15s, transform .15s; pointer-events:none; }
+    .ckmark svg { width:11px; height:11px; }
+    .card.excluded .ckmark { opacity:1; transform:scale(1); }
+    .cbody { padding:9px 10px 10px; }
+    .cname { font-size:12px; font-weight:600; color:var(--text); line-height:1.3; margin-bottom:7px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .crow { display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:3px; }
+    .crow span { font-family:var(--mono); font-size:10px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; white-space:nowrap; }
+    .crow b { font-family:var(--mono); font-size:11px; color:var(--text); font-weight:500; white-space:nowrap; }
+    .ccc { font-family:var(--mono); font-size:9px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; letter-spacing:.03em; border-top:1px solid var(--border); padding-top:6px; margin-top:4px; }
+    .ccc strong { color:#6a7090; }
     .badge-hold { color:var(--hold); font-weight:700; }
     .badge-path { font-family:var(--mono); font-size:10px; padding:2px 6px; border-radius:3px; font-weight:700; }
     .badge-path.up { background:var(--selected); color:#9cc3ff; }
@@ -262,18 +274,42 @@ async function loadGate(final=false){
 }
 function renderGrid(elId, list=state.gate){
   $(elId).innerHTML = list.map(i=>`
-    <div class="card ${i.excluded?'excluded':''}">
-      <div class="name">${esc(i.name)}</div>
-      <div class="meta">serial ${i.serial_number ?? "-"} &middot; RAP ${fmt(i.rap)} &middot; val ${fmt(i.value)}</div>
-      <div class="meta">${i.is_on_hold?'<span class="badge-hold">ON HOLD</span>':"tradable"} &middot; ${i.ccid.slice(0,8)}&hellip;</div>
-      <label class="chk"><input type="checkbox" ${i.excluded?"checked":""}
-        onchange="toggleExcl('${i.ccid}',this.checked,this.closest('.card'))"> exclude this copy</label>
+    <div class="card ${i.excluded?'excluded':''}" data-ccid="${i.ccid}" data-asset="${i.asset_id??""}"
+         onclick="toggleExcl('${i.ccid}',${!i.excluded},this)">
+      <div class="cimg">
+        <img alt="" loading="lazy">
+        <div class="ph">&#127920;</div>
+        ${i.is_on_hold?'<div class="cbadge" title="On hold">&#128336;</div>':''}
+        <div class="ckmark"><svg viewBox="0 0 12 12"><path d="M1.5 6l3 3 6-6" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      </div>
+      <div class="cbody">
+        <div class="cname" title="${esc(i.name)}">${esc(i.name)}</div>
+        <div class="crow"><span>Serial</span><b>${i.serial_number ?? "—"}</b></div>
+        <div class="crow"><span>RAP</span><b>${fmt(i.rap)}</b></div>
+        <div class="crow"><span>Value</span><b>${fmt(i.value)}</b></div>
+        <div class="ccc" title="${i.ccid}"><strong>CCID</strong> ${i.ccid.slice(0,8)}…</div>
+      </div>
     </div>`).join("") || '<p class="hint">No tradable instances found.</p>';
+  const ids=[...new Set(list.map(i=>i.asset_id).filter(Boolean))];
+  if(!ids.length) return;
+  fetch(`https://thumbnails.roblox.com/v1/assets?assetIds=${ids.join(",")}&size=420x420&format=Png&isCircular=false`)
+    .then(r=>r.json()).then(j=>{
+      const m={}; (j.data||[]).forEach(d=>{ if(d.state==="Completed") m[d.targetId]=d.imageUrl; });
+      $(elId).querySelectorAll(".card").forEach(el=>{
+        const url=m[el.dataset.asset]; if(!url) return;
+        const im=el.querySelector(".cimg img"), ph=el.querySelector(".ph");
+        im.onload=()=>{ im.classList.add("on"); if(ph) ph.style.display="none"; };
+        im.src=url;
+      });
+    }).catch(()=>{});
 }
 async function toggleExcl(ccid, excluded, cardEl){
-  await fetch("/api/gate/exclusion",{method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({ccid,excluded})});
+  try {
+    await fetch("/api/gate/exclusion",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({ccid,excluded})});
+  } catch(e){ return; }
   cardEl.classList.toggle("excluded",excluded);
+  const inst=state.gate.find(g=>g.ccid===ccid); if(inst) inst.excluded=excluded;
 }
 
 /* ---- inventory + combo ---- */
@@ -404,7 +440,7 @@ async function pollSend(){
 
 /* ---- utils ---- */
 function esc(s){ return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
-function fmt(n){ return (n===null||n===undefined) ? "-" : Number(n).toLocaleString(); }
+function fmt(n){ return (n===null||n===undefined||n===-1||n==="-1") ? "-" : Number(n).toLocaleString(); }
 /* prefill user id from config (kept fresh by the credential-sync extension) */
 (async () => {
   try {
