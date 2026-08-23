@@ -7,3 +7,5 @@ caches/
 Unified App/data/*
 !Unified App/data/.gitkeep
 Unified App/UnifiedApp.spec
+
+Unified App/extension/unified_cred_sync.json

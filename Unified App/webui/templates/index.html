@@ -50,6 +50,10 @@
     .card .name { font-size:13px; font-weight:600; margin-top:8px; word-break:break-word; }
     .card .meta { font-family:var(--mono); font-size:11px; color:var(--muted); margin-top:4px; }
     .badge-hold { color:var(--hold); font-weight:700; }
+    .badge-path { font-family:var(--mono); font-size:10px; padding:2px 6px; border-radius:3px; font-weight:700; }
+    .badge-path.up { background:var(--selected); color:#9cc3ff; }
+    .badge-path.down { background:#3a2f1e; color:var(--hold); }
+    .badge-path.custom { background:#2a2d38; color:var(--muted); border:1px solid var(--border); }
     label.chk { display:flex; gap:6px; align-items:center; margin-top:8px; font-size:12px; cursor:pointer; }
     /* inventory table */
     table.inv { width:100%; border-collapse:collapse; font-size:13px; }
@@ -73,6 +77,7 @@
     .trade-row .tname { font-family:var(--mono); color:var(--accent); min-width:150px; }
     .trade-row .tdetail { flex:1; font-size:12px; color:var(--muted); word-break:break-all; }
     .trade-row input.rn { width:170px; }
+    .badge-path { flex:0 0 auto; }
     /* log */
     .logbox { background:#14151a; border:1px solid var(--border); border-radius:8px;
               font-family:var(--mono); font-size:12px; padding:12px; height:420px;
@@ -87,17 +92,20 @@
   <div class="steps" id="steps"></div>
 </header>
 <main>
-  <!-- STEP 1: mode -->
+  <!-- STEP 1: paths -->
   <section class="view active" id="v1">
-    <h2>Step 1 &mdash; Choose path</h2>
-    <p class="hint">Downgrade: hand-value your inventory and generate combos. Upgrade: search upgrades toward target items.</p>
+    <h2>Step 1 &mdash; Choose paths</h2>
+    <p class="hint">Pick one or both. Downgrade: hand-value your inventory and generate combos. Upgrade: search upgrades toward target items.</p>
     <div class="row">
-      <button class="btn btn-primary" onclick="setMode('downgrade')">Downgrade Maker</button>
-      <button class="btn btn-primary" onclick="setMode('upgrade')">Upgrade Maker</button>
+      <label class="chk"><input type="checkbox" id="includeDown" checked /> Downgrade Maker</label>
+      <label class="chk"><input type="checkbox" id="includeUp" checked /> Upgrade Maker</label>
     </div>
     <div class="row">
       <span class="hint">Your user id:</span>
       <input type="text" id="userId" placeholder="1234567890" />
+    </div>
+    <div class="row">
+      <button class="btn btn-primary" onclick="setPaths()">Continue</button>
     </div>
   </section>
 
@@ -127,13 +135,18 @@
         <button class="btn btn-primary" onclick="openTargets()">Set targets</button>
         <button class="btn btn-ok" onclick="runCombo()">Generate combos</button>
       </div>
+      <div class="hint" id="comboNote"></div>
     </div>
     <div id="upgradePanel" style="display:none">
       <p class="hint">Runs the upgrade search using your migrated config (targets %, blacklists,
          drop detection). Results use REAL Rolimons values.</p>
       <div class="row"><button class="btn btn-ok" onclick="runUpgrade()">Generate upgrades</button></div>
+      <div class="hint" id="upgradeNote"></div>
     </div>
-    <div class="nav"><button class="btn btn-ghost" onclick="show(2)">Back</button></div>
+    <div class="nav">
+      <button class="btn btn-ghost" onclick="show(2)">Back</button>
+      <button class="btn btn-primary" onclick="goReview()">Continue to review</button>
+    </div>
   </section>
 
   <!-- STEP 4: review/edit -->
@@ -205,9 +218,9 @@
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const state = { mode:null, gate:[], inv:[], results:[], queue:[], pollTimer:null };
+const state = { paths:{downgrade:false,upgrade:false}, gate:[], inv:[], results:[], queue:[], pollTimer:null };
 
-const STEPS = ["Mode","CCID Gate","Finder","Review","Queue","Final Gate","Send"];
+const STEPS = ["Paths","CCID Gate","Finder","Review","Queue","Final Gate","Send"];
 function renderSteps(cur){
   $("steps").innerHTML = STEPS.map((s,i)=>
     `<span class="step-tab ${i+1===cur?'active':i+1<cur?'done':''}">${i+1} ${s}</span>`).join("");
@@ -220,10 +233,11 @@ function show(n){
   if(n===5) loadQueue();
 }
 
-function setMode(m){
-  state.mode = m;
-  $("comboPanel").style.display  = m==="downgrade" ? "" : "none";
-  $("upgradePanel").style.display= m==="upgrade" ? "" : "none";
+function setPaths(){
+  state.paths = { downgrade: $("includeDown").checked, upgrade: $("includeUp").checked };
+  if(!state.paths.downgrade && !state.paths.upgrade){ alert("Pick at least one path"); return; }
+  $("comboPanel").style.display  = state.paths.downgrade ? "" : "none";
+  $("upgradePanel").style.display= state.paths.upgrade ? "" : "none";
   show(2);
 }
 
@@ -234,7 +248,7 @@ async function loadGate(final=false){
   const r = await fetch(`/api/gate?user_id=${uid}`);
   const data = await r.json();
   state.gate = data.instances || [];
-  renderGate(final ? "gateGrid2" : "gateGrid");
+  renderGrid(final ? "gateGrid2" : "gateGrid");
 }
 function renderGrid(elId, list){
   $(elId).innerHTML = list.map(i=>`
@@ -282,24 +296,38 @@ async function runCombo(){
     headers:{"Content-Type":"application/json"},
     body:JSON.stringify({items:state.inv, targets:{2:$("t2").value,3:$("t3").value,4:$("t4").value}})});
   if(!r.ok){ alert((await r.json()).error||"generation failed"); return; }
-  state.results = (await r.json()).results.map(x=>({group_name:x.group_name, detail:
+  const made = (await r.json()).results.map(x=>({path:"downgrade", group_name:x.group_name, detail:
     `${x.size}-item | base ${x.base_name} | total ${x.total_value} | ids ${x.item_ids.join(",")}`}));
-  show(4);
+  state.results = state.results.filter(x=>x.path!=="downgrade").concat(made);
+  noteCombo(made.length);
 }
 async function runUpgrade(){
   const uid = $("userId").value.trim();
   const r = await fetch("/api/upgrade/generate",{method:"POST",
     headers:{"Content-Type":"application/json"},body:JSON.stringify({user_id:Number(uid)})});
   if(!r.ok){ alert((await r.json()).error||"generation failed"); return; }
-  state.results = (await r.json()).results.map(x=>({group_name:x.group_name, detail:
+  const made = (await r.json()).results.map(x=>({path:"upgrade", group_name:x.group_name, detail:
     `get ${x.get_name} (${fmt(x.get_value)}) | give value ${fmt(x.give_value)} | overpay ${(x.overpay_pct*100).toFixed(1)}% | robux +${x.robux_added|0} | give ids ${x.give_ids.join(",")}`}));
-  show(4);
+  state.results = state.results.filter(x=>x.path!=="upgrade").concat(made);
+  noteUpgrade(made.length);
 }
 
 /* ---- review ---- */
+function noteCombo(n){ $("comboNote").textContent = n ? `Generated ${n} downgrade trade${n>1?"s":""}.` : "No combos for these values."; }
+function noteUpgrade(n){ $("upgradeNote").textContent = n ? `Generated ${n} upgrade trade${n>1?"s":""}.` : "No upgrades found."; }
+function goReview(){
+  if(!state.results.length){ alert("Generate at least one trade first"); return; }
+  show(4);
+}
+function pathBadge(p){
+  if(p==="upgrade") return '<span class="badge-path up">Up</span>';
+  if(p==="custom")  return '<span class="badge-path custom">Custom</span>';
+  return '<span class="badge-path down">Down</span>';
+}
 function renderReview(){
   $("reviewList").innerHTML = state.results.map((t,i)=>`
     <div class="trade-row">
+      ${pathBadge(t.path)}
       <input class="rn" value="${esc(t.group_name)}"
         oninput="state.results[${i}].group_name=this.value">
       <div class="tdetail">${esc(t.detail)}</div>
@@ -311,7 +339,7 @@ function addCustomTrade(){
   if(!name) return;
   const detail = prompt("Offer item ids (comma separated):");
   if(detail===null) return;
-  state.results.push({group_name:name, detail:"custom | ids "+detail});
+  state.results.push({path:"custom", group_name:name, detail:"custom | ids "+detail});
   renderReview();
 }
 function queueAll(){
@@ -368,4 +396,3 @@ renderSteps(1);
 </script>
 </body>
 </html>
-
