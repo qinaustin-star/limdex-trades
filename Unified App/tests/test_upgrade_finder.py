@@ -173,14 +173,14 @@ class TestScanInventory(StableTmpTestCase):
                 yield from page
 
     def test_counts_holds_and_exclusions(self):
+        # iter_tradable_items yields flattened per-copy instances.
         pages = [[
-            {"itemTarget": {"targetId": "1"}, "itemName": "Alpha", "instances": [
-                {"collectibleItemInstanceId": "cc1", "isOnHold": False},
-                {"collectibleItemInstanceId": "cc2", "isOnHold": True},
-            ]},
-            {"itemTarget": {"targetId": "3"}, "itemName": "Gamma", "instances": [
-                {"collectibleItemInstanceId": "cc3", "isOnHold": False},
-            ]},
+            {"collectibleItemInstanceId": "cc1", "itemTarget": {"targetId": "1"},
+             "itemName": "Alpha", "isOnHold": False},
+            {"collectibleItemInstanceId": "cc2", "itemTarget": {"targetId": "1"},
+             "itemName": "Alpha", "isOnHold": True},
+            {"collectibleItemInstanceId": "cc3", "itemTarget": {"targetId": "3"},
+             "itemName": "Gamma", "isOnHold": False},
         ]]
         pool = _pool()
         inv = uf.scan_inventory(self.FakeClient(pages), 1234567890, pool,
@@ -190,9 +190,8 @@ class TestScanInventory(StableTmpTestCase):
 
     def test_whitelisted_hold_ignored(self):
         pages = [[
-            {"itemTarget": {"targetId": "1"}, "itemName": "Alpha", "instances": [
-                {"collectibleItemInstanceId": "cc2", "isOnHold": True},
-            ]},
+            {"collectibleItemInstanceId": "cc2", "itemTarget": {"targetId": "1"},
+             "itemName": "Alpha", "isOnHold": True},
         ]]
         inv = uf.scan_inventory(self.FakeClient(pages), 1234567890, _pool(),
                                 blacklisted_ccids=set(), whitelisted_ccids={"cc2"})
@@ -218,14 +217,14 @@ class TestGenerateEndToEnd(StableTmpTestCase):
                                        0, it["demand"], 0, 0]
                               for i, it in _pool().items()}, "bundles": {}}
         pages = [[
-            {"itemTarget": {"targetId": "1"}, "instances": [
-                {"collectibleItemInstanceId": "keep1", "isOnHold": False},
-                {"collectibleItemInstanceId": "keep2", "isOnHold": False},
-                {"collectibleItemInstanceId": "gone", "isOnHold": False},
-            ]},
-            {"itemTarget": {"targetId": "2"}, "instances": [
-                {"collectibleItemInstanceId": "b2", "isOnHold": False},
-            ]},
+            {"collectibleItemInstanceId": "keep1", "itemTarget": {"targetId": "1"},
+             "isOnHold": False},
+            {"collectibleItemInstanceId": "keep2", "itemTarget": {"targetId": "1"},
+             "isOnHold": False},
+            {"collectibleItemInstanceId": "gone", "itemTarget": {"targetId": "1"},
+             "isOnHold": False},
+            {"collectibleItemInstanceId": "b2", "itemTarget": {"targetId": "2"},
+             "isOnHold": False},
         ]]
         client = self.FakeClient(details, pages)
         res = uf.generate_upgrades(client, _cfg(), 1234567890,

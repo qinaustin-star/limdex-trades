@@ -489,10 +489,10 @@ def scan_inventory(client, user_id, rolimons_items, blacklisted_ccids,
     asset_total_counts = {}
     asset_hold_counts = {}
 
-    for item in client.iter_tradable_items(user_id):
-        target = item.get("itemTarget") or {}
+    for inst in client.iter_tradable_items(user_id):
+        target = inst.get("itemTarget") or {}
         target_id_str = target.get("targetId")
-        item_name = item.get("itemName")
+        item_name = inst.get("itemName")
 
         mapped_asset_id = int(target_id_str) if target_id_str else None
         if not mapped_asset_id:
@@ -504,23 +504,23 @@ def scan_inventory(client, user_id, rolimons_items, blacklisted_ccids,
                 print(f"  Skipping item '{item_name}' (ID: {mapped_asset_id}): Not found in Rolimons item data.")
             continue
 
-        for inst in item.get("instances", []):
-            ccid = inst.get("collectibleItemInstanceId")
-            is_on_hold = inst.get("isOnHold", False)
+        # iter_tradable_items yields flattened per-copy instances.
+        ccid = inst.get("collectibleItemInstanceId")
+        is_on_hold = inst.get("isOnHold", False)
 
-            if ccid and ccid in blacklisted_ccids:
+        if ccid and ccid in blacklisted_ccids:
+            if verbose:
+                print(f"  Skipping item instance (CCID: {ccid}): Blacklisted in config.")
+            continue
+
+        asset_total_counts[mapped_asset_id] = asset_total_counts.get(mapped_asset_id, 0) + 1
+
+        if is_on_hold:
+            if ccid and ccid in whitelisted_ccids:
                 if verbose:
-                    print(f"  Skipping item instance (CCID: {ccid}): Blacklisted in config.")
-                continue
-
-            asset_total_counts[mapped_asset_id] = asset_total_counts.get(mapped_asset_id, 0) + 1
-
-            if is_on_hold:
-                if ccid and ccid in whitelisted_ccids:
-                    if verbose:
-                        print(f"  Item {mapped_asset_id} (CCID: {ccid}) is on hold but whitelisted. Ignoring hold.")
-                else:
-                    asset_hold_counts[mapped_asset_id] = asset_hold_counts.get(mapped_asset_id, 0) + 1
+                    print(f"  Item {mapped_asset_id} (CCID: {ccid}) is on hold but whitelisted. Ignoring hold.")
+            else:
+                asset_hold_counts[mapped_asset_id] = asset_hold_counts.get(mapped_asset_id, 0) + 1
 
     items_found = []
     for asset_id, total in asset_total_counts.items():

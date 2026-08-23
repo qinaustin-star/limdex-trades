@@ -26,7 +26,7 @@ def fetch_instances(client, user_id):
         if not ccid:
             continue
 
-        name = target.get("name")
+        name = raw.get("itemName") or target.get("name")
         rap = None
         value = None
         entry = details.get(str(asset_id)) if asset_id is not None else None

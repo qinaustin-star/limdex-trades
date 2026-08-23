@@ -23,20 +23,23 @@ class _FakeClient:
 
 _RAW = [
     {
-        "itemTarget": {"targetId": 101, "name": "Fedora"},
         "collectibleItemInstanceId": "ccid-a",
+        "itemTarget": {"itemType": "Asset", "targetId": "101"},
+        "itemName": "Fedora",
         "serialNumber": 3,
         "isOnHold": True,
     },
     {
-        "itemTarget": {"targetId": 102},
         "collectibleItemInstanceId": "ccid-b",
+        "itemTarget": {"itemType": "Asset", "targetId": "102"},
+        "itemName": None,
         "serialNumber": None,
         "isOnHold": False,
     },
     {
-        "itemTarget": {"targetId": 103, "name": ""},
         "collectibleItemInstanceId": "ccid-c",
+        "itemTarget": {"itemType": "Asset", "targetId": 103},
+        "itemName": "",
         "serialNumber": 9,
         "isOnHold": False,
     },
@@ -65,7 +68,7 @@ class TestFetchInstances(StableTmpTestCase):
         self.assertEqual(len(inst), 3)
         a = inst[0]
         self.assertEqual(a["ccid"], "ccid-a")
-        self.assertEqual(a["asset_id"], 101)
+        self.assertEqual(a["asset_id"], "101")    # real payload targetIds are strings
         self.assertEqual(a["name"], "Fedora")
         self.assertEqual(a["serial_number"], 3)
         self.assertTrue(a["is_on_hold"])
@@ -73,7 +76,7 @@ class TestFetchInstances(StableTmpTestCase):
         self.assertEqual(a["value"], 1200)
 
         b = inst[1]
-        self.assertEqual(b["name"], "Chroma")     # from rolimons (target had none)
+        self.assertEqual(b["name"], "Chroma")     # itemName null -> rolimons fallback
         self.assertFalse(b["is_on_hold"])
 
         c = inst[2]

@@ -109,7 +109,8 @@ class RobloxClient:
     # ------------------------------------------------------- rolimons reads
 
     def fetch_rolimons_item_details(self):
-        '''Fetch all item details from Rolimons API (v3). Returns True on success.'''
+        '''Fetch all item details from Rolimons API (v3). Returns the merged
+        {asset_id: [name, acronym, rap, value, ...]} dict, or {} on failure.'''
         print("Fetching item details from Rolimons...")
         try:
             response = self.rolimons_session.get(ROLIMONS_ITEMDETAILS_URL, timeout=15)
@@ -120,7 +121,7 @@ class RobloxClient:
                     bundles = data.get('bundles', {})
                     self.rolimons_item_values = {**assets, **bundles}
                     print(f"[rolimons] fetched {len(self.rolimons_item_values)} item details from Rolimons")
-                    return True
+                    return self.rolimons_item_values
                 else:
                     print(f"[api] Rolimons API returned success=False")
             elif response.status_code == 429:
@@ -129,7 +130,7 @@ class RobloxClient:
                 print(f"[api] Failed to fetch Rolimons item details: HTTP {response.status_code}")
         except Exception as e:
             print(f"[api] Error fetching Rolimons item details: {e}")
-        return False
+        return {}
 
     def fetch_bc_copies_data(self, item_id):
         '''Fetch and parse bc_copies_data directly from a Rolimons item page.'''
@@ -197,8 +198,11 @@ class RobloxClient:
                     f'tradableItems HTTP {response.status_code} for user {user_id} '
                     f'- cookie likely invalid/rotated ({response.text[:200]})')
             data = response.json()
+            # v2 nests per-copy records inside items[].instances[] - flatten so
+            # every yielded dict IS one tradable instance (parity with Main.py).
             for item in data.get('items', []):
-                yield item
+                for instance in item.get('instances') or []:
+                    yield instance
             cursor = data.get('nextPageCursor')
             if not cursor:
                 return

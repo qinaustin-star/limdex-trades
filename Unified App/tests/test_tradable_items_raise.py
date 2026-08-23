@@ -35,9 +35,43 @@ class TestIterTradableItemsRaise(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             list(c.iter_tradable_items(1))
 
+    def test_flattens_real_nested_payload_shape(self):
+        """Regression: v2 nests copies under items[].instances[]; each yielded
+        record must BE one instance (gate was silently dropping everything)."""
+        page = FakeResponse({
+            "userId": 1234567890,
+            "items": [
+                {
+                    "collectibleItemId": "item-1",
+                    "itemTarget": {"itemType": "Asset", "targetId": "127238392608990"},
+                    "itemName": "Void Spill",
+                    "instances": [
+                        {"collectibleItemInstanceId": "inst-1",
+                         "itemTarget": {"itemType": "Asset", "targetId": "127238392608990"},
+                         "itemName": "Void Spill", "serialNumber": None,
+                         "isOnHold": False},
+                        {"collectibleItemInstanceId": "inst-2",
+                         "itemTarget": {"itemType": "Asset", "targetId": "127238392608990"},
+                         "itemName": "Void Spill", "serialNumber": 7,
+                         "isOnHold": True},
+                    ],
+                },
+                {
+                    "collectibleItemId": "item-2",
+                    "instances": [],
+                },
+            ],
+        }, status_code=200)
+        c = object.__new__(RobloxClient)
+        c.roblox_session = types.SimpleNamespace(get=lambda url, headers=None: page)
+        items = list(c.iter_tradable_items(1234567890))
+        self.assertEqual([i["collectibleItemInstanceId"] for i in items],
+                         ["inst-1", "inst-2"])
+        self.assertTrue(items[1]["isOnHold"])
+
     def test_yields_items_and_stops_on_exhausted_cursor(self):
-        page1 = FakeResponse({"items": [{"a": 1}], "nextPageCursor": "CUR"}, status_code=200)
-        page2 = FakeResponse({"items": [{"a": 2}], "nextPageCursor": None}, status_code=200)
+        page1 = FakeResponse({"items": [{"instances": [{"a": 1}]}], "nextPageCursor": "CUR"}, status_code=200)
+        page2 = FakeResponse({"items": [{"instances": [{"a": 2}]}], "nextPageCursor": None}, status_code=200)
         responses = [page1, page2]
         c = object.__new__(RobloxClient)
         c.roblox_session = types.SimpleNamespace(
