@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -54,6 +54,10 @@
     .ckmark { position:absolute; bottom:6px; right:6px; width:20px; height:20px; border-radius:50%; background:var(--accent); display:flex; align-items:center; justify-content:center; opacity:0; transform:scale(.6); transition:opacity .15s, transform .15s; pointer-events:none; }
     .ckmark svg { width:11px; height:11px; }
     .card.excluded .ckmark { opacity:1; transform:scale(1); }
+.card.selected { border-color:var(--accent); box-shadow:0 0 0 2px var(--accent); }
+.card.selected .ckmark { opacity:1; transform:scale(1); }
+.xbtn { padding:2px 9px; line-height:1.2; }
+tr.row-excluded td { opacity:.4; }
     .cbody { padding:9px 10px 10px; }
     .cname { font-size:12px; font-weight:600; color:var(--text); line-height:1.3; margin-bottom:7px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     .crow { display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:3px; }
@@ -104,105 +108,72 @@
   <div class="steps" id="steps"></div>
 </header>
 <main>
-  <!-- STEP 1: paths -->
+  <!-- STEP 1: downgrade -->
   <section class="view active" id="v1">
-    <h2>Step 1 &mdash; Choose paths</h2>
-    <p class="hint">Pick one or both. Downgrade: hand-value your inventory and generate combos. Upgrade: search upgrades toward target items.</p>
-    <div class="row">
-      <label class="chk"><input type="checkbox" id="includeDown" checked /> Downgrade Maker</label>
-      <label class="chk"><input type="checkbox" id="includeUp" checked /> Upgrade Maker</label>
-    </div>
+    <h2>Step 1 &mdash; Downgrade</h2>
+    <p class="hint">Click the items you want to trade away (they highlight), then set your combo
+       totals. Values come from Rolimons automatically.</p>
     <div class="row">
       <span class="hint">Your user id:</span>
       <input type="text" id="userId" placeholder="1234567890" />
     </div>
-    <div class="row">
-      <button class="btn btn-primary" onclick="setPaths()">Continue</button>
+    <div class="grid" id="downCards"></div>
+    <div class="row" style="margin-top:14px">
+      <button class="btn btn-primary" onclick="openTargets()">Set targets</button>
+      <button class="btn btn-ok" onclick="runCombo()">Generate combos</button>
+      <button class="btn btn-ghost" onclick="show(2)">Skip</button>
     </div>
+    <div class="hint" id="comboNote"></div>
   </section>
 
-  <!-- STEP 2: CCID gate -->
+  <!-- STEP 2: upgrade -->
   <section class="view" id="v2">
-    <h2>Step 2 &mdash; CCID exclusion gate</h2>
-    <p class="hint">Fresh fetch of your tradable instances. Check an item to EXCLUDE that specific copy
-       (on-hold copies, rare serials). Exclusions apply to finders and the send pass.</p>
-    <div class="row"><button class="btn btn-primary" onclick="loadGate()">Fetch instances</button></div>
-    <div class="grid" id="gateGrid"></div>
-    <div class="nav">
-      <button class="btn btn-ghost" onclick="show(1)">Back</button>
-      <button class="btn btn-primary" onclick="show(3)">Continue</button>
+    <h2>Step 2 &mdash; Upgrade</h2>
+    <p class="hint">Optionally type an override value per item (blank = real Rolimons value).
+       Press <b>&#10005;</b> to exclude that copy from finding AND sending.</p>
+    <table class="inv"><thead><tr><th>Item</th><th>Acronym</th><th>RAP</th><th>Override value</th><th></th></tr></thead>
+      <tbody id="invBody"></tbody></table>
+    <div class="row" style="margin-top:14px">
+      <button class="btn btn-ok" onclick="runUpgrade()">Generate upgrades</button>
+      <button class="btn btn-ghost" onclick="show(3)">Skip</button>
     </div>
+    <div class="hint" id="upgradeNote"></div>
+    <div class="nav"><button class="btn btn-ghost" onclick="show(1)">Back</button></div>
   </section>
 
-  <!-- STEP 3: finder params -->
+  <!-- STEP 3: review/edit -->
   <section class="view" id="v3">
-    <h2>Step 3 &mdash; Finder</h2>
-    <div id="comboPanel">
-      <p class="hint">Type a value for every item you want to trade. Blank = not participating.
-         Then click <b>Set targets</b> to open the combo targets popup (leave a size blank to skip it).</p>
-      <div class="row"><input type="text" id="invSearch" placeholder="filter..." oninput="renderInv()" /></div>
-      <table class="inv"><thead><tr><th>Item</th><th>Acronym</th><th>RAP</th><th>Your value</th></tr></thead>
-        <tbody id="invBody"></tbody></table>
-      <div class="row" style="margin-top:14px">
-        <button class="btn btn-primary" onclick="openTargets()">Set targets</button>
-        <button class="btn btn-ok" onclick="runCombo()">Generate combos</button>
-      </div>
-      <div class="hint" id="comboNote"></div>
-    </div>
-    <div id="upgradePanel" style="display:none">
-      <p class="hint">Runs the upgrade search using your migrated config (targets %, blacklists,
-         drop detection). Results use REAL Rolimons values.</p>
-      <div class="row"><button class="btn btn-ok" onclick="runUpgrade()">Generate upgrades</button></div>
-      <div class="hint" id="upgradeNote"></div>
-    </div>
-    <div class="nav">
-      <button class="btn btn-ghost" onclick="show(2)">Back</button>
-      <button class="btn btn-primary" onclick="goReview()">Continue to review</button>
-    </div>
-  </section>
-
-  <!-- STEP 4: review/edit -->
-  <section class="view" id="v4">
-    <h2>Step 4 &mdash; Review &amp; edit trades</h2>
+    <h2>Step 3 &mdash; Review &amp; edit trades</h2>
     <p class="hint">Remove rows you don't want, add a custom trade, rename groups inline.</p>
     <div id="reviewList"></div>
     <div class="row" style="margin-top:12px">
       <button class="btn btn-ghost" onclick="addCustomTrade()">+ Add custom trade</button>
       <button class="btn btn-primary" onclick="queueAll()">Queue all</button>
     </div>
-    <div class="nav"><button class="btn btn-ghost" onclick="show(3)">Back</button></div>
+    <div class="nav"><button class="btn btn-ghost" onclick="show(2)">Back</button></div>
   </section>
 
-  <!-- STEP 5: queue -->
-  <section class="view" id="v5">
-    <h2>Step 5 &mdash; Queue</h2>
+  <!-- STEP 4: queue -->
+  <section class="view" id="v4">
+    <h2>Step 4 &mdash; Queue</h2>
     <p class="hint">Persisted locally; survives restarts.</p>
     <div id="queueList"></div>
     <div class="row" style="margin-top:12px">
       <button class="btn btn-warn" onclick="clearQueue()">Clear queue</button>
     </div>
     <div class="nav">
-      <button class="btn btn-ghost" onclick="show(4)">Back</button>
-      <button class="btn btn-primary" onclick="show(6)">Continue to final gate</button>
+      <button class="btn btn-ghost" onclick="show(3)">Back</button>
+      <button class="btn btn-primary" onclick="show(5)">Continue to send</button>
     </div>
   </section>
 
-  <!-- STEP 6: second gate -->
-  <section class="view" id="v6">
-    <h2>Step 6 &mdash; Final CCID check before send</h2>
-    <p class="hint">Re-fetch right before sending: items may be on hold now, or one serial is rarer than another.</p>
-    <div class="row"><button class="btn btn-primary" onclick="loadGate(true)">Re-fetch instances</button></div>
-    <div class="grid" id="gateGrid2"></div>
-    <div class="nav">
-      <button class="btn btn-ghost" onclick="show(5)">Back</button>
-      <button class="btn btn-primary" onclick="show(7)">To send</button>
-    </div>
-  </section>
-
-  <!-- STEP 7: send -->
-  <section class="view" id="v7">
-    <h2>Step 7 &mdash; Send</h2>
-    <div class="status-line" id="sendStatus">idle</div>
+  <!-- STEP 5: send -->
+  <section class="view" id="v5">
+    <h2>Step 5 &mdash; Send</h2>
+    <p class="hint">Fresh fetch of everything you own. Click a slot to exclude that exact copy
+       from this send (on-hold copies, rare serials).</p>
+    <div class="grid" id="sendStrip"></div>
+    <div class="status-line" id="sendStatus" style="margin-top:12px">idle</div>
     <div class="row">
       <label class="chk"><input type="checkbox" id="dryRun" /> Dry run (no real sends)</label>
       <button class="btn btn-ok" id="startBtn" onclick="startSend()">Start send</button>
@@ -230,9 +201,9 @@
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const state = { paths:{downgrade:false,upgrade:false}, gate:[], inv:[], results:[], queue:[], pollTimer:null };
+const state = { gate:[], inv:[], results:[], queue:[], pollTimer:null };
 
-const STEPS = ["Paths","CCID Gate","Finder","Review","Queue","Final Gate","Send"];
+const STEPS = ["Downgrade","Upgrade","Review","Queue","Send"];
 function renderSteps(cur){
   $("steps").innerHTML = STEPS.map((s,i)=>
     `<span class="step-tab ${i+1===cur?'active':i+1<cur?'done':''}">${i+1} ${s}</span>`).join("");
@@ -241,20 +212,14 @@ function show(n){
   document.querySelectorAll(".view").forEach(v=>v.classList.remove("active"));
   $("v"+n).classList.add("active");
   renderSteps(n);
-  if(n===4) renderReview();
-  if(n===5) loadQueue();
+  if(n===2) loadInventory().then(renderInv);
+  if(n===3) renderReview();
+  if(n===4) loadQueue();
+  if(n===5) loadGate();
 }
 
-function setPaths(){
-  state.paths = { downgrade: $("includeDown").checked, upgrade: $("includeUp").checked };
-  if(!state.paths.downgrade && !state.paths.upgrade){ alert("Pick at least one path"); return; }
-  $("comboPanel").style.display  = state.paths.downgrade ? "" : "none";
-  $("upgradePanel").style.display= state.paths.upgrade ? "" : "none";
-  show(2);
-}
-
-/* ---- gate ---- */
-async function loadGate(final=false){
+/* ---- gate (send-step strip) ---- */
+async function loadGate(){
   const uid = $("userId").value.trim();
   if(!uid){ alert("Enter your user id first"); return; }
   let r, data;
@@ -270,7 +235,7 @@ async function loadGate(final=false){
   if(!state.gate.length){
     alert("No tradable instances returned. Your cookie may be invalid/expired or this account owns no tradeable items.");
   }
-  renderGrid(final ? "gateGrid2" : "gateGrid");
+  renderGrid("sendStrip");
 }
 function renderGrid(elId, list=state.gate){
   $(elId).innerHTML = list.map(i=>`
@@ -284,10 +249,10 @@ function renderGrid(elId, list=state.gate){
       </div>
       <div class="cbody">
         <div class="cname" title="${esc(i.name)}">${esc(i.name)}</div>
-        <div class="crow"><span>Serial</span><b>${i.serial_number ?? "—"}</b></div>
+        <div class="crow"><span>Serial</span><b>${i.serial_number ?? "â€”"}</b></div>
         <div class="crow"><span>RAP</span><b>${fmt(i.rap)}</b></div>
         <div class="crow"><span>Value</span><b>${fmt(i.value)}</b></div>
-        <div class="ccc" title="${i.ccid}"><strong>CCID</strong> ${i.ccid.slice(0,8)}…</div>
+        <div class="ccc" title="${i.ccid}"><strong>CCID</strong> ${i.ccid.slice(0,8)}â€¦</div>
       </div>
     </div>`).join("") || '<p class="hint">No tradable instances found.</p>';
 }
@@ -302,7 +267,7 @@ async function toggleExcl(ccid, _baked, cardEl){
   if(inst) inst.excluded=excluded;
 }
 
-/* ---- inventory + combo ---- */
+/* ---- inventory ---- */
 async function loadInventory(){
   if(state.inv.length) return;
   const uid = $("userId").value.trim();
@@ -316,31 +281,70 @@ async function loadInventory(){
     return;
   }
   if(!r.ok){ alert(data.error || `Inventory fetch HTTP ${r.status}`); return; }
-  state.inv = (data.instances || []).map(i=>({
-    asset_id:i.asset_id, name:i.name, acronym:i.acronym||"", rap:i.rap,
-    value_typed:"", is_bundle:false }));
-  if(!state.inv.length){ alert("No tradable instances returned - nothing to generate combos from."); }
-  renderInv();
+  const seen = new Set();
+  state.inv = [];
+  for(const i of (data.instances||[])){
+    if(i.asset_id===null || seen.has(String(i.asset_id))) continue;
+    seen.add(String(i.asset_id));
+    state.inv.push({ asset_id:i.asset_id, name:i.name, acronym:i.acronym||"", rap:i.rap,
+      ccid:i.ccid, excluded:!!i.excluded, image_url:i.image_url||"",
+      value_typed:"", selected:false, is_bundle:false });
+  }
+  if(!state.inv.length){ alert("No tradable instances returned - nothing to work with."); }
+}
+function renderCards(){
+  $("downCards").innerHTML = state.inv.map((i)=>{
+    const idx = state.inv.indexOf(i);
+    return `<div class="card ${i.selected?'selected':''}" onclick="toggleSel(${idx},this)">
+      <div class="cimg">
+        ${i.image_url!==undefined && i.image_url?`<img alt="" src="${esc(i.image_url)}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:''}
+        <div class="ph">&#127913;</div>
+        <div class="ckmark"><svg viewBox="0 0 12 12"><path d="M1.5 6l3 3 6-6" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      </div>
+      <div class="cbody">
+        <div class="cname" title="${esc(i.name)}">${esc(i.name)}</div>
+        <div class="crow"><span>RAP</span><b>${fmt(i.rap)}</b></div>
+      </div>
+    </div>`;
+  }).join("") || '<p class="hint">No items.</p>';
+}
+function toggleSel(idx, el){
+  state.inv[idx].selected = !state.inv[idx].selected;
+  el.classList.toggle("selected", state.inv[idx].selected);
 }
 function renderInv(){
-  const q = ($("invSearch")?.value||"").toLowerCase();
-  $("invBody").innerHTML = state.inv.filter(i=>!q||i.name.toLowerCase().includes(q)).map((i)=>{
+  $("invBody").innerHTML = state.inv.map((i)=>{
     const idx = state.inv.indexOf(i);
-    return `<tr><td>${esc(i.name)}</td><td>${esc(i.acronym||"-")}</td><td>${fmt(i.rap)}</td>
-      <td><input class="val" type="text" value="${i.value_typed}"
-        oninput="state.inv[${idx}].value_typed=this.value"></td></tr>`;
-  }).join("");
+    return `<tr class="${i.excluded?'row-excluded':''}">
+      <td>${esc(i.name)}</td><td>${esc(i.acronym||"-")}</td><td>${fmt(i.rap)}</td>
+      <td><input class="val" type="text" value="${i.value_typed}" ${i.excluded?"disabled":""}
+        oninput="state.inv[${idx}].value_typed=this.value"></td>
+      <td><button class="btn btn-warn xbtn" title="${i.excluded?'include again':'exclude this copy'}"
+        onclick="exclRow(${idx})">${i.excluded?'&#8630;':'&#10005;'}</button></td></tr>`;
+  }).join("") || '<p class="hint">No items.</p>';
 }
-function openTargets(){ loadInventory().then(()=>$("targetModal").classList.add("open")); }
+async function exclRow(idx){
+  const i = state.inv[idx];
+  if(!i.ccid){ return; }
+  const excluded = !i.excluded;
+  try {
+    await fetch("/api/gate/exclusion",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({ccid:i.ccid,excluded})});
+  } catch(e){ return; }
+  i.excluded = excluded;
+  renderInv();
+}
+function openTargets(){ loadInventory().then(()=>{ renderCards(); $("targetModal").classList.add("open"); }); }
 function closeTargets(){ $("targetModal").classList.remove("open"); }
 function saveTargets(){ closeTargets(); }
 
 async function runCombo(){
-  const typed = state.inv.filter(i=>String(i.value_typed).trim()!=="");
-  if(!typed.length){ alert("Type a value on at least one item"); return; }
+  await loadInventory();
+  const chosen = state.inv.filter(i=>i.selected);
+  if(!chosen.length){ alert("Click the items you want to trade away first"); return; }
   const r = await fetch("/api/combo/generate",{method:"POST",
     headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({items:state.inv, targets:{2:$("t2").value,3:$("t3").value,4:$("t4").value}})});
+    body:JSON.stringify({items:chosen, targets:{2:$("t2").value,3:$("t3").value,4:$("t4").value}})});
   if(!r.ok){ alert((await r.json()).error||"generation failed"); return; }
   const made = (await r.json()).results.map(x=>({path:"downgrade", group_name:x.group_name, detail:
     `${x.size}-item | base ${x.base_name} | total ${x.total_value} | ids ${x.item_ids.join(",")}`}));
@@ -349,8 +353,14 @@ async function runCombo(){
 }
 async function runUpgrade(){
   const uid = $("userId").value.trim();
+  const overrides = {};
+  for(const i of state.inv){
+    const v = String(i.value_typed).trim();
+    if(v!=="" && !i.excluded) overrides[String(i.asset_id)] = Number(v);
+  }
   const r = await fetch("/api/upgrade/generate",{method:"POST",
-    headers:{"Content-Type":"application/json"},body:JSON.stringify({user_id:Number(uid)})});
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({user_id:Number(uid), value_overrides:overrides})});
   if(!r.ok){ alert((await r.json()).error||"generation failed"); return; }
   const made = (await r.json()).results.map(x=>({path:"upgrade", group_name:x.group_name, detail:
     `get ${x.get_name} (${fmt(x.get_value)}) | give value ${fmt(x.give_value)} | overpay ${(x.overpay_pct*100).toFixed(1)}% | robux +${x.robux_added|0} | give ids ${x.give_ids.join(",")}`}));
@@ -361,10 +371,6 @@ async function runUpgrade(){
 /* ---- review ---- */
 function noteCombo(n){ $("comboNote").textContent = n ? `Generated ${n} downgrade trade${n>1?"s":""}.` : "No combos for these values."; }
 function noteUpgrade(n){ $("upgradeNote").textContent = n ? `Generated ${n} upgrade trade${n>1?"s":""}.` : "No upgrades found."; }
-function goReview(){
-  if(!state.results.length){ alert("Generate at least one trade first"); return; }
-  show(4);
-}
 function pathBadge(p){
   if(p==="upgrade") return '<span class="badge-path up">Up</span>';
   if(p==="custom")  return '<span class="badge-path custom">Custom</span>';
@@ -390,7 +396,7 @@ function addCustomTrade(){
 }
 function queueAll(){
   state.queue = state.queue.concat(state.results.splice(0));
-  saveQueue().then(()=>{ renderReview(); show(5); });
+  saveQueue().then(()=>{ renderReview(); show(4); });
 }
 
 /* ---- queue ---- */
@@ -437,6 +443,7 @@ function fmt(n){ return (n===null||n===undefined||n===-1||n==="-1") ? "-" : Numb
     const c = await (await fetch("/api/config")).json();
     if(c.app && c.app.user_id && !$("userId").value.trim()) $("userId").value = c.app.user_id;
   } catch(e) {}
+  loadInventory().then(renderCards);
 })();
 renderSteps(1);
 </script>
