@@ -277,8 +277,8 @@ function renderGrid(elId, list=state.gate){
     <div class="card ${i.excluded?'excluded':''}" data-ccid="${i.ccid}" data-asset="${i.asset_id??""}"
          onclick="toggleExcl('${i.ccid}',${!i.excluded},this)">
       <div class="cimg">
-        ${i.image_url?`<img alt="" loading="lazy" src="${esc(i.image_url)}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:''}
-        <div class="ph">&#127920;</div>
+        ${i.image_url?`<img alt="" src="${esc(i.image_url)}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:''}
+        <div class="ph">&#127913;</div>
         ${i.is_on_hold?'<div class="cbadge" title="On hold">&#128336;</div>':''}
         <div class="ckmark"><svg viewBox="0 0 12 12"><path d="M1.5 6l3 3 6-6" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
       </div>
