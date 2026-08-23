@@ -114,14 +114,9 @@ tr.row-excluded td { opacity:.4; }
     <p class="hint">Click the items you want to trade away &mdash; target boxes appear once you pick
        something. Values come from Rolimons automatically.</p>
     <div class="grid" id="downCards"></div>
-    <div class="row" id="targetBar" style="display:none;margin-top:14px">
-      <span class="field"><span>2-item total</span><input type="text" id="t2" /></span>
-      <span class="field"><span>3-item total</span><input type="text" id="t3" /></span>
-      <span class="field"><span>4-item total</span><input type="text" id="t4" /></span>
-    </div>
     <div class="row" style="margin-top:14px">
       <button class="btn btn-ok" onclick="runCombo()">Generate combos</button>
-      <button class="btn btn-ghost" onclick="show(2)">Skip</button>
+      <button class="btn btn-ghost" style="margin-left:auto" onclick="show(2)">Skip</button>
     </div>
     <div class="hint" id="comboNote"></div>
   </section>
@@ -136,7 +131,7 @@ tr.row-excluded td { opacity:.4; }
     <div class="nav">
       <button class="btn btn-ghost" onclick="show(1)">Back</button>
       <button class="btn btn-ok" onclick="runUpgrade()">Generate upgrades</button>
-      <button class="btn btn-ghost" onclick="show(3)">Skip</button>
+      <button class="btn btn-ghost" style="margin-left:auto" onclick="show(3)">Skip</button>
     </div>
     <div class="hint" id="upgradeNote"></div>
   </section>
@@ -184,7 +179,21 @@ tr.row-excluded td { opacity:.4; }
   </section>
 </main>
 
-<!-- combo targets moved inline into step 1 (#targetBar) -->
+<!-- combo totals popup - opens when a card is clicked -->
+<div class="modal-back" id="targetModal">
+  <div class="modal">
+    <h3>Combo totals</h3>
+    <div class="field"><span>2-item combo total (blank = skip)</span><input type="text" id="t2" /></div>
+    <div class="field"><span>3-item combo total (blank = skip)</span><input type="text" id="t3" /></div>
+    <div class="field"><span>4-item combo total (blank = skip)</span><input type="text" id="t4" /></div>
+    <div class="row" style="justify-content:flex-end;margin:0">
+      <button class="btn btn-ghost" onclick="$('targetModal').classList.remove('open')">Cancel</button>
+      <button class="btn btn-primary" onclick="runCombo()">Generate combos</button>
+    </div>
+  </div>
+</div>
+
+<script>
 
 <script>
 "use strict";
@@ -296,13 +305,12 @@ function renderCards(){
       </div>
     </div>`;
   }).join("") || '<p class="hint">No items.</p>';
-  const n = state.inv.filter(x=>x.selected).length;
-  $("targetBar").style.display = n ? "flex" : "none";
 }
 function toggleSel(idx, el){
   state.inv[idx].selected = !state.inv[idx].selected;
   el.classList.toggle("selected", state.inv[idx].selected);
   renderCards();
+  if(state.inv[idx].selected){ $("targetModal").classList.add("open"); }
 }
 function renderInv(){
   $("invBody").innerHTML = state.inv.map((i)=>{
@@ -339,6 +347,7 @@ async function runCombo(){
     `${x.size}-item | base ${x.base_name} | total ${x.total_value} | ids ${x.item_ids.join(",")}`}));
   state.results = state.results.filter(x=>x.path!=="downgrade").concat(made);
   noteCombo(made.length);
+  $("targetModal").classList.remove("open");
 }
 async function runUpgrade(){
   const uid = state.userId;
