@@ -1,5 +1,6 @@
 {
   "name": "unified_cred_sync",
+  "description": "Unified App credential sync",
   "path": "C:\\absolute\\path\\to\\Unified App\\extension\\run_host.bat",
   "type": "stdio",
   "allowed_origins": ["chrome-extension://YOUR_EXTENSION_ID_HERE/"]
