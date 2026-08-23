@@ -1,64 +1,96 @@
-﻿"""wizard-slim backend: combo server-fill + upgrade value_overrides passthrough."""
+﻿"""wizard-slim backend: combo market-pool (valued items only) + upgrade overrides."""
 import unittest
 from unittest import mock
 
 from webui import server as srv
 
 
-def _stub_ctx(details):
+def _stub_ctx(details, combo=None):
     class C:
         def fetch_rolimons_item_details(self):
             return details
-    return {"client": C(), "cfg": {"finders": {"upgrade": {}}}}
+    return {"client": C(),
+            "cfg": {"finders": {"upgrade": {}, "combo": combo or {}}}}
 
 
-class TestComboServerFill(unittest.TestCase):
+# V3 layout: 0 name, 1 acronym, 2 rap, 3 value, 4?, 5 demand, 6 trend, 7 projected ...
+# rows padded to 8 slots like real V3 payloads
+def _row(name, acr, rap, val):
+    return [name, acr, rap, val, -1, -1, -1, -1]
+
+_DETAILS = {"assets": {"101": _row("Alpha", "ALP", 100, 250),
+                       "102": _row("Beta", "BET", 90, -1),    # unvalued: rap-only -> excluded
+                       "103": _row("Gamma", "GAM", 50, 100)},
+            "bundles": {}}
+
+
+class TestComboMarketPool(unittest.TestCase):
     def setUp(self):
         srv._ctx.clear()
-        # V3 layout: [name, acronym, rap, value, ...]
-        self.details = {"101": ["Alpha", "ALP", 100, 250],
-                        "102": ["Beta", "BET", -1, -1]}  # both invalid -> unfilled
         self.app = srv.create_app().test_client()
 
     def tearDown(self):
         srv._ctx.clear()
 
-    def test_missing_value_filled_from_rolimons(self):
-        self.details["103"] = ["Gamma", "GAM", 50, 100]
+    def _post(self, combo=None, targets=None):
         with mock.patch.object(srv, "_build_context",
-                               return_value=_stub_ctx(self.details)):
-            r = self.app.post("/api/combo/generate", json={
-                "items": [{"id": 101, "name": "Alpha", "acronym": "", "value_typed": ""},
-                          {"id": 103, "name": "Gamma", "acronym": "", "value_typed": ""}],
-                "targets": {"2": "350"}})
-        self.assertEqual(r.status_code, 200)
-        self.assertTrue(r.get_json()["results"])
+                               return_value=_stub_ctx(_DETAILS, combo)):
+            return self.app.post("/api/combo/generate",
+                                 json={"targets": targets or {"2": "350"}})
 
-    def test_explicit_typed_value_wins(self):
+    def test_market_pool_values_only(self):
         called = {}
         real = srv.combo_finder.generate_combos
         def spy(items, *a, **k):
-            called["v"] = items[0]["value_typed"]
+            called["items"] = items
+            return real(items, *a, **k)
+        with mock.patch.object(srv.combo_finder, "generate_combos", side_effect=spy):
+            r = self._post(targets={"2": "350"})
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.get_json()["results"])          # Alpha(250)+Gamma(100)=350
+        ids = sorted(i["id"] for i in called["items"])
+        self.assertEqual(ids, [101, 103])                 # 102 unvalued -> excluded
+        self.assertTrue(all(i["value_typed"] > 0 for i in called["items"]))
+
+    def test_rap_never_substituted(self):
+        called = {}
+        def spy(items, *a, **k):
+            called["ids"] = [i["id"] for i in items]
+            return []
+        with mock.patch.object(srv.combo_finder, "generate_combos", side_effect=spy):
+            self._post()
+        self.assertNotIn(102, called["ids"])              # Beta has RAP 90 but no value
+
+    def test_posted_items_ignored(self):
+        called = {}
+        def spy(items, *a, **k):
+            called["n"] = len(items)
             return []
         with mock.patch.object(srv, "_build_context",
-                               return_value=_stub_ctx(self.details)), \
+                               return_value=_stub_ctx(_DETAILS)), \
              mock.patch.object(srv.combo_finder, "generate_combos", side_effect=spy):
-            self.app.post("/api/combo/generate", json={
-                "items": [{"id": 101, "name": "A", "value_typed": "999"}],
-                "targets": {}})
-        self.assertEqual(called["v"], "999")
-
-    def test_unfillable_items_rejected_400(self):
-        with mock.patch.object(srv, "_build_context",
-                               return_value=_stub_ctx(self.details)):
             r = self.app.post("/api/combo/generate", json={
-                "items": [{"id": 102, "name": "Beta", "value_typed": ""}],
-                "targets": {"2": "300"}})
-        self.assertEqual(r.status_code, 400)
+                "items": [{"id": "garbage"}], "targets": {}})
+        self.assertEqual(r.status_code, 200)
+        self.assertGreater(called["n"], 1)                # pool built from market, not body
 
-    def test_empty_items_400(self):
-        r = self.app.post("/api/combo/generate", json={"items": [], "targets": {}})
-        self.assertEqual(r.status_code, 400)
+    def test_config_filters_wired(self):
+        captured = {}
+        def spy(items, *a, **k):
+            captured.update(k)
+            return []
+        with mock.patch.object(srv.combo_finder, "generate_combos", side_effect=spy):
+            self._post(combo={"blacklisted_ids": [101], "max_item_value": 5000,
+                              "exclude_bundles": True})
+        self.assertEqual(captured["blacklisted_ids"], [101])
+        self.assertEqual(captured["max_item_value"], 5000)
+        self.assertTrue(captured["exclude_bundles"])
+
+    def test_no_valued_items_502(self):
+        with mock.patch.object(srv, "_build_context",
+                               return_value=_stub_ctx({"assets": {}, "bundles": {}})):
+            r = self.app.post("/api/combo/generate", json={"targets": {}})
+        self.assertEqual(r.status_code, 502)
 
 
 class TestUpgradeOverrides(unittest.TestCase):
@@ -88,3 +120,62 @@ class TestUpgradeOverrides(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class TestConfigFullDuplex(unittest.TestCase):
+    """GET ?full=1 unmasked; POST credentials empty=unchanged + force rebuild."""
+    def setUp(self):
+        import shutil
+        import tempfile
+        from core import config as core_config
+        srv._ctx.clear()
+        self._tmp = tempfile.mkdtemp()
+        self._p1 = mock.patch.object(core_config, "data_dir", lambda: self._tmp)
+        self._p1.start()
+        self.cfg = {
+            "credentials": {"roblox_cookie": "REAL-COOKIE", "opt_secret": "TOTP",
+                            "roblox_cloud_api_key": "KEY"},
+            "rolimons": {"roli_data": "RD", "roli_verification": "RV"},
+            "app": {"user_id": 1234567890},
+            "trading_limits": {"only_one_trade_per_tradegroup": True, "max_trades_sent": 80},
+            "delays": {}, "filters": {}, "finders": {"upgrade": {}, "combo": {}},
+            "discord": {"webhook_url": ""}, "schema_version": 1,
+        }
+        self.build_calls = []
+        def _fake_build(force=False):
+            self.build_calls.append(force)
+            class B:
+                def status(self):
+                    return {"running": False}
+            return {"cfg": self.cfg, "client": None, "bot": B(), "log": []}
+        self._p2 = mock.patch.object(srv, "_build_context", side_effect=_fake_build)
+        self._p2.start()
+        self.app = srv.create_app().test_client()
+
+    def tearDown(self):
+        import shutil
+        self._p2.stop(); self._p1.stop(); srv._ctx.clear()
+        shutil.rmtree(self._tmp, ignore_errors=True)
+
+    def test_full_returns_real_values(self):
+        r = self.app.get("/api/config?full=1")
+        self.assertEqual(r.get_json()["credentials"]["roblox_cookie"], "REAL-COOKIE")
+
+    def test_masked_by_default(self):
+        r = self.app.get("/api/config")
+        self.assertEqual(r.get_json()["credentials"]["roblox_cookie"], "\u2022" * 8)
+
+    def test_post_credentials_empty_leaves_unchanged_and_forces_rebuild(self):
+        r = self.app.post("/api/config",
+                          json={"credentials": {"roblox_cookie": "", "opt_secret": "NEWTOTP"}})
+        self.assertTrue(r.get_json()["ok"])
+        self.assertEqual(self.cfg["credentials"]["roblox_cookie"], "REAL-COOKIE")
+        self.assertEqual(self.cfg["credentials"]["opt_secret"], "NEWTOTP")
+        self.assertIn(True, self.build_calls)
+
+    def test_post_noncred_section_no_extra_force(self):
+        before = len(self.build_calls)
+        r = self.app.post("/api/config", json={"trading_limits": {"max_trades_sent": 99}})
+        self.assertTrue(r.get_json()["ok"])
+        self.assertEqual(self.cfg["trading_limits"]["max_trades_sent"], 99)
+        self.assertNotIn(True, self.build_calls)
+        self.assertGreater(len(self.build_calls), before)

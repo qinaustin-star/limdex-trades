@@ -99,13 +99,21 @@ tr.row-excluded td { opacity:.4; }
               font-family:var(--mono); font-size:12px; padding:12px; height:420px;
               overflow-y:auto; white-space:pre-wrap; }
     .status-line { font-family:var(--mono); font-size:12px; color:var(--muted); margin-bottom:10px; }
-    .nav { display:flex; justify-content:space-between; gap:10px; align-items:center; margin-top:22px; }
+    .nav { display:flex; justify-content:space-between; gap:10px; align-items:center }
+#settingsOverlay .modal { width:min(900px,92vw); max-height:86vh; overflow-y:auto; text-align:left; }
+#settingsOverlay fieldset { border:1px solid var(--border); border-radius:8px; margin:10px 0; padding:10px; }
+#settingsOverlay fieldset legend { padding:0 6px; color:var(--muted); font-size:12px; }
+.setrow { display:flex; align-items:center; gap:10px; margin:6px 0; }
+.setrow label { min-width:220px; font-size:13px; color:var(--muted); word-break:break-all; }
+.setrow input[type=text], .setrow textarea { flex:1; background:var(--bg2); color:var(--text);
+  border:1px solid var(--border); border-radius:6px; padding:5px 8px; font-family:var(--mono); font-size:12px; }; margin-top:22px; }
   </style>
 </head>
 <body>
 <header>
   <h1>Unified App</h1>
   <div class="steps" id="steps"></div>
+  <button class="btn btn-ghost" style="margin-left:auto" onclick="openSettings()" title="Edit config">&#9881; Settings</button>
 </header>
 <main>
   <!-- STEP 1: downgrade -->
@@ -178,6 +186,20 @@ tr.row-excluded td { opacity:.4; }
     <div class="nav"><button class="btn btn-ghost" onclick="show(1)">Restart wizard</button></div>
   </section>
 </main>
+
+<!-- full config editor -->
+<div class="modal-back" id="settingsOverlay">
+  <div class="modal">
+    <h3>&#9881; Settings &mdash; data\config.json</h3>
+    <p class="hint">Blank credential fields are left unchanged. Lists are one entry per line.</p>
+    <div id="settingsBody"></div>
+    <div class="hint" id="settingsStatus"></div>
+    <div class="nav">
+      <button class="btn btn-ghost" onclick="closeSettings()">Close</button>
+      <button class="btn btn-ok" onclick="saveSettings()">Save settings</button>
+    </div>
+  </div>
+</div>
 
 <!-- combo totals popup - opens when a card is clicked -->
 <div class="modal-back" id="targetModal">
@@ -346,16 +368,13 @@ async function exclRow(idx){
 }
 
 async function runCombo(){
-  await loadInventory();
-  const chosen = state.inv.filter(i=>i.selected);
-  if(!chosen.length){ alert("Click the items you want to trade away first"); return; }
   const targets = {2:$("t2").value,3:$("t3").value,4:$("t4").value};
   for(const v of Object.values(targets)){
     if(v.trim()!=="" && !/^\d+$/.test(v.trim())){ alert("Combo totals must be numbers"); return; }
   }
   const r = await fetch("/api/combo/generate",{method:"POST",
     headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({items:chosen, targets})});
+    body:JSON.stringify({targets})});
   if(!r.ok){ alert((await r.json()).error||"generation failed"); return; }
   const made = (await r.json()).results.map(x=>({path:"downgrade", group_name:x.group_name, detail:
     `${x.size}-item | base ${x.base_name} | total ${x.total_value} | ids ${x.item_ids.join(",")}`}));
@@ -459,6 +478,52 @@ function fmt(n){ return (n===null||n===undefined||n===-1||n==="-1") ? "-" : Numb
   loadInventory().then(renderCards);
 })();
 renderSteps(1);
+
+/* ---- settings editor ---- */
+function openSettings(){
+  fetch("/api/config?full=1").then(r=>r.json()).then(cfg=>{
+    state.settingsCfg = cfg;
+    $("settingsBody").innerHTML = editor("", cfg);
+    $("settingsStatus").textContent = "";
+    $("settingsOverlay").classList.add("open");
+  });
+}
+function closeSettings(){ $("settingsOverlay").classList.remove("open"); }
+function editor(path, val){
+  if(typeof val === "boolean")
+    return `<div class="setrow"><label>${path||"value"}</label><input type="checkbox" data-path="${path}" data-kind="bool" ${val?"checked":""}></div>`;
+  if(Array.isArray(val))
+    return `<div class="setrow"><label>${path}</label><textarea rows="3" data-path="${path}" data-kind="array" placeholder="one per line">${esc(val.join("\n"))}</textarea></div>`;
+  if(val && typeof val === "object"){
+    const leaves = Object.entries(val).filter(([k,v])=>!(v && typeof v==="object" && !Array.isArray(v)));
+    const kids   = Object.entries(val).filter(([k,v])=>(v && typeof v==="object" && !Array.isArray(v)));
+    let html = leaves.map(([k,v])=>editor(path?path+"."+k:k, v)).join("");
+    html += kids.map(([k,v])=>`<fieldset><legend>${esc(k)}</legend>${editor(path?path+"."+k:k, v)}</fieldset>`).join("");
+    return html;
+  }
+  return `<div class="setrow"><label>${path}</label><input type="text" data-path="${path}" data-kind="scalar" data-wasnum="${typeof val==="number"?1:0}" value="${esc(String(val ?? ""))}"></div>`;
+}
+async function saveSettings(){
+  const root = JSON.parse(JSON.stringify(state.settingsCfg));
+  document.querySelectorAll("#settingsBody [data-path]").forEach(el=>{
+    let v;
+    if(el.dataset.kind==="bool") v = el.checked;
+    else if(el.dataset.kind==="array") v = el.value.split("\n").map(s=>s.trim()).filter(Boolean).map(s=>/^-?\d+$/.test(s)?Number(s):s);
+    else {
+      const raw = el.value.trim();
+      if(el.dataset.wasnum==="1"){ if(raw==="") return; v = Number(raw); }
+      else v = el.value;
+    }
+    const parts = el.dataset.path.split(".");
+    let node = root;
+    for(let i=0;i<parts.length-1;i++) node = node[parts[i]];
+    node[parts[parts.length-1]] = v;
+  });
+  try{
+    const r = await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(root)});
+    $("settingsStatus").textContent = r.ok ? "Saved." : `Save failed (HTTP ${r.status}).`;
+  }catch(e){ $("settingsStatus").textContent = "Save failed: "+e; }
+}
 </script>
 </body>
 </html>

@@ -74,6 +74,9 @@ def create_app():
     def get_config():
         ctx = _build_context()
         cfg = dict(ctx["cfg"])
+        if request.args.get("full") == "1":
+            # settings page: real values (single-user local tool)
+            return jsonify(cfg)
         # never leak secrets to the UI wholesale; mask cookie values
         masked = core_config._deep_merge(core_config._DEFAULTS, {})
         masked.update({k: v for k, v in cfg.items() if k not in ("credentials", "rolimons")})
@@ -88,10 +91,22 @@ def create_app():
         with _lock:
             ctx = _build_context()
             cfg = ctx["cfg"]
+            cred_changed = False
             for section in ("trading_limits", "delays", "filters", "finders", "discord", "app"):
                 if section in body:
                     cfg[section].update(body[section])
+            # credentials/rolimons: empty string or null = leave unchanged (never wipe cookie)
+            for section in ("credentials", "rolimons"):
+                if section in body and isinstance(body[section], dict):
+                    for k, v in body[section].items():
+                        if v is None or (isinstance(v, str) and v.strip() == ""):
+                            continue
+                        if cfg.get(section, {}).get(k) != v:
+                            cred_changed = True
+                        cfg.setdefault(section, {})[k] = v
             core_config.save_config(cfg)
+        if cred_changed:
+            _build_context(force=True)
         return jsonify({"ok": True})
 
     # ---- CCID exclusion gate ----
@@ -118,40 +133,33 @@ def create_app():
     @app.post("/api/combo/generate")
     def combo_generate():
         body = request.get_json(force=True)
-        items = body.get("items") or []
-        if not items:
-            return jsonify({"error": "no items provided"}), 400
         ctx = _build_context()
         details = ctx["client"].fetch_rolimons_item_details() or {}
-        for i in items:
-            if str(i.get("value_typed", "")).strip() != "":
-                continue  # explicit typed value wins over server fill
-            entry = details.get(str(i.get("asset_id") or i.get("id")))
-            filled = None
-            if isinstance(entry, (list, tuple)):
-                if len(entry) > 3 and isinstance(entry[3], int) and entry[3] >= 0:
-                    filled = entry[3]
-                elif len(entry) > 2 and isinstance(entry[2], int) and entry[2] >= 0:
-                    filled = entry[2]  # RAP fallback when no Rolimons value
-            i["value_typed"] = filled
-        for i in items:
-            if not i.get("id"):
-                i["id"] = i.get("asset_id")  # finder reads item["id"]; page sends asset_id
-        typed = [i for i in items if i.get("value_typed") is not None]
-        if not typed:
-            return jsonify({"error": "no item values available (Rolimons lookup failed?)"}), 400
+        cfg_combo = ctx["cfg"].get("finders", {}).get("combo", {})
+        exclude_bundles = bool(cfg_combo.get("exclude_bundles", True))
+        pool = upgrade_finder.build_rolimons_pool(details, exclude_bundles=exclude_bundles)
+        # Original Downgrade Maker semantics restored: EVERY valued Rolimons item
+        # is a candidate (Rolimons values sit in ~500/1000 steps, so exact-sum
+        # targets hit). No RAP substitution; clicked cards are display-only.
+        items = [
+            {"id": v["id"], "name": v["name"], "acronym": v.get("acronym") or "",
+             "value_typed": v["value"]}
+            for v in pool.values() if v.get("is_valued")
+        ]
+        if not items:
+            return jsonify({"error": "Rolimons returned no valued items"}), 502
         targets_raw = body.get("targets") or {}
         targets = {}
         for size in (2, 3, 4):
             raw = str(targets_raw.get(str(size), "")).strip()
             targets[size] = int(raw) if raw.isdigit() else None
         results = combo_finder.generate_combos(
-            typed,
+            items,
             targets,
-            blacklisted_ids=body.get("blacklisted_ids"),
-            whitelisted_ids=body.get("whitelisted_ids"),
-            exclude_bundles=bool(body.get("exclude_bundles", True)),
-            max_item_value=body.get("max_item_value"),
+            blacklisted_ids=cfg_combo.get("blacklisted_ids"),
+            whitelisted_ids=cfg_combo.get("whitelisted_ids"),
+            exclude_bundles=exclude_bundles,
+            max_item_value=cfg_combo.get("max_item_value"),
         )
         return jsonify({"results": results})
 
