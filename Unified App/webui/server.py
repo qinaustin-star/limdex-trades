@@ -151,7 +151,7 @@ def create_app():
         entries = body.get("queue")
         if not isinstance(entries, list):
             return jsonify({"error": "queue must be a list"}), 400
-        state.save_queue({"schema_version": 1, "queue": entries})
+        state.save_queue(entries)
         return jsonify({"ok": True})
 
     # ---- send control ----
