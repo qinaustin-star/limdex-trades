@@ -123,8 +123,7 @@ tr.row-excluded td { opacity:.4; }
        something. Values come from Rolimons automatically.</p>
     <div class="grid" id="downCards"></div>
     <div class="row" style="margin-top:14px">
-      <button class="btn btn-ok" onclick="runCombo()">Generate combos</button>
-      <button class="btn btn-ghost" style="margin-left:auto" onclick="show(2)">Next</button>
+      <button class="btn btn-ghost" onclick="show(2)" style="margin-left:auto">Next</button>
     </div>
     <div class="hint" id="comboNote"></div>
   </section>
@@ -332,6 +331,10 @@ function renderCards(){
 }
 function toggleSel(idx, el){
   state.inv[idx].selected = !state.inv[idx].selected;
+  if(!state.inv[idx].selected){
+    const asset = String(state.inv[idx].asset_id);
+    state.results = state.results.filter(r=>!(r.path==="downgrade" && String(r.base_id)===asset));
+  }
   el.classList.toggle("selected", state.inv[idx].selected);
   renderCards();
   if(state.inv[idx].selected){ pendingIdx = idx; $("targetModal").classList.add("open"); }
@@ -376,7 +379,7 @@ async function runCombo(){
     headers:{"Content-Type":"application/json"},
     body:JSON.stringify({targets})});
   if(!r.ok){ alert((await r.json()).error||"generation failed"); return; }
-  const made = (await r.json()).results.map(x=>({path:"downgrade", group_name:x.group_name, detail:
+  const made = (await r.json()).results.map(x=>({path:"downgrade", base_id:x.base_id, group_name:x.group_name, detail:
     `${x.size}-item | base ${x.base_name} | total ${x.total_value} | ids ${x.item_ids.join(",")}`}));
   state.results = state.results.filter(x=>x.path!=="downgrade").concat(made);
   noteCombo(made.length);
@@ -495,8 +498,9 @@ function editor(path, val){
   if(Array.isArray(val))
     return `<div class="setrow"><label>${path}</label><textarea rows="3" data-path="${path}" data-kind="array" placeholder="one per line">${esc(val.join("\n"))}</textarea></div>`;
   if(val && typeof val === "object"){
-    const leaves = Object.entries(val).filter(([k,v])=>!(v && typeof v==="object" && !Array.isArray(v)));
-    const kids   = Object.entries(val).filter(([k,v])=>(v && typeof v==="object" && !Array.isArray(v)));
+    const entries = Object.entries(val).filter(([k])=>k!=="schema_version");
+    const leaves = entries.filter(([k,v])=>!(v && typeof v==="object" && !Array.isArray(v)));
+    const kids   = entries.filter(([k,v])=>(v && typeof v==="object" && !Array.isArray(v)));
     let html = leaves.map(([k,v])=>editor(path?path+"."+k:k, v)).join("");
     html += kids.map(([k,v])=>`<fieldset><legend>${esc(k)}</legend>${editor(path?path+"."+k:k, v)}</fieldset>`).join("");
     return html;
