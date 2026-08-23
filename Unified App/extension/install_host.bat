@@ -21,6 +21,7 @@ set "RUNNER=%~dp0run_host.bat"
 > "%MANIFEST%" (
     echo {
     echo   "name": "unified_cred_sync",
+    echo   "description": "Unified App credential sync",
     echo   "path": "%RUNNER:\=\\%",
     echo   "type": "stdio",
     echo   "allowed_origins": [ "chrome-extension://%EXT_ID%/" ]
