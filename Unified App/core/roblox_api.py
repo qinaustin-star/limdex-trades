@@ -132,6 +132,31 @@ class RobloxClient:
             print(f"[api] Error fetching Rolimons item details: {e}")
         return {}
 
+    def fetch_thumbnails(self, asset_ids):
+        '''Batch-fetch card thumbnails (server-side; the API sends no CORS
+        headers so this must never move into the browser). Batches of 50,
+        420x420 Png - same recipe CCID Copier used. Returns
+        {str(asset_id): image_url}; missing/failed ids are simply absent.'''
+        urls = {}
+        ids = [a for a in asset_ids if a]
+        for i in range(0, len(ids), 50):
+            batch = ids[i:i + 50]
+            try:
+                q = ','.join(str(a) for a in batch)
+                response = self.roblox_session.get(
+                    f'https://thumbnails.roblox.com/v1/assets?assetIds={q}'
+                    f'&size=420x420&format=Png&isCircular=false',
+                    headers={'accept': 'application/json'}, timeout=15)
+                if response.status_code != 200:
+                    print(f"[api] thumbnail batch failed: HTTP {response.status_code}")
+                    continue
+                for entry in response.json().get('data', []):
+                    if entry.get('state') == 'Completed' and entry.get('imageUrl'):
+                        urls[str(entry['targetId'])] = entry['imageUrl']
+            except Exception as e:
+                print(f"[api] error fetching thumbnail batch: {e}")
+        return urls
+
     def fetch_bc_copies_data(self, item_id):
         '''Fetch and parse bc_copies_data directly from a Rolimons item page.'''
         item_url = f"https://www.rolimons.com/item/{item_id}"

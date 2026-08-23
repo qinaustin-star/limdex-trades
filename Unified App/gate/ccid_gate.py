@@ -48,6 +48,12 @@ def fetch_instances(client, user_id):
             "rap": rap,
             "value": value,
         })
+
+    # Thumbnails server-side (thumbnails API sends no CORS headers, so the
+    # browser can never fetch these itself - CCID-Copier pattern).
+    thumbs = client.fetch_thumbnails([i["asset_id"] for i in instances])
+    for inst in instances:
+        inst["image_url"] = thumbs.get(str(inst["asset_id"]), "")
     return instances
 
 

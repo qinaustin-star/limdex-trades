@@ -10,15 +10,20 @@ from gate import ccid_gate
 
 
 class _FakeClient:
-    def __init__(self, raw_items, details):
+    def __init__(self, raw_items, details, thumbs=None):
         self._raw = raw_items
         self._details = details
+        self._thumbs = thumbs or {}
 
     def iter_tradable_items(self, user_id):
         yield from self._raw
 
     def fetch_rolimons_item_details(self):
         return self._details
+
+    def fetch_thumbnails(self, asset_ids):
+        self.requested_ids = list(asset_ids)
+        return self._thumbs
 
 
 _RAW = [
@@ -62,7 +67,7 @@ class StableTmpTestCase(unittest.TestCase):
 
 class TestFetchInstances(StableTmpTestCase):
     def test_maps_fields_and_enriches(self):
-        client = _FakeClient(_RAW, _DETAILS)
+        client = _FakeClient(_RAW, _DETAILS, thumbs={"101": "https://x/f.png"})
         inst = ccid_gate.fetch_instances(client, user_id=1)
 
         self.assertEqual(len(inst), 3)
@@ -74,6 +79,7 @@ class TestFetchInstances(StableTmpTestCase):
         self.assertTrue(a["is_on_hold"])
         self.assertEqual(a["rap"], 1100)
         self.assertEqual(a["value"], 1200)
+        self.assertEqual(a["image_url"], "https://x/f.png")
 
         b = inst[1]
         self.assertEqual(b["name"], "Chroma")     # itemName null -> rolimons fallback
@@ -83,6 +89,10 @@ class TestFetchInstances(StableTmpTestCase):
         self.assertEqual(c["name"], "ID:103")     # no name anywhere
         self.assertIsNone(c["rap"])               # not in details
         self.assertIsNone(c["value"])
+        self.assertEqual(c["image_url"], "")      # thumbnail miss -> empty string
+
+        # thumbnails requested once per instance; ids passed through as-is
+        self.assertEqual(client.requested_ids, ["101", "102", 103])
 
 
 class TestExclusions(StableTmpTestCase):

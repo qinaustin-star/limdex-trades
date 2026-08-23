@@ -277,7 +277,7 @@ function renderGrid(elId, list=state.gate){
     <div class="card ${i.excluded?'excluded':''}" data-ccid="${i.ccid}" data-asset="${i.asset_id??""}"
          onclick="toggleExcl('${i.ccid}',${!i.excluded},this)">
       <div class="cimg">
-        <img alt="" loading="lazy">
+        ${i.image_url?`<img alt="" loading="lazy" src="${esc(i.image_url)}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:''}
         <div class="ph">&#127920;</div>
         ${i.is_on_hold?'<div class="cbadge" title="On hold">&#128336;</div>':''}
         <div class="ckmark"><svg viewBox="0 0 12 12"><path d="M1.5 6l3 3 6-6" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
@@ -290,18 +290,6 @@ function renderGrid(elId, list=state.gate){
         <div class="ccc" title="${i.ccid}"><strong>CCID</strong> ${i.ccid.slice(0,8)}…</div>
       </div>
     </div>`).join("") || '<p class="hint">No tradable instances found.</p>';
-  const ids=[...new Set(list.map(i=>i.asset_id).filter(Boolean))];
-  if(!ids.length) return;
-  fetch(`https://thumbnails.roblox.com/v1/assets?assetIds=${ids.join(",")}&size=420x420&format=Png&isCircular=false`)
-    .then(r=>r.json()).then(j=>{
-      const m={}; (j.data||[]).forEach(d=>{ if(d.state==="Completed") m[d.targetId]=d.imageUrl; });
-      $(elId).querySelectorAll(".card").forEach(el=>{
-        const url=m[el.dataset.asset]; if(!url) return;
-        const im=el.querySelector(".cimg img"), ph=el.querySelector(".ph");
-        im.onload=()=>{ im.classList.add("on"); if(ph) ph.style.display="none"; };
-        im.src=url;
-      });
-    }).catch(()=>{});
 }
 async function toggleExcl(ccid, excluded, cardEl){
   try {
