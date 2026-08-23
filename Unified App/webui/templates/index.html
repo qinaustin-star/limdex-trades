@@ -245,9 +245,19 @@ function setPaths(){
 async function loadGate(final=false){
   const uid = $("userId").value.trim();
   if(!uid){ alert("Enter your user id first"); return; }
-  const r = await fetch(`/api/gate?user_id=${uid}`);
-  const data = await r.json();
+  let r, data;
+  try {
+    r = await fetch(`/api/gate?user_id=${uid}`);
+    data = await r.json();
+  } catch(e){
+    alert(`Gate fetch failed: ${e}`);
+    return;
+  }
+  if(!r.ok){ alert(data.error || `Gate fetch HTTP ${r.status}`); return; }
   state.gate = data.instances || [];
+  if(!state.gate.length){
+    alert("No tradable instances returned. Your cookie may be invalid/expired or this account owns no tradeable items.");
+  }
   renderGrid(final ? "gateGrid2" : "gateGrid");
 }
 function renderGrid(elId, list){
@@ -270,10 +280,20 @@ async function toggleExcl(ccid, excluded, cardEl){
 async function loadInventory(){
   if(state.inv.length) return;
   const uid = $("userId").value.trim();
-  const r = await fetch(`/api/gate?user_id=${uid}`);
-  state.inv = (await r.json()).instances.map(i=>({
+  if(!uid){ alert("Enter your user id first"); return; }
+  let r, data;
+  try {
+    r = await fetch(`/api/gate?user_id=${uid}`);
+    data = await r.json();
+  } catch(e){
+    alert(`Inventory fetch failed: ${e}`);
+    return;
+  }
+  if(!r.ok){ alert(data.error || `Inventory fetch HTTP ${r.status}`); return; }
+  state.inv = (data.instances || []).map(i=>({
     asset_id:i.asset_id, name:i.name, acronym:i.acronym||"", rap:i.rap,
     value_typed:"", is_bundle:false }));
+  if(!state.inv.length){ alert("No tradable instances returned - nothing to generate combos from."); }
   renderInv();
 }
 function renderInv(){

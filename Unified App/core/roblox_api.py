@@ -1,4 +1,4 @@
-r'''Roblox/Rolimons HTTP layer for the Unified App.
+﻿r'''Roblox/Rolimons HTTP layer for the Unified App.
 
 Ported at STRICT behavioral parity from Trade Bot/Main.py (commit 9a6db51):
 same URLs, payloads, retries, sleeps, error-code handling, and 2FA flow.
@@ -119,16 +119,16 @@ class RobloxClient:
                     assets = data.get('assets', {})
                     bundles = data.get('bundles', {})
                     self.rolimons_item_values = {**assets, **bundles}
-                    print(f"  ✓ Successfully fetched {len(self.rolimons_item_values)} item details from Rolimons")
+                    print(f"[rolimons] fetched {len(self.rolimons_item_values)} item details from Rolimons")
                     return True
                 else:
-                    print(f"  ✗ Rolimons API returned success=False")
+                    print(f"[api] Rolimons API returned success=False")
             elif response.status_code == 429:
-                print(f"  ⚠ Rolimons rate limited (429) item details fetch. Using Roblox fallback.")
+                    print(f"[api] Rolimons rate limited (429) item details fetch. Using Roblox fallback.")
             else:
-                print(f"  ✗ Failed to fetch Rolimons item details: HTTP {response.status_code}")
+                print(f"[api] Failed to fetch Rolimons item details: HTTP {response.status_code}")
         except Exception as e:
-            print(f"  ✗ Error fetching Rolimons item details: {e}")
+            print(f"[api] Error fetching Rolimons item details: {e}")
         return False
 
     def fetch_bc_copies_data(self, item_id):
@@ -193,7 +193,9 @@ class RobloxClient:
             response = self.roblox_session.get(url, headers={'accept': 'application/json'})
             if response.status_code != 200:
                 print(f"Error fetching tradable inventory: {response.status_code}")
-                return
+                raise RuntimeError(
+                    f'tradableItems HTTP {response.status_code} for user {user_id} '
+                    f'- cookie likely invalid/rotated ({response.text[:200]})')
             data = response.json()
             for item in data.get('items', []):
                 yield item
@@ -333,20 +335,20 @@ class RobloxClient:
                             name = raw_name.strip()
                             item_names_cache[str(r_id)] = name
                             successful_fetches += 1
-                        print(f"  ✓ Fetched batch {i//batch_size + 1}/{((len(ids_to_fetch)-1)//batch_size)+1}: {len(fetched_items)} items")
+                        print(f"[api] Fetched batch {i//batch_size + 1}/{((len(ids_to_fetch)-1)//batch_size)+1}: {len(fetched_items)} items")
                         batch_success = True
                         break
                     elif response.status_code == 429:
-                        print(f"  ⚠ Rate limited on batch {i//batch_size + 1} (attempt {attempt+1}). Waiting 5 seconds...")
+                        print(f"[api] Rate limited on batch {i//batch_size + 1} (attempt {attempt+1}). Waiting 5 seconds...")
                         time.sleep(5)
                         continue
                     elif response.status_code == 403 and response.headers.get('x-csrf-token'):
-                        print("  ⚠ CSRF validation failed, refreshing token...")
+                        print(f"[api] CSRF validation failed, refreshing token...")
                         self.x_csrf_token = response.headers.get('x-csrf-token')
                         headers['x-csrf-token'] = self.x_csrf_token
                         continue
                     else:
-                        print(f"  ✗ Batch fetch failed (attempt {attempt+1}): Status {response.status_code}")
+                        print(f"[api] Batch fetch failed (attempt {attempt+1}): Status {response.status_code}")
                         if attempt < max_retries - 1:
                             time.sleep(1)
                             continue
@@ -355,7 +357,7 @@ class RobloxClient:
                                 print(f"    Response: {response.text[:200]}")
 
                 except Exception as e:
-                    print(f"  ✗ Error fetching batch (attempt {attempt+1}): {e}")
+                    print(f"[api] Error fetching batch (attempt {attempt+1}): {e}")
                     if attempt < max_retries - 1:
                         time.sleep(1)
 
@@ -412,7 +414,7 @@ class RobloxClient:
                 return True
             if result in ("TOO_MANY_REQUESTS", "TRADE_LIMIT"):
                 return result
-            # 2FA didn't apply (no challenge header) — refresh CSRF and retry once
+            # 2FA didn't apply (no challenge header) â€” refresh CSRF and retry once
             self.x_csrf_token = self.get_csrf_token()
             if not self.x_csrf_token:
                 return False
@@ -421,7 +423,7 @@ class RobloxClient:
             return self._handle_error_response(retry, payload, target_username,
                                                user_id_str, trade_type, record_sent, record_skipped)
 
-        # Any other status — parse errors, no blind retry
+        # Any other status â€” parse errors, no blind retry
         return self._handle_error_response(response, payload, target_username,
                                            user_id_str, trade_type, record_sent, record_skipped)
 
@@ -458,7 +460,7 @@ class RobloxClient:
         if parsed:
             print(f"  Trade {trade_type} failed for {target_username}: {parsed}")
         else:
-            print(f"  Trade {trade_type} failed for {target_username}: HTTP {response.status_code} — {response.text[:150]}")
+                print(f"[api] Trade {trade_type} failed for {target_username}: HTTP {response.status_code} {response.text[:150]}")
         return False
 
     @staticmethod

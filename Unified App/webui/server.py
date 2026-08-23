@@ -18,11 +18,32 @@ _lock = threading.Lock()
 _ctx = {}  # {"client": RobloxClient, "cfg": dict, "bot": TradeBotService}
 
 
+def _cred_sig(cfg):
+    """Credential fingerprint - rebuild the client when any of these change on disk."""
+    cred, roli = cfg["credentials"], cfg["rolimons"]
+    return (cred["roblox_cookie"], cred["opt_secret"], cred["roblox_cloud_api_key"],
+            roli["roli_data"], roli["roli_verification"])
+
+
 def _build_context(force=False):
-    """Lazily construct client + bot service from the unified config."""
-    if _ctx and not force:
-        return _ctx
+    """Lazily construct client + bot service from the unified config.
+
+    Re-reads config.json on every call; when the credential values changed
+    (e.g. the extension pushed a rotated cookie) the client is rebuilt unless
+    a send is currently running - no more restart-to-apply."""
     cfg = core_config.ensure_ready()
+    sig = _cred_sig(cfg)
+    if _ctx and not force:
+        if _ctx.get("sig") == sig:
+            return _ctx
+        status = _ctx["bot"].status()
+        if isinstance(status, dict) and status.get("running"):
+            if not _ctx.get("_warned_swap"):
+                _ctx["log"].append("[server] credentials changed on disk but a send is running; "
+                                   "new cookie applies after it stops")
+                _ctx["_warned_swap"] = True
+            return _ctx
+        # idle -> fall through and rebuild with fresh credentials
     from core.roblox_api import RobloxClient
     cred = cfg["credentials"]
     roli = cfg["rolimons"]
@@ -36,7 +57,8 @@ def _build_context(force=False):
     log_lines = []
     bot = TradeBotService(client, cfg, log_fn=lambda msg: log_lines.append(str(msg)))
     _ctx.clear()
-    _ctx.update({"client": client, "cfg": cfg, "bot": bot, "log": log_lines})
+    _ctx.update({"client": client, "cfg": cfg, "bot": bot, "log": log_lines,
+                 "sig": sig, "_warned_swap": False})
     return _ctx
 
 
@@ -76,8 +98,8 @@ def create_app():
     @app.get("/api/gate")
     def gate_fetch():
         user_id = int(request.args["user_id"])
-        ctx = _build_context()
         try:
+            ctx = _build_context()
             instances = ccid_gate.fetch_instances(ctx["client"], user_id)
         except Exception as e:
             return jsonify({"error": f"fetch failed: {e}"}), 502

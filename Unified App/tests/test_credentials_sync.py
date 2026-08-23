@@ -28,7 +28,9 @@ class TestCredentialsSync(unittest.TestCase):
         self._ctx_bak = dict(srv._ctx)
         self.cfg = _base_cfg()
         srv._ctx.clear()
-        srv._ctx.update({"cfg": self.cfg, "client": None, "bot": None, "log": []})
+        srv._ctx.update({"cfg": self.cfg, "client": None,
+                         "bot": type("StubBot", (), {"status": lambda s: {"running": False}})(),
+                         "log": [], "sig": srv._cred_sig(self.cfg), "_warned_swap": False})
         self.client = srv.create_app().test_client()
 
     def tearDown(self):

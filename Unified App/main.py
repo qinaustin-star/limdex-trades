@@ -3,11 +3,28 @@
 Starts the Flask server on a free port (5000 preferred, scans upward on
 conflict), then opens the pywebview window pointing at it.
 """
+import os
 import socket
+import sys
 import threading
 import time
 
 from webui.server import create_app
+
+
+def _redirect_output_to_log():
+    """Windowed exe has no console - mirror stdout/stderr into data\\app.log
+    so print() diagnostics (API errors, tracebacks) stay readable."""
+    if not getattr(sys, "frozen", False):
+        return
+    try:
+        from core.config import data_dir
+        log_path = os.path.join(data_dir(), "app.log")
+        log_file = open(log_path, "a", buffering=1, encoding="utf-8", errors="replace")
+        sys.stdout = log_file
+        sys.stderr = log_file
+    except Exception:
+        pass  # never block startup over logging
 
 
 def _free_port(start=5000):
@@ -19,6 +36,7 @@ def _free_port(start=5000):
 
 
 def main():
+    _redirect_output_to_log()
     from core import config as core_config
     cfg = core_config.ensure_ready()
 
