@@ -134,6 +134,9 @@ def create_app():
                 elif len(entry) > 2 and isinstance(entry[2], int) and entry[2] >= 0:
                     filled = entry[2]  # RAP fallback when no Rolimons value
             i["value_typed"] = filled
+        for i in items:
+            if not i.get("id"):
+                i["id"] = i.get("asset_id")  # finder reads item["id"]; page sends asset_id
         typed = [i for i in items if i.get("value_typed") is not None]
         if not typed:
             return jsonify({"error": "no item values available (Rolimons lookup failed?)"}), 400
