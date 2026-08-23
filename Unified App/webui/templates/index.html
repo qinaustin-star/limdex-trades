@@ -260,7 +260,7 @@ async function loadGate(final=false){
   }
   renderGrid(final ? "gateGrid2" : "gateGrid");
 }
-function renderGrid(elId, list){
+function renderGrid(elId, list=state.gate){
   $(elId).innerHTML = list.map(i=>`
     <div class="card ${i.excluded?'excluded':''}">
       <div class="name">${esc(i.name)}</div>
