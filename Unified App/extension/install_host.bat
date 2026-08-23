@@ -28,10 +28,18 @@ set "RUNNER=%~dp0run_host.bat"
 )
 
 reg add HKCU\Software\Google\Chrome\NativeMessagingHosts\unified_cred_sync /ve /d "%MANIFEST%" /f
+rem Chrome forks / other browsers read different hives - register everywhere.
+for %%H in (
+    "HKCU\Software\Chromium\NativeMessagingHosts"
+    "HKCU\Software\WOW6432Node\Google\Chrome\NativeMessagingHosts"
+    "HKCU\Software\Microsoft\Edge\NativeMessagingHosts"
+    "HKCU\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts"
+    "HKLM\SOFTWARE\Google\Chrome\NativeMessagingHosts"
+    "HKLM\SOFTWARE\WOW6432Node\Google\Chrome\NativeMessagingHosts"
+) do reg add "%%~H\unified_cred_sync" /ve /d "%MANIFEST%" /f >nul 2>&1
 
 echo.
-echo Installed.
+echo Installed (all browser hives).
 echo   Manifest : %MANIFEST%
-echo   Registry : HKCU\Software\Google\Chrome\NativeMessagingHosts\unified_cred_sync
 echo Restart Chrome so it picks up the registration, then reload the extension.
 pause
