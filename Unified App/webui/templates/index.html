@@ -183,11 +183,11 @@ tr.row-excluded td { opacity:.4; }
 <div class="modal-back" id="targetModal">
   <div class="modal">
     <h3>Combo totals</h3>
-    <div class="field"><span>2-item combo total (blank = skip)</span><input type="text" id="t2" /></div>
-    <div class="field"><span>3-item combo total (blank = skip)</span><input type="text" id="t3" /></div>
-    <div class="field"><span>4-item combo total (blank = skip)</span><input type="text" id="t4" /></div>
+    <div class="field"><span>2-item combo total (blank = skip)</span><input type="text" id="t2" onkeydown="return numOnly(event)" /></div>
+    <div class="field"><span>3-item combo total (blank = skip)</span><input type="text" id="t3" onkeydown="return numOnly(event)" /></div>
+    <div class="field"><span>4-item combo total (blank = skip)</span><input type="text" id="t4" onkeydown="return numOnly(event)" /></div>
     <div class="row" style="justify-content:flex-end;margin:0">
-      <button class="btn btn-ghost" onclick="$('targetModal').classList.remove('open')">Cancel</button>
+      <button class="btn btn-ghost" onclick="closeTargets()">Cancel</button>
       <button class="btn btn-primary" onclick="runCombo()">Generate combos</button>
     </div>
   </div>
@@ -197,6 +197,10 @@ tr.row-excluded td { opacity:.4; }
 "use strict";
 const $ = id => document.getElementById(id);
 const state = { gate:[], inv:[], results:[], queue:[], pollTimer:null };
+let pendingIdx = -1;
+function numOnly(e){
+  return /^[0-9]$/.test(e.key) || ["Backspace","Delete","ArrowLeft","ArrowRight","Tab"].includes(e.key);
+}
 
 const STEPS = ["Downgrade","Upgrade","Review","Queue","Send"];
 function renderSteps(cur){
@@ -308,7 +312,15 @@ function toggleSel(idx, el){
   state.inv[idx].selected = !state.inv[idx].selected;
   el.classList.toggle("selected", state.inv[idx].selected);
   renderCards();
-  if(state.inv[idx].selected){ $("targetModal").classList.add("open"); }
+  if(state.inv[idx].selected){ pendingIdx = idx; $("targetModal").classList.add("open"); }
+}
+function closeTargets(){
+  if(pendingIdx >= 0){
+    state.inv[pendingIdx].selected = false;
+    pendingIdx = -1;
+    renderCards();
+  }
+  $("targetModal").classList.remove("open");
 }
 function renderInv(){
   $("invBody").innerHTML = state.inv.map((i)=>{
@@ -337,14 +349,19 @@ async function runCombo(){
   await loadInventory();
   const chosen = state.inv.filter(i=>i.selected);
   if(!chosen.length){ alert("Click the items you want to trade away first"); return; }
+  const targets = {2:$("t2").value,3:$("t3").value,4:$("t4").value};
+  for(const v of Object.values(targets)){
+    if(v.trim()!=="" && !/^\d+$/.test(v.trim())){ alert("Combo totals must be numbers"); return; }
+  }
   const r = await fetch("/api/combo/generate",{method:"POST",
     headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({items:chosen, targets:{2:$("t2").value,3:$("t3").value,4:$("t4").value}})});
+    body:JSON.stringify({items:chosen, targets})});
   if(!r.ok){ alert((await r.json()).error||"generation failed"); return; }
   const made = (await r.json()).results.map(x=>({path:"downgrade", group_name:x.group_name, detail:
     `${x.size}-item | base ${x.base_name} | total ${x.total_value} | ids ${x.item_ids.join(",")}`}));
   state.results = state.results.filter(x=>x.path!=="downgrade").concat(made);
   noteCombo(made.length);
+  pendingIdx = -1;
   $("targetModal").classList.remove("open");
 }
 async function runUpgrade(){
