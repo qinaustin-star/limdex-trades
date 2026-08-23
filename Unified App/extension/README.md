@@ -1,4 +1,4 @@
-# Unified App Credential Sync (Chrome extension)
+﻿# Unified App Credential Sync (Chrome extension)
 
 Install once:
 
@@ -18,8 +18,8 @@ them straight into the app's `config.json`. No polling, no open app needed.
 Badge: OK = pushed, ERR = host not reachable (run install_host.bat), ! = not
 logged in.
 
-Note: the running Unified App reads config only at startup - restart it to
-pick up freshly synced credentials.
+Note: the running Unified App re-reads its config constantly - freshly synced
+credentials apply without restarting it (unless a trade send is mid-run).
 
 Note: the TOTP secret (`opt_secret`) and Cloud API key cannot be read from a
 browser - set those once in `data\config.json`; they essentially never change.
