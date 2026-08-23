@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """Chrome Native Messaging host for Unified App credential sync.
 
 Chrome launches this script (via run_host.bat) and writes length-prefixed
@@ -8,7 +8,8 @@ we merge them into the app's config.json using the SAME rules as the webui
 /api/credentials-sync endpoint: only non-empty values are written, and
 opt_secret / roblox_cloud_api_key are never touched.
 
-The running exe reads config only at startup -> restart-to-apply.
+The frozen exe reads dist\data\config.json while source runs read the tree
+config - when both exist we merge into BOTH so either launch mode stays fresh.
 Stdlib only; exits when stdin closes.
 """
 
@@ -21,12 +22,17 @@ HOST_DIR = os.path.dirname(os.path.abspath(__file__))
 UA_ROOT = os.path.dirname(HOST_DIR)
 
 
-def config_path():
-    """Prefer the packaged exe's live config, fall back to source-tree config."""
+def config_paths():
+    """Every live config target. dist preferred when present; source kept in
+    sync too when it exists (source runs resolve data_dir() to the tree)."""
     dist_cfg = os.path.join(UA_ROOT, "dist", "data", "config.json")
+    src_cfg = os.path.join(UA_ROOT, "data", "config.json")
+    targets = []
     if os.path.isfile(dist_cfg):
-        return dist_cfg
-    return os.path.join(UA_ROOT, "data", "config.json")
+        targets.append(dist_cfg)
+    if os.path.isfile(src_cfg):
+        targets.append(src_cfg)
+    return targets or [src_cfg]  # fresh install: create in the source tree
 
 
 def _non_empty(value):
@@ -67,7 +73,7 @@ def merge_credentials(cfg, msg):
 
 
 def handle_message(raw):
-    """Merge one raw stdin frame into config.json. Returns reply dict."""
+    """Merge one raw stdin frame into every existing config location."""
     try:
         msg = json.loads(raw.decode("utf-8"))
         if not isinstance(msg, dict):
@@ -75,26 +81,31 @@ def handle_message(raw):
     except (UnicodeDecodeError, ValueError) as exc:
         return {"ok": False, "error": "bad message: %s" % exc}
 
-    path = config_path()
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    cfg = {}
-    if os.path.isfile(path):
-        try:
-            with open(path, "r", encoding="utf-8") as fh:
-                cfg = json.load(fh)
-            if not isinstance(cfg, dict):
-                return {"ok": False, "error": "config root is not an object"}
-        except ValueError as exc:
-            return {"ok": False, "error": "config unreadable: %s" % exc}
+    errors = []
+    updated = set()
+    written = 0
+    for path in config_paths():
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        cfg = {}
+        if os.path.isfile(path):
+            try:
+                with open(path, "r", encoding="utf-8") as fh:
+                    cfg = json.load(fh)
+                if not isinstance(cfg, dict):
+                    raise ValueError("config root is not an object")
+            except ValueError as exc:
+                errors.append("%s: %s" % (path, exc))
+                continue
+        updated.update(merge_credentials(cfg, msg))
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(cfg, fh, indent=2)
+        os.replace(tmp, path)
+        written += 1
 
-    updated = merge_credentials(cfg, msg)
-
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(cfg, fh, indent=2)
-    os.replace(tmp, path)
-
-    return {"ok": True, "updated": updated}
+    if errors and not written:
+        return {"ok": False, "error": errors[0]}
+    return {"ok": True, "updated": sorted(updated), "files": written}
 
 
 def read_message():

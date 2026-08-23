@@ -1,4 +1,4 @@
-"""Tests for the Chrome Native Messaging host (extension/native_host.py)."""
+﻿"""Tests for the Chrome Native Messaging host (extension/native_host.py)."""
 
 import json
 import os
@@ -23,12 +23,12 @@ import native_host  # noqa: E402
 class StableTmpTestCase(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.mkdtemp(prefix="native_host_test_")
-        self._orig_config_path = native_host.config_path
+        self._orig_config_path = native_host.config_paths
         self._cfg = os.path.join(self._tmp, "config.json")
-        native_host.config_path = lambda: self._cfg
+        native_host.config_paths = lambda: [self._cfg]
 
     def tearDown(self):
-        native_host.config_path = self._orig_config_path
+        native_host.config_paths = self._orig_config_path
         shutil.rmtree(self._tmp, ignore_errors=True)
 
 
@@ -101,7 +101,7 @@ class ProtocolRoundTrip(unittest.TestCase):
         code = (
             "import sys, json; sys.path.insert(0, r'%s');"
             "import native_host;"
-            "native_host.config_path = lambda: r'%s';"
+            "native_host.config_paths = lambda: [r'%s'];"
             "native_host.main()" % (_EXT_DIR, cfg)
         )
         msg = json.dumps({"roblox_cookie": "CK1", "user_id": 9}).encode()
