@@ -128,6 +128,7 @@ tr.row-excluded td { opacity:.4; }
        something. Values come from Rolimons automatically.</p>
     <div class="grid" id="downCards"></div>
     <div class="row" style="margin-top:14px">
+      <button class="btn btn-ghost" onclick="loadInventory({force:true}).then(renderCards)">Refresh</button>
       <button class="btn btn-ghost" onclick="show(2)" style="margin-left:auto">Next</button>
     </div>
     <div class="hint" id="comboNote"></div>
@@ -142,6 +143,7 @@ tr.row-excluded td { opacity:.4; }
       <tbody id="invBody"></tbody></table>
     <div class="nav">
       <button class="btn btn-ghost" onclick="show(1)">Back</button>
+      <button class="btn btn-ghost" onclick="loadInventory({force:true}).then(renderInv)">Refresh</button>
       <button class="btn btn-ok" style="margin-left:auto" onclick="runUpgrade()">Generate upgrades</button>
       <button class="btn btn-ghost" onclick="show(3)">Next</button>
     </div>
@@ -274,10 +276,10 @@ function renderGrid(elId, list=state.gate){
       </div>
       <div class="cbody">
         <div class="cname" title="${esc(i.name)}">${esc(i.name)}</div>
-        <div class="crow"><span>Serial</span><b>${i.serial_number ?? "â€”"}</b></div>
+        <div class="crow"><span>Serial</span><b>${i.serial_number ?? "-"}</b></div>
         <div class="crow"><span>RAP</span><b>${fmt(i.rap)}</b></div>
         <div class="crow"><span>Value</span><b>${fmt(i.value)}</b></div>
-        <div class="ccc" title="${i.ccid}"><strong>CCID</strong> ${i.ccid.slice(0,8)}â€¦</div>
+        <div class="ccc" title="${i.ccid}"><strong>CCID</strong> ${i.ccid.slice(0,8)}...</div>
       </div>
     </div>`).join("") || '<p class="hint">No tradable instances found.</p>';
 }
@@ -293,10 +295,14 @@ async function toggleExcl(ccid, _baked, cardEl){
 }
 
 /* ---- inventory ---- */
-async function loadInventory(){
-  if(state.inv.length) return;
+async function loadInventory(opts){
+  const {force=false, quiet=false} = opts || {};
+  if(state.inv.length && !force) return;
   const uid = state.userId;
-  if(!uid){ alert("User id unknown yet - let the extension sync once (or set it in config), then try again."); return; }
+  if(!uid){
+    if(!quiet) alert("User id unknown yet - let the extension sync once (or set it in config), then try again.");
+    return;
+  }
   let r, data;
   try {
     r = await fetch(`/api/gate?user_id=${uid}`);
@@ -307,20 +313,22 @@ async function loadInventory(){
   }
   if(!r.ok){ alert(data.error || `Inventory fetch HTTP ${r.status}`); return; }
   const seen = new Set();
+  const prev = new Map(state.inv.map(i=>[String(i.asset_id), i]));
   state.inv = [];
   for(const i of (data.instances||[])){
     if(i.asset_id===null || seen.has(String(i.asset_id))) continue;
     seen.add(String(i.asset_id));
+    const old = prev.get(String(i.asset_id)) || {};
     state.inv.push({ asset_id:i.asset_id, name:i.name, acronym:i.acronym||"", rap:i.rap, value:i.value,
       ccid:i.ccid, excluded:!!i.excluded, image_url:i.image_url||"",
-      value_typed:"", selected:false, is_bundle:false });
+      value_typed:old.value_typed||"", selected:false, is_bundle:false });
   }
-  if(!state.inv.length){ alert("No tradable instances returned - nothing to work with."); }
+  if(!state.inv.length && !quiet){ alert("No tradable instances returned - nothing to work with."); }
 }
 function renderCards(){
   $("downCards").innerHTML = state.inv.map((i)=>{
     const idx = state.inv.indexOf(i);
-    return `<div class="card ${i.selected?'selected':''}" onclick="toggleSel(${idx},this)">
+    return `<div class="card ${i.selected?'selected':''} ${i.excluded?'excluded':''}" onclick="toggleSel(${idx},this)">
       <div class="cimg">
         ${i.image_url!==undefined && i.image_url?`<img alt="" src="${esc(i.image_url)}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:''}
         <div class="ph">&#127913;</div>
@@ -335,6 +343,10 @@ function renderCards(){
   }).join("") || '<p class="hint">No items.</p>';
 }
 function toggleSel(idx, el){
+  if(state.inv[idx].excluded){
+    alert("This copy is excluded (X in the Upgrade step). Include it again there first.");
+    return;
+  }
   state.inv[idx].selected = !state.inv[idx].selected;
   if(!state.inv[idx].selected){
     const asset = String(state.inv[idx].asset_id);
@@ -345,12 +357,16 @@ function toggleSel(idx, el){
   renderCards();
   if(state.inv[idx].selected){ pendingIdx = idx; $("targetModal").classList.add("open"); }
 }
+function clearTargets(){
+  $("t2").value = ""; $("t3").value = ""; $("t4").value = "";
+}
 function closeTargets(){
   if(pendingIdx >= 0){
     state.inv[pendingIdx].selected = false;
     pendingIdx = -1;
     renderCards();
   }
+  clearTargets();
   $("targetModal").classList.remove("open");
 }
 function renderInv(){
@@ -358,7 +374,7 @@ function renderInv(){
     const idx = state.inv.indexOf(i);
     return `<tr class="${i.excluded?'row-excluded':''}">
       <td>${esc(i.name)}</td><td>${esc(i.acronym||"-")}</td><td>${fmt(i.rap)}</td><td>${fmt(i.value)}</td>
-      <td><input class="val" type="text" value="${i.value_typed}" ${i.excluded?"disabled":""}
+      <td><input class="val" type="text" value="${esc(i.value_typed)}" ${i.excluded?"disabled":""}
         oninput="state.inv[${idx}].value_typed=this.value"></td>
       <td><button class="btn btn-warn xbtn" title="${i.excluded?'include again':'exclude this copy'}"
         onclick="exclRow(${idx})">${i.excluded?'&#8630;':'&#10005;'}</button></td></tr>`;
@@ -393,6 +409,7 @@ async function runCombo(){
   state.results = state.results.filter(x=>!(x.path==="downgrade" && String(x.base_id)===String(anchor))).concat(made);
   noteCombo(state.results.filter(x=>x.path==="downgrade").length);
   pendingIdx = -1;
+  clearTargets();
   $("targetModal").classList.remove("open");
 }
 async function runUpgrade(){
@@ -488,7 +505,7 @@ async function pollSend(){
   const box = $("logBox");
   box.textContent = l.lines.join("\n");
   box.scrollTop = box.scrollHeight;
-  if(!s.running && state.pollTimer && box.textContent){ clearInterval(state.pollTimer); state.pollTimer=null; }
+  if(!s.running && state.pollTimer){ clearInterval(state.pollTimer); state.pollTimer=null; }
 }
 
 /* ---- utils ---- */
@@ -500,7 +517,7 @@ function fmt(n){ return (n===null||n===undefined||n===-1||n==="-1") ? "-" : Numb
     const c = await (await fetch("/api/config")).json();
     state.userId = String((c.app && c.app.user_id) || "");
   } catch(e) {}
-  loadInventory().then(renderCards);
+  loadInventory({quiet:true}).then(renderCards);
 })();
 renderSteps(1);
 
@@ -510,7 +527,7 @@ const SET_GROUPS = [
   ["Credentials", ["credentials.roblox_cookie","credentials.opt_secret","credentials.roblox_cloud_api_key","rolimons.roli_data","rolimons.roli_verification"]],
   ["Discord", ["discord.webhook_url"]],
   ["Drop detection", ["drop_detection.enabled","drop_detection.drop_whitelist","drop_detection.max_value_threshold","drop_detection.price_ranges"]],
-  ["Downgrade", ["finders.combo.blacklisted_ids","finders.combo.whitelisted_ids","finders.combo.max_item_value","finders.combo.exclude_bundles"]],
+  ["Downgrade", ["finders.combo.blacklisted_ids","finders.combo.whitelisted_ids","finders.combo.max_item_value","finders.combo.exclude_bundles","finders.combo.include_unassigned_demand"]],
   ["Upgrade", ["finders.upgrade.robux","finders.upgrade.robux_group_amount","finders.upgrade.robux_tolerance_pct","finders.upgrade.upgrade_targets","finders.upgrade.blacklisted_ids","finders.upgrade.blacklisted_ccids","finders.upgrade.whitelisted_ids","finders.upgrade.whitelisted_ccids","finders.upgrade.include_unassigned_demand","finders.upgrade.include_on_hold","finders.upgrade.exclude_bundles","finders.upgrade.max_target_value","finders.upgrade.prioritize_rap_over_demand","finders.upgrade.max_item_percentage"]],
   ["Sender", ["trading_limits.only_one_trade_per_tradegroup","trading_limits.max_trades_sent","delays.start_time_delay_minutes","delays.between_trade_types_seconds","delays.between_users_seconds","filters.owned_since_min_days","filters.owned_since_max_days","filters.last_online_max_days"]]
 ];
@@ -530,6 +547,7 @@ const SET_LABELS = {
   "finders.combo.whitelisted_ids":"Only make combos WITH these item ids (blank = all valued)",
   "finders.combo.max_item_value":"Max single received item value (blank = no limit)",
   "finders.combo.exclude_bundles":"Exclude bundles",
+  "finders.combo.include_unassigned_demand":"Include RAP Items",
   "finders.upgrade.robux":"Robux you offer",
   "finders.upgrade.robux_group_amount":"Robux group size",
   "finders.upgrade.robux_tolerance_pct":"Robux tolerance %",
