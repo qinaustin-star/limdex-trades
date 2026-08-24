@@ -444,8 +444,9 @@ function queueAll(){
 
 /* ---- queue ---- */
 async function saveQueue(){
-  await fetch("/api/queue",{method:"POST",headers:{"Content-Type":"application/json"},
+  const r = await fetch("/api/queue",{method:"POST",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({queue:state.queue})});
+  if(!r.ok) alert("Saving queue failed (HTTP "+r.status+")");
 }
 async function loadQueue(){
   const r = await fetch("/api/queue");

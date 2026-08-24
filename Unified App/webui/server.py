@@ -231,7 +231,7 @@ def create_app():
     # ---- queue ----
     @app.get("/api/queue")
     def queue_list():
-        return jsonify(state.load_queue())
+        return jsonify({"queue": state.load_queue()})
 
     @app.post("/api/queue")
     def queue_replace():

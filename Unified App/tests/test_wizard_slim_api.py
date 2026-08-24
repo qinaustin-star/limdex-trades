@@ -255,3 +255,33 @@ class TestConfigFullDuplex(unittest.TestCase):
         self.assertEqual(self.cfg["trading_limits"]["max_trades_sent"], 99)
         self.assertNotIn(True, self.build_calls)
         self.assertGreater(len(self.build_calls), before)
+
+
+class TestQueueWrapper(unittest.TestCase):
+    """GET /api/queue returns {"queue": [...]} wrapper (display bug fix)."""
+
+    def setUp(self):
+        import tempfile
+        from core import state
+        srv._ctx.clear()
+        self._tmp = tempfile.mkdtemp()
+        self._p1 = mock.patch.object(state, "data_dir", lambda: self._tmp)
+        self._p1.start()
+        self.app = srv.create_app().test_client()
+
+    def tearDown(self):
+        import shutil
+        self._p1.stop(); srv._ctx.clear()
+        shutil.rmtree(self._tmp, ignore_errors=True)
+
+    def test_post_then_get_roundtrip_wrapped(self):
+        entry = {"path": "downgrade", "group_name": "DownBET1", "detail": "x"}
+        r = self.app.post("/api/queue", json={"queue": [entry]})
+        self.assertEqual(r.status_code, 200)
+        g = self.app.get("/api/queue")
+        body = g.get_json()
+        self.assertEqual(body, {"queue": [entry]})
+
+    def test_bad_body_400_unchanged(self):
+        r = self.app.post("/api/queue", json={"queue": "nope"})
+        self.assertEqual(r.status_code, 400)
