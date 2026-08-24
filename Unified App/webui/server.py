@@ -114,7 +114,10 @@ def create_app():
     # ---- CCID exclusion gate ----
     @app.get("/api/gate")
     def gate_fetch():
-        user_id = int(request.args["user_id"])
+        try:
+            user_id = int(request.args["user_id"])
+        except (KeyError, ValueError):
+            return jsonify({"error": "user_id must be an integer"}), 400
         try:
             ctx = _build_context()
             instances = ccid_gate.fetch_instances(ctx["client"], user_id)
@@ -155,10 +158,16 @@ def create_app():
                 already_blacklisted=set(cfg_combo.get("blacklisted_ids") or []))
         # Receive-side candidates: EVERY valued Rolimons item (values sit in
         # ~500/1000 steps so exact-sum targets hit). No RAP substitution.
+        # Original Downgrade Maker parity: demand -1 items excluded unless
+        # include_unassigned_demand is set.
+        meta = {v["id"]: v for v in pool.values()}
+        include_unassigned = bool(cfg_combo.get("include_unassigned_demand", False))
         items = [
             {"id": v["id"], "name": v["name"], "acronym": v.get("acronym") or "",
              "value_typed": v["value"]}
-            for v in pool.values() if v.get("is_valued")
+            for v in pool.values()
+            if v.get("is_valued")
+            and (include_unassigned or v.get("demand", -1) != -1)
         ]
         if not items:
             return jsonify({"error": "Rolimons returned no valued items"}), 502
@@ -178,17 +187,15 @@ def create_app():
         entry = details.get(str(anchor_id)) or []
         a_name = entry[0] if (len(entry) > 0 and entry[0]) else f"ID:{anchor_id}"
         a_acr = (entry[1] if len(entry) > 1 else "") or ""
-        meta = {v["id"]: v for v in pool.values()}
-        ranks = {}
         results = []
-        for r in raw_results:
-            ranks[r["size"]] = ranks.get(r["size"], 0) + 1
+        # Rank within the anchor's WHOLE generated set (user spec), never per size.
+        for rank_offset, r in enumerate(raw_results, 1):
             raps = [meta[i]["rap"] for i in r["item_ids"]
                     if i in meta and isinstance(meta[i].get("rap"), int) and meta[i]["rap"] >= 0]
             demands = [meta[i]["demand"] for i in r["item_ids"]
                        if i in meta and isinstance(meta[i].get("demand"), int) and meta[i]["demand"] >= 0]
             results.append({
-                "group_name": down_name({"name": a_name, "acronym": a_acr}, ranks[r["size"]]),
+                "group_name": down_name({"name": a_name, "acronym": a_acr}, rank_offset),
                 "size": r["size"],
                 "item_ids": r["item_ids"],
                 "base_id": anchor_id,
@@ -202,7 +209,10 @@ def create_app():
     @app.post("/api/upgrade/generate")
     def upgrade_generate():
         body = request.get_json(force=True)
-        user_id = int(body["user_id"])
+        try:
+            user_id = int(body["user_id"])
+        except (KeyError, TypeError, ValueError):
+            return jsonify({"error": "user_id must be an integer"}), 400
         ctx = _build_context()
         ucfg = dict(ctx["cfg"]["finders"]["upgrade"])
         # drop detection is a shared top-level block now (legacy finder-level kept as fallback)

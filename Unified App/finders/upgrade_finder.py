@@ -419,11 +419,23 @@ class _Finder:
 
             self.log(f"Found {combo_matches} potential unique target upgrades.")
 
+    def _result_sort_key(self, x):
+        """Parity of source sort_key (lines 688-695): export ordering."""
+        count = len(x["give_ids"])
+        if self.prioritize_rap:
+            return (-count, -x["get_value"], -x["target_demand"],
+                    x["give_rap"], x["avg_demand"])
+        return (-count, -x["get_value"], -x["target_demand"],
+                x["avg_demand"], x["give_rap"])
+
     def build_results(self):
-        """Best-per-target entries -> editable result dicts with Up-ranked names."""
+        """Best-per-target entries -> editable result dicts with Up-ranked names,
+        ordered like the original exports (sort_key parity)."""
+        ranked = sorted(self.best_upgrades.items(),
+                        key=lambda kv: self._result_sort_key(kv[1]))
         ranks = {}
         results = []
-        for get_id, entry in self.best_upgrades.items():
+        for get_id, entry in ranked:
             item = self.rolimons_items[get_id]
             ranks[get_id] = ranks.get(get_id, 0) + 1
             results.append({

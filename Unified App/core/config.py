@@ -38,6 +38,7 @@ _DEFAULTS = {
             "whitelisted_ids": [],
             "max_item_value": None,
             "exclude_bundles": True,
+            "include_unassigned_demand": False,
         },
         "upgrade": {
             "robux": 0,

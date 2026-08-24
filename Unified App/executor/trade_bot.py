@@ -176,7 +176,11 @@ class TradeBotService:
         self.ccid_on_hold_blacklist = set()
         for raw in self.client.iter_tradable_items(self.your_user_id):
             target = raw.get("itemTarget") or {}
-            asset_id = target.get("targetId")
+            # Main.py parity: keys must be INT (groups use int asset ids).
+            try:
+                asset_id = int(target.get("targetId"))
+            except (TypeError, ValueError):
+                asset_id = None
             ccid = raw.get("collectibleItemInstanceId")
             if asset_id is None or not ccid:
                 continue
@@ -369,6 +373,9 @@ class TradeBotService:
     def find_candidates(self, trade_types):
         all_candidates = {}
         for trade_type in trade_types:
+            if self._stop_event.is_set():
+                self.print("Stop requested - halting candidate search.")
+                break
             self.print(f"\nFinding candidates for trade type: {trade_type['type']}")
             all_candidates[trade_type["type"]] = {
                 "trade_type": trade_type,

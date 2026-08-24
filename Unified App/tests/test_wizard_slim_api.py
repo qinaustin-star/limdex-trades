@@ -116,6 +116,41 @@ class TestComboMarketPool(unittest.TestCase):
         self.assertEqual(first["give_rap"], 150)   # Alpha 100 + Gamma 50
         self.assertEqual(first["avg_demand"], 2)   # (3 + 1) / 2
 
+    def test_group_names_unique_across_sizes(self):
+        # Regression: ranks must run across the anchor's WHOLE set, not reset
+        # per size (duplicate DownX1 names made the executor drop groups).
+        details = dict(_DETAILS)
+        details["104"] = _row("Delta", "DEL", 70, 200, demand=2)
+        with mock.patch.object(srv, "_build_context",
+                               return_value=_stub_ctx(details)):
+            r = self.app.post("/api/combo/generate", json={
+                "anchor_asset_id": "102",
+                "targets": {"2": "350", "3": "450"}})   # 250+100 and 250+100+100
+        names = [x["group_name"] for x in r.get_json()["results"]]
+        self.assertTrue(names)
+        self.assertEqual(len(names), len(set(names)))   # all unique
+        self.assertEqual(names, sorted(names))          # sequential ranks
+
+    def test_unassigned_demand_excluded_by_default(self):
+        # Parity: original Downgrade Maker dropped demand -1 items unless
+        # include_unassigned_demand was set.
+        details = dict(_DETAILS)
+        details["105"] = _row("Eps", "EPS", 80, 300, demand=-1)  # valued, no demand
+        called = {}
+        def spy(items, *a, **k):
+            called["ids"] = [i["id"] for i in items]
+            return []
+        def run(combo_flag):
+            with mock.patch.object(srv.combo_finder, "generate_combos", side_effect=spy), \
+                 mock.patch.object(srv, "_build_context",
+                                   return_value=_stub_ctx(details, combo_flag)):
+                self.app.post("/api/combo/generate", json={
+                    "anchor_asset_id": "102", "targets": {}})
+        run({"include_unassigned_demand": False})
+        self.assertNotIn(105, called["ids"])
+        run({"include_unassigned_demand": True})
+        self.assertIn(105, called["ids"])
+
 
 class TestUpgradeOverrides(unittest.TestCase):
     def setUp(self):

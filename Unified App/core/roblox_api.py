@@ -127,6 +127,7 @@ class RobloxClient:
                     bundles = data.get('bundles', {})
                     self.rolimons_item_values = {**assets, **bundles}
                     self._details_cache = (now, self.rolimons_item_values)
+                    self._details_fetch_error = ""
                     print(f"[rolimons] fetched {len(self.rolimons_item_values)} item details from Rolimons")
                     return self.rolimons_item_values
                 else:

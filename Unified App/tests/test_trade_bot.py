@@ -80,6 +80,21 @@ class TestTradeBot(_StableTmpTestCase):
         self.assertEqual(svc._pick_ccids(50, 1), ["cc-1"])  # cc-2 on hold
         self.assertIsNone(svc._pick_ccids(50, 2))           # only 1 available
 
+    def test_inventory_keys_are_int_even_when_api_returns_strings(self):
+        # Regression: v2 API sends targetId as STRING; groups use INT keys.
+        # Main.py:381 parity - without the int() conversion every real send
+        # died with "Insufficient available CCIDs".
+        class StrClient(FakeClient):
+            def iter_tradable_items(self, user_id):
+                yield {"itemTarget": {"targetId": "50"},
+                       "collectibleItemInstanceId": "cc-s", "isOnHold": False}
+        svc, _ = self._svc()
+        svc._client_override = None
+        svc.client = StrClient()
+        svc.fetch_own_inventory()
+        self.assertEqual(list(svc.user_ccids.keys()), [50])
+        self.assertEqual(svc.user_ccids[50], [{"ccid": "cc-s"}])
+
     def test_exclusions_filtered_from_pool(self):
         state.add_exclusion("cc-1")
         svc, _ = self._svc()
