@@ -176,13 +176,18 @@ def create_app():
         for size in (2, 3, 4):
             raw = str(targets_raw.get(str(size), "")).strip()
             targets[size] = int(raw) if raw.isdigit() else None
+        # Safety net: a numeric value saved as text (e.g. "70000") must never
+        # reach the finder - int > str raises TypeError and kills generation.
+        max_item_value = cfg_combo.get("max_item_value")
+        if isinstance(max_item_value, str) and max_item_value.strip().isdigit():
+            max_item_value = int(max_item_value.strip())
         raw_results = combo_finder.generate_combos(
             items,
             targets,
             blacklisted_ids=cfg_combo.get("blacklisted_ids"),
             whitelisted_ids=cfg_combo.get("whitelisted_ids"),
             exclude_bundles=exclude_bundles,
-            max_item_value=cfg_combo.get("max_item_value"),
+            max_item_value=max_item_value,
         )
         entry = details.get(str(anchor_id)) or []
         a_name = entry[0] if (len(entry) > 0 and entry[0]) else f"ID:{anchor_id}"

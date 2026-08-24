@@ -101,6 +101,18 @@ class TestComboMarketPool(unittest.TestCase):
         self.assertEqual(captured["max_item_value"], 5000)
         self.assertTrue(captured["exclude_bundles"])
 
+    def test_numeric_string_max_item_value_coerced(self):
+        # Regression: settings editor once saved 70000 as TEXT; int > str
+        # crashed every generate. Route must coerce before the finder.
+        captured = {}
+        def spy(items, *a, **k):
+            captured["miv"] = k.get("max_item_value")
+            return []
+        with mock.patch.object(srv.combo_finder, "generate_combos", side_effect=spy):
+            self._post(combo={"max_item_value": "70000"})
+        self.assertEqual(captured["miv"], 70000)
+        self.assertIsInstance(captured["miv"], int)
+
     def test_no_valued_items_502(self):
         with mock.patch.object(srv, "_build_context",
                                return_value=_stub_ctx({})):

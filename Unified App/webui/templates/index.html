@@ -649,7 +649,8 @@ async function saveSettings(){
     else {
       const raw = el.value.trim();
       if(el.dataset.wasnum==="1"){ if(raw==="") return; v = Number(raw); }
-      else if(el.dataset.wasnull==="1") v = raw==="" ? null : el.value;
+      else if(el.dataset.wasnull==="1")
+        v = raw==="" ? null : (/^-?\d+$/.test(raw) ? Number(raw) : el.value);
       else v = el.value;
     }
     const parts = el.dataset.path.split(".");
