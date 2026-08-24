@@ -334,6 +334,7 @@ function toggleSel(idx, el){
   if(!state.inv[idx].selected){
     const asset = String(state.inv[idx].asset_id);
     state.results = state.results.filter(r=>!(r.path==="downgrade" && String(r.base_id)===asset));
+    noteCombo(state.results.filter(r=>r.path==="downgrade").length);
   }
   el.classList.toggle("selected", state.inv[idx].selected);
   renderCards();
@@ -371,18 +372,20 @@ async function exclRow(idx){
 }
 
 async function runCombo(){
+  if(pendingIdx < 0){ alert("Click an item first"); return; }
+  const anchor = state.inv[pendingIdx].asset_id;
   const targets = {2:$("t2").value,3:$("t3").value,4:$("t4").value};
   for(const v of Object.values(targets)){
     if(v.trim()!=="" && !/^\d+$/.test(v.trim())){ alert("Combo totals must be numbers"); return; }
   }
   const r = await fetch("/api/combo/generate",{method:"POST",
     headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({targets})});
+    body:JSON.stringify({anchor_asset_id:anchor, targets})});
   if(!r.ok){ alert((await r.json()).error||"generation failed"); return; }
   const made = (await r.json()).results.map(x=>({path:"downgrade", base_id:x.base_id, group_name:x.group_name, detail:
     `${x.size}-item | base ${x.base_name} | total ${x.total_value} | ids ${x.item_ids.join(",")}`}));
-  state.results = state.results.filter(x=>x.path!=="downgrade").concat(made);
-  noteCombo(made.length);
+  state.results = state.results.filter(x=>!(x.path==="downgrade" && String(x.base_id)===String(anchor))).concat(made);
+  noteCombo(state.results.filter(x=>x.path==="downgrade").length);
   pendingIdx = -1;
   $("targetModal").classList.remove("open");
 }

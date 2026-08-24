@@ -11,7 +11,8 @@ from flask import Flask, jsonify, request, render_template
 from core import config as core_config
 from core import state
 from gate import ccid_gate
-from finders import combo_finder, upgrade_finder
+from finders import combo_finder, drop_detection, upgrade_finder
+from core.naming import down_name
 from executor.trade_bot import TradeBotService
 
 _lock = threading.Lock()
@@ -133,6 +134,10 @@ def create_app():
     @app.post("/api/combo/generate")
     def combo_generate():
         body = request.get_json(force=True)
+        anchor_id = body.get("anchor_asset_id")
+        if not anchor_id:
+            return jsonify({"error": "no anchor item selected"}), 400
+        anchor_id = int(anchor_id)
         ctx = _build_context()
         details = ctx["client"].fetch_rolimons_item_details() or {}
         if not details:
@@ -141,9 +146,14 @@ def create_app():
         cfg_combo = ctx["cfg"].get("finders", {}).get("combo", {})
         exclude_bundles = bool(cfg_combo.get("exclude_bundles", True))
         pool = upgrade_finder.build_rolimons_pool(details, exclude_bundles=exclude_bundles)
-        # Original Downgrade Maker semantics restored: EVERY valued Rolimons item
-        # is a candidate (Rolimons values sit in ~500/1000 steps, so exact-sum
-        # targets hit). No RAP substitution; clicked cards are display-only.
+        pool.pop(anchor_id, None)  # the anchor is what you GIVE, never part of its own receive combos
+        dd = cfg_combo.get("drop_detection") or {}
+        if dd.get("enabled"):
+            pool = drop_detection.apply_drop_detection(
+                items=pool, dd_config=dd,
+                already_blacklisted=set(cfg_combo.get("blacklisted_ids") or []))
+        # Receive-side candidates: EVERY valued Rolimons item (values sit in
+        # ~500/1000 steps so exact-sum targets hit). No RAP substitution.
         items = [
             {"id": v["id"], "name": v["name"], "acronym": v.get("acronym") or "",
              "value_typed": v["value"]}
@@ -156,7 +166,7 @@ def create_app():
         for size in (2, 3, 4):
             raw = str(targets_raw.get(str(size), "")).strip()
             targets[size] = int(raw) if raw.isdigit() else None
-        results = combo_finder.generate_combos(
+        raw_results = combo_finder.generate_combos(
             items,
             targets,
             blacklisted_ids=cfg_combo.get("blacklisted_ids"),
@@ -164,6 +174,21 @@ def create_app():
             exclude_bundles=exclude_bundles,
             max_item_value=cfg_combo.get("max_item_value"),
         )
+        entry = details.get(str(anchor_id)) or []
+        a_name = entry[0] if (len(entry) > 0 and entry[0]) else f"ID:{anchor_id}"
+        a_acr = (entry[1] if len(entry) > 1 else "") or ""
+        ranks = {}
+        results = []
+        for r in raw_results:
+            ranks[r["size"]] = ranks.get(r["size"], 0) + 1
+            results.append({
+                "group_name": down_name({"name": a_name, "acronym": a_acr}, ranks[r["size"]]),
+                "size": r["size"],
+                "item_ids": r["item_ids"],
+                "base_id": anchor_id,
+                "base_name": a_name,
+                "total_value": r["total_value"],
+            })
         return jsonify({"results": results})
 
     @app.post("/api/upgrade/generate")

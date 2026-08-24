@@ -38,11 +38,16 @@ class TestComboMarketPool(unittest.TestCase):
     def tearDown(self):
         srv._ctx.clear()
 
-    def _post(self, combo=None, targets=None):
+    def _post(self, combo=None, targets=None, anchor="102"):
         with mock.patch.object(srv, "_build_context",
                                return_value=_stub_ctx(_DETAILS, combo)):
             return self.app.post("/api/combo/generate",
-                                 json={"targets": targets or {"2": "350"}})
+                                 json={"anchor_asset_id": anchor,
+                                       "targets": targets or {"2": "350"}})
+
+    def test_no_anchor_400(self):
+        r = self.app.post("/api/combo/generate", json={"targets": {"2": "350"}})
+        self.assertEqual(r.status_code, 400)
 
     def test_market_pool_values_only(self):
         called = {}
@@ -51,11 +56,14 @@ class TestComboMarketPool(unittest.TestCase):
             called["items"] = items
             return real(items, *a, **k)
         with mock.patch.object(srv.combo_finder, "generate_combos", side_effect=spy):
-            r = self._post(targets={"2": "350"})
+            r = self._post(targets={"2": "350"})       # anchor=Beta(unvalued): fine
         self.assertEqual(r.status_code, 200)
-        self.assertTrue(r.get_json()["results"])          # Alpha(250)+Gamma(100)=350
+        results = r.get_json()["results"]
+        self.assertTrue(results)                        # Alpha(250)+Gamma(100)=350
+        self.assertTrue(all(x["base_id"] == 102 for x in results))
+        self.assertTrue(all(x["group_name"].startswith("DownBET") for x in results))
         ids = sorted(i["id"] for i in called["items"])
-        self.assertEqual(ids, [101, 103])                 # 102 unvalued -> excluded
+        self.assertEqual(ids, [101, 103])               # 102 unvalued AND is the anchor
         self.assertTrue(all(i["value_typed"] > 0 for i in called["items"]))
 
     def test_rap_never_substituted(self):
@@ -64,7 +72,7 @@ class TestComboMarketPool(unittest.TestCase):
             called["ids"] = [i["id"] for i in items]
             return []
         with mock.patch.object(srv.combo_finder, "generate_combos", side_effect=spy):
-            self._post()
+            self._post(anchor="101")                    # anchor Alpha -> Beta stays out
         self.assertNotIn(102, called["ids"])              # Beta has RAP 90 but no value
 
     def test_posted_items_ignored(self):
@@ -76,9 +84,10 @@ class TestComboMarketPool(unittest.TestCase):
                                return_value=_stub_ctx(_DETAILS)), \
              mock.patch.object(srv.combo_finder, "generate_combos", side_effect=spy):
             r = self.app.post("/api/combo/generate", json={
+                "anchor_asset_id": "103",
                 "items": [{"id": "garbage"}], "targets": {}})
         self.assertEqual(r.status_code, 200)
-        self.assertGreater(called["n"], 1)                # pool built from market, not body
+        self.assertEqual(called["n"], 1)                  # market pool minus anchor(103) minus unvalued(102) -> [101]
 
     def test_config_filters_wired(self):
         captured = {}
@@ -95,7 +104,8 @@ class TestComboMarketPool(unittest.TestCase):
     def test_no_valued_items_502(self):
         with mock.patch.object(srv, "_build_context",
                                return_value=_stub_ctx({})):
-            r = self.app.post("/api/combo/generate", json={"targets": {}})
+            r = self.app.post("/api/combo/generate", json={"anchor_asset_id": "101",
+                                                           "targets": {}})
         self.assertEqual(r.status_code, 502)
 
 

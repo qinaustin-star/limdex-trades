@@ -27,7 +27,15 @@ _DEFAULTS = {
         "last_online_max_days": 14,
     },
     "finders": {
-        "combo": {},
+        "combo": {
+            "drop_detection": {
+                "enabled": True,
+                "drop_whitelist": [],
+                "max_value_threshold": 100000,
+                "price_ranges": {"0-5000": 50, "5001-20000": 100, "20001-100000": 200},
+                "log_file": "dropped_items_combo.txt",
+            },
+        },
         "upgrade": {
             "robux": 0,
             "robux_group_amount": 10,
