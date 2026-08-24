@@ -153,14 +153,14 @@ tr.row-excluded td { opacity:.4; }
     <div id="reviewList"></div>
     <div class="row" style="margin-top:12px">
       <button class="btn btn-ghost" onclick="addCustomTrade()">+ Add custom trade</button>
-      <button class="btn btn-primary" onclick="queueAll()">Queue all</button>
+      <button class="btn btn-primary" onclick="queueAll()">Save</button>
     </div>
     <div class="nav"><button class="btn btn-ghost" onclick="show(2)">Back</button></div>
   </section>
 
   <!-- STEP 4: queue -->
   <section class="view" id="v4">
-    <h2>Step 4 &mdash; Queue</h2>
+    <h2>Step 4 &mdash; Saved trades</h2>
     <p class="hint">Persisted locally; survives restarts.</p>
     <div id="queueList"></div>
     <div class="row" style="margin-top:12px">
@@ -226,7 +226,7 @@ function numOnly(e){
   return /^[0-9]$/.test(e.key) || ["Backspace","Delete","ArrowLeft","ArrowRight","Tab"].includes(e.key);
 }
 
-const STEPS = ["Downgrade","Upgrade","Review","Queue","Send"];
+const STEPS = ["Downgrade","Upgrade","Review","Saved trades","Send"];
 function renderSteps(cur){
   $("steps").innerHTML = STEPS.map((s,i)=>
     `<span class="step-tab ${i+1===cur?'active':i+1<cur?'done':''}">${i+1} ${s}</span>`).join("");
@@ -447,6 +447,7 @@ async function saveQueue(){
   const r = await fetch("/api/queue",{method:"POST",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({queue:state.queue})});
   if(!r.ok) alert("Saving queue failed (HTTP "+r.status+")");
+  return r.ok;
 }
 async function loadQueue(){
   const r = await fetch("/api/queue");
@@ -455,9 +456,19 @@ async function loadQueue(){
     <div class="trade-row"><span class="tname">${esc(t.group_name)}</span>
       <div class="tdetail">${esc(t.detail)}</div>
       <button class="btn btn-ghost" onclick="state.queue.splice(${i},1);saveQueue();loadQueue()">remove</button>
-    </div>`).join("") || '<p class="hint">Queue empty.</p>';
+    </div>`).join("") || '<p class="hint">Nothing saved yet.</p>';
 }
-async function clearQueue(){ state.queue=[]; await saveQueue(); loadQueue(); }
+async function clearQueue(){
+  state.queue=[];
+  const ok = await saveQueue();
+  if(!ok) return;
+  state.results=[];
+  pendingIdx=-1;
+  $("targetModal").classList.remove("open");
+  noteCombo(0); noteUpgrade(0);
+  for(const i of state.inv) i.selected=false;
+  renderCards(); renderReview(); loadQueue();
+}
 
 /* ---- send ---- */
 async function startSend(){
