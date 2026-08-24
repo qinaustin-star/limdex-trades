@@ -20,7 +20,6 @@ from .config import data_dir
 SENT_TRADES_FILE = "sent_trades.json"
 TRADE_GROUPS_FILE = "trade_groups.json"
 QUEUE_FILE = "queue.json"
-EXCLUSIONS_FILE = "exclusions.json"
 
 _SCHEMA_VERSION = 1
 
@@ -121,29 +120,27 @@ def save_queue(entries, path=None):
 
 
 # ---------------------------------------------------------------------------
-# exclusions.json - {"schema_version":1,"excluded_ccids":[...]}
+# session exclusions - in-memory ONLY (die with the process, never persisted).
+# Two independent sets:
+#   session_upgrade_ccids - copies excluded from UPGRADE generation
+#   session_hard_ccids    - copies hard-blacklisted from being OFFERED at all
+# (replaces the old persisted exclusions.json store)
 # ---------------------------------------------------------------------------
 
-def load_exclusions(path=None):
-    doc = _read_versioned(path or store_path(EXCLUSIONS_FILE), "excluded_ccids", [])
-    return set(doc["excluded_ccids"])
+session_upgrade_ccids: set = set()
+session_hard_ccids: set = set()
 
 
-def save_exclusions(excluded, path=None):
-    path = path or store_path(EXCLUSIONS_FILE)
-    _write_atomic(path, {"schema_version": _SCHEMA_VERSION,
-                         "excluded_ccids": sorted(excluded)})
+def toggle_session_ccid(scope, ccid, excluded):
+    """scope: 'upgrade' | 'hard'. Returns the updated set."""
+    target = session_upgrade_ccids if scope == "upgrade" else session_hard_ccids
+    if excluded:
+        target.add(str(ccid))
+    else:
+        target.discard(str(ccid))
+    return target
 
 
-def add_exclusion(ccid, path=None):
-    excluded = load_exclusions(path)
-    excluded.add(str(ccid))
-    save_exclusions(excluded, path)
-    return excluded
-
-
-def remove_exclusion(ccid, path=None):
-    excluded = load_exclusions(path)
-    excluded.discard(str(ccid))
-    save_exclusions(excluded, path)
-    return excluded
+def clear_session_exclusions():
+    session_upgrade_ccids.clear()
+    session_hard_ccids.clear()

@@ -190,8 +190,9 @@ class TradeBotService:
         self.print(f"Fetched inventory: {sum(len(v) for v in self.user_ccids.values())} instances")
 
     def filter_blacklisted_ccids(self):
-        """Gate exclusions + legacy Trade Bot blacklist file, removed from offering pool."""
-        blacklisted = set(state.load_exclusions())
+        """Session hard-blacklist (Blacklist page / send-strip X) + legacy Trade Bot
+        blacklist file, removed from the offering pool entirely."""
+        blacklisted = set(state.session_hard_ccids)
         legacy = state.store_path("blacklisted_ccids.json")
         try:
             if os.path.exists(legacy):
