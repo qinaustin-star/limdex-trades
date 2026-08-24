@@ -197,6 +197,24 @@ class TestScanInventory(StableTmpTestCase):
                                 blacklisted_ccids=set(), whitelisted_ccids={"cc2"})
         self.assertEqual(inv, [1])
 
+    def test_include_on_hold_toggle(self):
+        pages = [[
+            {"collectibleItemInstanceId": "cc2", "itemTarget": {"targetId": "1"},
+             "itemName": "Alpha", "isOnHold": True},
+            {"collectibleItemInstanceId": "cc3", "itemTarget": {"targetId": "3"},
+             "itemName": "Gamma", "isOnHold": True},
+        ]]
+        # toggle off (default): held+unwhitelisted excluded, whitelist override intact
+        inv = uf.scan_inventory(self.FakeClient(pages), 1234567890, _pool(),
+                                blacklisted_ccids=set(),
+                                whitelisted_ccids={"cc2"})
+        self.assertEqual(inv, [1])
+        # toggle on: everything usable
+        inv = uf.scan_inventory(self.FakeClient(pages), 1234567890, _pool(),
+                                blacklisted_ccids=set(),
+                                whitelisted_ccids=set(), include_on_hold=True)
+        self.assertEqual(inv, [1, 3])
+
 
 class TestGenerateEndToEnd(StableTmpTestCase):
     class FakeClient:

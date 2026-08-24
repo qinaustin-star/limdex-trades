@@ -489,8 +489,11 @@ def build_rolimons_pool(details, exclude_bundles=True):
 
 
 def scan_inventory(client, user_id, rolimons_items, blacklisted_ccids,
-                   whitelisted_ccids, verbose=False):
+                   whitelisted_ccids, verbose=False, include_on_hold=False):
     """Source get_user_collectibles (lines 257-342) via the shared paginator.
+
+    include_on_hold=True treats held copies as usable (whitelisted_ccids keep
+    their original per-copy hold-override meaning regardless of the flag).
 
     Returns the eligible inventory list (one entry per usable instance).
     """
@@ -524,9 +527,10 @@ def scan_inventory(client, user_id, rolimons_items, blacklisted_ccids,
         asset_total_counts[mapped_asset_id] = asset_total_counts.get(mapped_asset_id, 0) + 1
 
         if is_on_hold:
-            if ccid and ccid in whitelisted_ccids:
+            if (include_on_hold or (ccid and ccid in whitelisted_ccids)):
                 if verbose:
-                    print(f"  Item {mapped_asset_id} (CCID: {ccid}) is on hold but whitelisted. Ignoring hold.")
+                    reason = "included by toggle" if include_on_hold else "whitelisted. Ignoring hold."
+                    print(f"  Item {mapped_asset_id} (CCID: {ccid}) is on hold but {reason}")
             else:
                 asset_hold_counts[mapped_asset_id] = asset_hold_counts.get(mapped_asset_id, 0) + 1
 
@@ -566,6 +570,7 @@ def generate_upgrades(client, ucfg, user_id, excluded_ccids=None, verbose=False,
     inventory = scan_inventory(
         client, user_id, rolimons_items,
         blacklisted_ccids, set(ucfg.get("whitelisted_ccids", [])), verbose,
+        include_on_hold=bool(ucfg.get("include_on_hold", False)),
     )
     print(f"Found {len(inventory)} eligible items in inventory.")
 
