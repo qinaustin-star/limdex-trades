@@ -109,7 +109,9 @@ tr.row-excluded td { opacity:.4; }
 .setrow { display:flex; align-items:center; gap:10px; margin:6px 0; }
 .setrow label { min-width:220px; font-size:13px; color:var(--muted); word-break:break-all; }
 .setrow input[type=text], .setrow textarea { flex:1; background:var(--bg2); color:var(--text);
-  border:1px solid var(--border); border-radius:6px; padding:5px 8px; font-family:var(--mono); font-size:12px; }; margin-top:22px; }
+  border:1px solid var(--border); border-radius:6px; padding:5px 8px; font-family:var(--mono); font-size:12px; }
+.rngrow input[data-kind="range"] { width:110px; flex:0 0 auto; }
+.rngrow input.rbuf { width:80px; flex:0 0 auto; }
   </style>
 </head>
 <body>
@@ -553,11 +555,32 @@ const SET_LABELS = {
 function setGet(path){
   return path.split(".").reduce((o,k)=>(o==null?undefined:o[k]), state.settingsCfg);
 }
+function addRangeRow(){
+  const host = document.querySelector("#settingsBody #rangeRows");
+  if(!host) return;
+  host.insertAdjacentHTML("beforeend", rangeRow("", ""));
+}
+function rangeRow(range, buf){
+  return `<div class="setrow rngrow"><label>Buffer for <input type="text" data-kind="range" value="${esc(range)}"></label>
+    <input class="rbuf" type="text" data-kind="buffer" placeholder="buffer" value="${esc(buf)}">
+    <button class="btn btn-ghost" onclick="this.closest('.rngrow').remove()">X</button></div>`;
+}
 function openSettings(){
   fetch("/api/config?full=1").then(r=>r.json()).then(cfg=>{
     state.settingsCfg = cfg;
     $("settingsBody").innerHTML = SET_GROUPS.map(([title, paths])=>
-      `<details open><summary>${esc(title)}</summary>${paths.map(p=>editor(p, setGet(p))).join("")}</details>`
+      `<details open><summary>${esc(title)}</summary>${paths.map(p=>{
+        if(p==="drop_detection.price_ranges"){
+          const pr = setGet(p) || {};
+          const rows = Object.entries(pr).map(([k,v])=>{
+            const m = k.split("-"); return {lo:Number(m[0]), hi:Number(m[1]), buf:v};
+          }).sort((a,b)=>a.lo-b.lo)
+            .map(r=>rangeRow(`${r.lo}-${r.hi}`, String(r.buf))).join("");
+          return `<div id="rangeRows">${rows}</div>
+            <div class="setrow"><label></label><button class="btn btn-ghost" onclick="addRangeRow()">+ Add range</button></div>`;
+        }
+        return editor(p, setGet(p));
+      }).join("")}</details>`
     ).join("");
     $("settingsStatus").textContent = "";
     $("settingsOverlay").classList.add("open");
@@ -578,7 +601,27 @@ function editor(path, val){
 }
 async function saveSettings(){
   const root = JSON.parse(JSON.stringify(state.settingsCfg));
+  const rngRows = [...document.querySelectorAll("#settingsBody .rngrow")];
+  if(rngRows.length){
+    const pr = {};
+    for(const row of rngRows){
+      const range = row.querySelector('[data-kind="range"]').value.trim();
+      const buf   = row.querySelector('[data-kind="buffer"]').value.trim();
+      if(range==="" && buf==="") continue;
+      const m = range.split("-");
+      const lo = Number(m[0]), hi = m.length===2 ? Number(m[1]) : NaN;
+      if(!Number.isInteger(lo) || !Number.isInteger(hi) ||
+         !Number.isInteger(Number(buf)) || lo > hi){
+        alert("Bad buffer range: \""+range+" "+buf+"\" (use LOW-HIGH plus an integer buffer)");
+        return;
+      }
+      pr[lo+"-"+hi] = Number(buf);
+    }
+    let dd = root.drop_detection || (root.drop_detection = {});
+    dd.price_ranges = pr;
+  }
   document.querySelectorAll("#settingsBody [data-path]").forEach(el=>{
+    if(!el.dataset.path) return;
     let v;
     if(el.dataset.kind==="bool") v = el.checked;
     else if(el.dataset.kind==="array") v = el.value.split("\n").map(s=>s.trim()).filter(Boolean).map(s=>/^-?\d+$/.test(s)?Number(s):s);
