@@ -527,7 +527,7 @@ const SET_LABELS = {
   "drop_detection.max_value_threshold":"Only check items under this value",
   "drop_detection.price_ranges":"Tolerance by value range",
   "finders.combo.blacklisted_ids":"Never receive these item ids",
-  "finders.combo.whitelisted_ids":"Always allow these item ids",
+  "finders.combo.whitelisted_ids":"Only make combos WITH these item ids (blank = all valued)",
   "finders.combo.max_item_value":"Max single received item value (blank = no limit)",
   "finders.combo.exclude_bundles":"Exclude bundles",
   "finders.upgrade.robux":"Robux you offer",
@@ -572,7 +572,7 @@ function openSettings(){
   fetch("/api/config?full=1").then(r=>r.json()).then(cfg=>{
     state.settingsCfg = cfg;
     $("settingsBody").innerHTML = SET_GROUPS.map(([title, paths])=>
-      `<details open><summary>${esc(title)}</summary>${paths.map(p=>{
+      `<details><summary>${esc(title)}</summary>${paths.map(p=>{
         if(p==="drop_detection.price_ranges"){
           const pr = setGet(p) || {};
           const rows = Object.entries(pr).map(([k,v])=>{
