@@ -93,7 +93,8 @@ def create_app():
             ctx = _build_context()
             cfg = ctx["cfg"]
             cred_changed = False
-            for section in ("trading_limits", "delays", "filters", "finders", "discord", "app"):
+            for section in ("trading_limits", "delays", "filters", "finders",
+                            "discord", "app", "drop_detection"):
                 if section in body:
                     cfg[section].update(body[section])
             # credentials/rolimons: empty string or null = leave unchanged (never wipe cookie)
@@ -147,7 +148,7 @@ def create_app():
         exclude_bundles = bool(cfg_combo.get("exclude_bundles", True))
         pool = upgrade_finder.build_rolimons_pool(details, exclude_bundles=exclude_bundles)
         pool.pop(anchor_id, None)  # the anchor is what you GIVE, never part of its own receive combos
-        dd = cfg_combo.get("drop_detection") or {}
+        dd = ctx["cfg"].get("drop_detection") or cfg_combo.get("drop_detection") or {}
         if dd.get("enabled"):
             pool = drop_detection.apply_drop_detection(
                 items=pool, dd_config=dd,
@@ -196,7 +197,10 @@ def create_app():
         body = request.get_json(force=True)
         user_id = int(body["user_id"])
         ctx = _build_context()
-        ucfg = ctx["cfg"]["finders"]["upgrade"]
+        ucfg = dict(ctx["cfg"]["finders"]["upgrade"])
+        # drop detection is a shared top-level block now (legacy finder-level kept as fallback)
+        ucfg["drop_detection"] = (ctx["cfg"].get("drop_detection")
+                                  or ucfg.get("drop_detection") or {})
         excluded = state.load_exclusions()
         results = upgrade_finder.generate_upgrades(
             ctx["client"], ucfg, user_id, excluded_ccids=excluded,

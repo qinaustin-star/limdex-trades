@@ -26,16 +26,14 @@ _DEFAULTS = {
         "owned_since_max_days": 90,
         "last_online_max_days": 14,
     },
+    "drop_detection": {
+        "enabled": True,
+        "drop_whitelist": [],
+        "max_value_threshold": 100000,
+        "price_ranges": {"0-5000": 50, "5001-20000": 100, "20001-100000": 200},
+    },
     "finders": {
-        "combo": {
-            "drop_detection": {
-                "enabled": True,
-                "drop_whitelist": [],
-                "max_value_threshold": 100000,
-                "price_ranges": {"0-5000": 50, "5001-20000": 100, "20001-100000": 200},
-                "log_file": "dropped_items_combo.txt",
-            },
-        },
+        "combo": {},
         "upgrade": {
             "robux": 0,
             "robux_group_amount": 10,
@@ -50,13 +48,6 @@ _DEFAULTS = {
             "max_target_value": 60000,
             "prioritize_rap_over_demand": False,
             "max_item_percentage": 70,
-            "drop_detection": {
-                "enabled": True,
-                "drop_whitelist": [],
-                "max_value_threshold": 100000,
-                "price_ranges": {"0-5000": 50, "5001-20000": 100, "20001-100000": 200},
-                "log_file": "dropped_items.txt",
-            },
         },
     },
     "discord": {"webhook_url": ""},
@@ -123,7 +114,7 @@ def migrate(sources):
             if key in um:
                 up[key] = um[key]
         if "drop_detection" in um:
-            up["drop_detection"] = _deep_merge(up["drop_detection"], um["drop_detection"])
+            cfg["drop_detection"] = _deep_merge(cfg["drop_detection"], um["drop_detection"])
         if um.get("user_id"):
             cfg["app"]["user_id"] = um["user_id"]
         # ROBLOSECURITY_COOKIE intentionally NOT copied: credentials.roblox_cookie
@@ -163,18 +154,20 @@ class ConfigError(Exception):
 def ensure_ready(force=False):
     """Create data\\config.json on first run; return loaded config dict.
 
-    Idempotent: existing file is returned untouched unless force=True.
+    Existing files are deep-merged over defaults so NEW default keys appear
+    on old installs (missing keys filled in, saved values never clobbered).
     Corrupt existing JSON raises ConfigError without writing anything.
     """
     path = config_path()
     if os.path.isfile(path) and not force:
         try:
-            return _read_json(path)
+            loaded = _read_json(path)
         except (json.JSONDecodeError, OSError) as e:
             raise ConfigError(
                 f"Existing config at {path} is unreadable ({e}). "
                 f"Fix or delete it manually; nothing was overwritten."
             )
+        return _upgrade_loaded(loaded)
 
     cfg, warnings = migrate(discover_sources())
     tmp = path + ".tmp"
@@ -184,6 +177,22 @@ def ensure_ready(force=False):
     for w in warnings:
         print(f"[config] {w}")
     return cfg
+
+
+def _upgrade_loaded(cfg):
+    """Fill in new default keys + hoist legacy drop_detection blocks."""
+    if not isinstance(cfg, dict):
+        cfg = {}
+    base = _DEFAULTS
+    legacy = (
+        cfg.get("finders", {}).get("combo", {}).get("drop_detection")
+        or cfg.get("finders", {}).get("upgrade", {}).get("drop_detection")
+    )
+    if legacy and not isinstance(cfg.get("drop_detection"), dict):
+        # old install: finder-level block becomes the shared root default
+        base = json.loads(json.dumps(_DEFAULTS))
+        base["drop_detection"] = _deep_merge(_DEFAULTS["drop_detection"], legacy)
+    return _deep_merge(base, cfg)
 
 
 def save_config(cfg):

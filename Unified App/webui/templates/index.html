@@ -103,6 +103,9 @@ tr.row-excluded td { opacity:.4; }
 #settingsOverlay .modal { width:min(900px,92vw); max-height:86vh; overflow-y:auto; text-align:left; }
 #settingsOverlay fieldset { border:1px solid var(--border); border-radius:8px; margin:10px 0; padding:10px; }
 #settingsOverlay fieldset legend { padding:0 6px; color:var(--muted); font-size:12px; }
+#settingsOverlay details { border:1px solid var(--border); border-radius:8px; margin:8px 0; padding:6px 12px; }
+#settingsOverlay summary { cursor:pointer; font-weight:600; padding:4px 0; color:var(--accent); }
+#settingsOverlay .setrow input[type="checkbox"] { width:20px; height:20px; accent-color:var(--accent); }
 .setrow { display:flex; align-items:center; gap:10px; margin:6px 0; }
 .setrow label { min-width:220px; font-size:13px; color:var(--muted); word-break:break-all; }
 .setrow input[type=text], .setrow textarea { flex:1; background:var(--bg2); color:var(--text);
@@ -486,29 +489,78 @@ function fmt(n){ return (n===null||n===undefined||n===-1||n==="-1") ? "-" : Numb
 renderSteps(1);
 
 /* ---- settings editor ---- */
+const SET_GROUPS = [
+  ["Roblox", ["app.user_id"]],
+  ["Credentials", ["credentials.roblox_cookie","credentials.opt_secret","credentials.roblox_cloud_api_key","rolimons.roli_data","rolimons.roli_verification"]],
+  ["Discord", ["discord.webhook_url"]],
+  ["Drop detection", ["drop_detection.enabled","drop_detection.drop_whitelist","drop_detection.max_value_threshold","drop_detection.price_ranges"]],
+  ["Downgrade", ["finders.combo.blacklisted_ids","finders.combo.whitelisted_ids","finders.combo.max_item_value","finders.combo.exclude_bundles"]],
+  ["Upgrade", ["finders.upgrade.robux","finders.upgrade.robux_group_amount","finders.upgrade.robux_tolerance_pct","finders.upgrade.upgrade_targets","finders.upgrade.blacklisted_ids","finders.upgrade.blacklisted_ccids","finders.upgrade.whitelisted_ids","finders.upgrade.whitelisted_ccids","finders.upgrade.include_unassigned_demand","finders.upgrade.exclude_bundles","finders.upgrade.max_target_value","finders.upgrade.prioritize_rap_over_demand","finders.upgrade.max_item_percentage"]],
+  ["Sender", ["trading_limits.only_one_trade_per_tradegroup","trading_limits.max_trades_sent","delays.start_time_delay_minutes","delays.between_trade_types_seconds","delays.between_users_seconds","filters.owned_since_min_days","filters.owned_since_max_days","filters.last_online_max_days"]]
+];
+const SET_LABELS = {
+  "app.user_id":"Roblox USERID",
+  "credentials.roblox_cookie":"Roblox cookie (.ROBLOSECURITY)",
+  "credentials.opt_secret":"2FA secret (opt_secret)",
+  "credentials.roblox_cloud_api_key":"Cloud API key",
+  "rolimons.roli_data":"Rolimons _RoliData",
+  "rolimons.roli_verification":"Rolimons _RoliVerification",
+  "discord.webhook_url":"Discord webhook URL",
+  "drop_detection.enabled":"Enabled",
+  "drop_detection.drop_whitelist":"Whitelist (never dropped)",
+  "drop_detection.max_value_threshold":"Only check items under this value",
+  "drop_detection.price_ranges":"Tolerance by value range",
+  "finders.combo.blacklisted_ids":"Never receive these item ids",
+  "finders.combo.whitelisted_ids":"Always allow these item ids",
+  "finders.combo.max_item_value":"Max single received item value",
+  "finders.combo.exclude_bundles":"Exclude bundles",
+  "finders.upgrade.robux":"Robux you offer",
+  "finders.upgrade.robux_group_amount":"Robux group size",
+  "finders.upgrade.robux_tolerance_pct":"Robux tolerance %",
+  "finders.upgrade.upgrade_targets":"Upgrade targets (% windows)",
+  "finders.upgrade.blacklisted_ids":"Never give these item ids",
+  "finders.upgrade.blacklisted_ccids":"Never give these copies (CCIDs)",
+  "finders.upgrade.whitelisted_ids":"Prefer giving these item ids",
+  "finders.upgrade.whitelisted_ccids":"Prefer giving these copies (CCIDs)",
+  "finders.upgrade.include_unassigned_demand":"Include demand -1 items",
+  "finders.upgrade.exclude_bundles":"Exclude bundles",
+  "finders.upgrade.max_target_value":"Max target value",
+  "finders.upgrade.prioritize_rap_over_demand":"Prioritize RAP over demand",
+  "finders.upgrade.max_item_percentage":"Max single item % of trade",
+  "trading_limits.only_one_trade_per_tradegroup":"One trade per group",
+  "trading_limits.max_trades_sent":"Max trades sent per run",
+  "delays.start_time_delay_minutes":"Start delay (minutes)",
+  "delays.between_trade_types_seconds":"Delay between trade types (s)",
+  "delays.between_users_seconds":"Delay between users (s)",
+  "filters.owned_since_min_days":"Owned at least (days)",
+  "filters.owned_since_max_days":"Owned at most (days)",
+  "filters.last_online_max_days":"Last online within (days)"
+};
+function setGet(path){
+  return path.split(".").reduce((o,k)=>(o==null?undefined:o[k]), state.settingsCfg);
+}
 function openSettings(){
   fetch("/api/config?full=1").then(r=>r.json()).then(cfg=>{
     state.settingsCfg = cfg;
-    $("settingsBody").innerHTML = editor("", cfg);
+    $("settingsBody").innerHTML = SET_GROUPS.map(([title, paths])=>
+      `<details open><summary>${esc(title)}</summary>${paths.map(p=>editor(p, setGet(p))).join("")}</details>`
+    ).join("");
     $("settingsStatus").textContent = "";
     $("settingsOverlay").classList.add("open");
   });
 }
 function closeSettings(){ $("settingsOverlay").classList.remove("open"); }
 function editor(path, val){
+  const label = esc(SET_LABELS[path] || path.split(".").pop());
   if(typeof val === "boolean")
-    return `<div class="setrow"><label>${path||"value"}</label><input type="checkbox" data-path="${path}" data-kind="bool" ${val?"checked":""}></div>`;
+    return `<div class="setrow"><label>${label}</label><input type="checkbox" data-path="${path}" data-kind="bool" ${val?"checked":""}></div>`;
   if(Array.isArray(val))
-    return `<div class="setrow"><label>${path}</label><textarea rows="3" data-path="${path}" data-kind="array" placeholder="one per line">${esc(val.join("\n"))}</textarea></div>`;
+    return `<div class="setrow"><label>${label}</label><textarea rows="3" data-path="${path}" data-kind="array" placeholder="one per line">${esc(val.join("\n"))}</textarea></div>`;
   if(val && typeof val === "object"){
     const entries = Object.entries(val).filter(([k])=>k!=="schema_version");
-    const leaves = entries.filter(([k,v])=>!(v && typeof v==="object" && !Array.isArray(v)));
-    const kids   = entries.filter(([k,v])=>(v && typeof v==="object" && !Array.isArray(v)));
-    let html = leaves.map(([k,v])=>editor(path?path+"."+k:k, v)).join("");
-    html += kids.map(([k,v])=>`<fieldset><legend>${esc(k)}</legend>${editor(path?path+"."+k:k, v)}</fieldset>`).join("");
-    return html;
+    return entries.map(([k,v])=>editor(path?path+"."+k:k, v)).join("");
   }
-  return `<div class="setrow"><label>${path}</label><input type="text" data-path="${path}" data-kind="scalar" data-wasnum="${typeof val==="number"?1:0}" value="${esc(String(val ?? ""))}"></div>`;
+  return `<div class="setrow"><label>${label}</label><input type="text" data-path="${path}" data-kind="scalar" data-wasnum="${typeof val==="number"?1:0}" value="${esc(String(val ?? ""))}"></div>`;
 }
 async function saveSettings(){
   const root = JSON.parse(JSON.stringify(state.settingsCfg));

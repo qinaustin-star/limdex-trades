@@ -53,7 +53,7 @@ class TestMigration(unittest.TestCase):
         up = cfg["finders"]["upgrade"]
         self.assertEqual(up["blacklisted_ccids"], ["00000000-0000-4000-8000-000000000001"])
         self.assertEqual(up["max_item_percentage"], 70)
-        self.assertEqual(up["drop_detection"]["price_ranges"]["0-5000"], 50)
+        self.assertEqual(cfg["drop_detection"]["price_ranges"]["0-5000"], 50)
         self.assertEqual(cfg["app"]["user_id"], 1234567890)
         self.assertNotIn("google_sheets", cfg)
         self.assertNotIn("sharking_mode", cfg)
@@ -106,6 +106,32 @@ class TestEnsureReady(unittest.TestCase):
         cfg["trading_limits"]["max_trades_sent"] = 42
         config.save_config(cfg)
         self.assertEqual(config.ensure_ready()["trading_limits"]["max_trades_sent"], 42)
+
+    def test_old_config_gains_new_defaults_and_hoists_drop_detection(self):
+        path = config.config_path()
+        old = {
+            "schema_version": 1,
+            "credentials": {"roblox_cookie": "KEEP"},
+            "finders": {
+                "combo": {"drop_detection": {"enabled": False,
+                                              "price_ranges": {"0-5000": 77}}},
+                "upgrade": {},
+            },
+            "app": {"user_id": 7},
+        }
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(old, f)
+        cfg = config.ensure_ready()
+        # saved values survive
+        self.assertEqual(cfg["credentials"]["roblox_cookie"], "KEEP")
+        self.assertEqual(cfg["app"]["user_id"], 7)
+        # new default keys appear (S1 merge)
+        self.assertIn("drop_detection", cfg)
+        self.assertEqual(cfg["finders"]["upgrade"]["max_target_value"], 60000)
+        # legacy finder-level drop_detection hoisted to shared root
+        self.assertFalse(cfg["drop_detection"]["enabled"])
+        self.assertEqual(cfg["drop_detection"]["price_ranges"]["0-5000"], 77)
+        self.assertNotIn("drop_detection", cfg["finders"]["upgrade"])
 
 
 if __name__ == "__main__":
