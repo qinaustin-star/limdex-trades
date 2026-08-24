@@ -123,15 +123,20 @@ def create_app():
             instances = ccid_gate.fetch_instances(ctx["client"], user_id)
         except Exception as e:
             return jsonify({"error": f"fetch failed: {e}"}), 502
-        excluded = state.load_exclusions()
         for inst in instances:
-            inst["excluded"] = inst["ccid"] in excluded
+            inst["upgrade_excluded"] = inst["ccid"] in state.session_upgrade_ccids
+            inst["hard_excluded"] = inst["ccid"] in state.session_hard_ccids
         return jsonify({"instances": instances})
 
     @app.post("/api/gate/exclusion")
     def gate_toggle():
         body = request.get_json(force=True)
-        ccid_gate.set_excluded(body["ccid"], bool(body["excluded"]))
+        scope = body.get("scope", "hard")
+        excluded = bool(body["excluded"])
+        ccids = body.get("ccids") or [body.get("ccid")]
+        for ccid in ccids:
+            if ccid:
+                state.toggle_session_ccid(scope, ccid, excluded)
         return jsonify({"ok": True})
 
     # ---- finders ----
@@ -223,7 +228,7 @@ def create_app():
         # drop detection is a shared top-level block now (legacy finder-level kept as fallback)
         ucfg["drop_detection"] = (ctx["cfg"].get("drop_detection")
                                   or ucfg.get("drop_detection") or {})
-        excluded = state.load_exclusions()
+        excluded = set(state.session_upgrade_ccids)
         results = upgrade_finder.generate_upgrades(
             ctx["client"], ucfg, user_id, excluded_ccids=excluded,
             value_overrides=body.get("value_overrides"))

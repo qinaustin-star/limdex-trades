@@ -1,10 +1,10 @@
-r"""CCID exclusion gate.
+r"""CCID gate: fresh instance fetch with enrichment.
 
-The user-facing purpose (user decision #9/#18 context): UAIDs are not
-compatible with the newer trade APIs - per-instance CCIDs are required to
-exclude specific copies (on-hold ones, rare serials) from finding AND sending.
-The wizard shows this gate fresh before every finder run and again before the
-send pass; previously excluded instances come back pre-checked.
+Session-only exclusion sets live in core.state (session_upgrade_ccids /
+session_hard_ccids) and are toggled by the wizard surfaces; nothing here
+persists. Exclusions never affect downgrade generation (market pool +
+blacklists + drop detection only) - they feed upgrade generation (upgrade set)
+and the offering pool of the sender (hard set).
 """
 
 from core import state
@@ -57,24 +57,14 @@ def fetch_instances(client, user_id):
     return instances
 
 
-def get_excluded_ccids():
-    """Excluded CCID set from the persisted store."""
-    return set(state.load_exclusions())
-
-
-def set_excluded(ccid, excluded):
-    """Add or remove one CCID in the persisted store."""
-    if excluded:
-        state.add_exclusion(ccid)
-    else:
-        state.remove_exclusion(ccid)
+def get_excluded_ccids(scope="hard"):
+    """Session exclusion set ('upgrade' | 'hard'). In-memory only."""
+    return set(state.session_upgrade_ccids if scope == "upgrade"
+               else state.session_hard_ccids)
 
 
 def apply_exclusions(instances, excluded_ccids=None):
-    """Split instances into (kept, excluded) lists.
-
-    Used by both finders (pre-search pool) and the send pass (final strip).
-    """
+    """Split instances into (kept, excluded) lists (explicit set or hard session set)."""
     if excluded_ccids is None:
         excluded_ccids = get_excluded_ccids()
     kept = []
