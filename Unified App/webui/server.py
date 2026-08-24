@@ -268,7 +268,7 @@ def create_app():
 
         downgrade: offer = the anchor copy, require = the received combo pieces.
         upgrade:   offer = given items (+ robux), require = the upgraded-to item.
-        Entries without machine data (hand-typed custom trades) are skipped.
+        custom:    payload carries offer/require/offer_robux directly (popup-built).
         """
         groups = []
         for e in entries or []:
@@ -295,8 +295,18 @@ def create_app():
                         "offer_robux": int(p.get("robux_added") or 0),
                         "require_robux": 0,
                     })
-                else:
-                    print(f"[send] skipping '{name}' (custom trade - no generated payload)")
+                elif path == "custom":
+                    def _qty_map(side):
+                        if isinstance(side, dict):
+                            return {str(int(k)): int(v) for k, v in side.items()}
+                        return {str(int(i)): 1 for i in side}
+                    groups.append({
+                        "name": name,
+                        "offer": _qty_map(p["offer"]),
+                        "require": _qty_map(p["require"]),
+                        "offer_robux": int(p.get("offer_robux") or 0),
+                        "require_robux": 0,
+                    })
             except (KeyError, TypeError, ValueError):
                 print(f"[send] skipping malformed queue entry '{name}'")
         return groups

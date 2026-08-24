@@ -216,7 +216,9 @@ class TestSendStartBridge(unittest.TestCase):
                          "size": 2, "total_value": 350}},
             {"path": "upgrade", "group_name": "UpT1",
              "payload": {"get_id": 555, "give_ids": [101, 102], "robux_added": 30}},
-            {"path": "custom", "group_name": "HandMade", "detail": "custom"},
+            {"path": "custom", "group_name": "HandMade",
+             "payload": {"offer": {"201": 1}, "require": {"202": 1, "203": 2},
+                         "offer_robux": 15}},
         ])
         self._p2.start()
         self._p3 = mock.patch.object(srv.state, "save_trade_groups",
@@ -228,8 +230,8 @@ class TestSendStartBridge(unittest.TestCase):
 
     def test_queue_converts_to_groups_and_starts(self):
         r = self.app.post("/api/send/start", json={"dry_run": True, "max_trades_sent": 5})
-        self.assertEqual(r.get_json(), {"ok": True, "groups": 2})
-        down, up = self.saved
+        self.assertEqual(r.get_json(), {"ok": True, "groups": 3})
+        down, up, custom = self.saved
         self.assertEqual(down, {"name": "DownBET1",
                                 "offer": {"102": 1},
                                 "require": {"101": 1, "103": 1},
@@ -238,6 +240,10 @@ class TestSendStartBridge(unittest.TestCase):
                               "offer": {"101": 1, "102": 1},
                               "require": {"555": 1},
                               "offer_robux": 30, "require_robux": 0})
+        self.assertEqual(custom, {"name": "HandMade",
+                                  "offer": {"201": 1},
+                                  "require": {"202": 1, "203": 2},
+                                  "offer_robux": 15, "require_robux": 0})
         self.assertEqual(self.started["args"], (5, True))
 
 
@@ -332,3 +338,32 @@ class TestQueueWrapper(unittest.TestCase):
     def test_bad_body_400_unchanged(self):
         r = self.app.post("/api/queue", json={"queue": "nope"})
         self.assertEqual(r.status_code, 400)
+
+
+class TestScopedExclusionToggle(unittest.TestCase):
+    """POST /api/gate/exclusion routes into the right session set."""
+
+    def setUp(self):
+        from core import state
+        state.clear_session_exclusions()
+        srv._ctx.clear()
+        self.app = srv.create_app().test_client()
+
+    def tearDown(self):
+        from core import state
+        state.clear_session_exclusions()
+        srv._ctx.clear()
+
+    def test_scope_hard_and_upgrade_and_ccid_list(self):
+        r = self.app.post("/api/gate/exclusion",
+                          json={"ccids": ["a", "b"], "excluded": True, "scope": "upgrade"})
+        self.assertEqual(r.get_json(), {"ok": True})
+        from core import state
+        self.assertEqual(state.session_upgrade_ccids, {"a", "b"})
+        r = self.app.post("/api/gate/exclusion",
+                          json={"ccid": "c", "excluded": True})   # default scope=hard
+        self.assertEqual(r.get_json(), {"ok": True})
+        self.assertEqual(state.session_hard_ccids, {"c"})
+        r = self.app.post("/api/gate/exclusion",
+                          json={"ccids": ["a"], "excluded": False, "scope": "upgrade"})
+        self.assertEqual(state.session_upgrade_ccids, {"b"})

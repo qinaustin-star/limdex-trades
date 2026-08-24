@@ -95,8 +95,9 @@ class TestTradeBot(_StableTmpTestCase):
         self.assertEqual(list(svc.user_ccids.keys()), [50])
         self.assertEqual(svc.user_ccids[50], [{"ccid": "cc-s"}])
 
-    def test_exclusions_filtered_from_pool(self):
-        state.add_exclusion("cc-1")
+    def test_hard_blacklist_filtered_from_pool(self):
+        state.toggle_session_ccid("hard", "cc-1", True)
+        self.addCleanup(state.clear_session_exclusions)
         svc, _ = self._svc()
         svc.fetch_own_inventory()
         svc.filter_blacklisted_ccids()

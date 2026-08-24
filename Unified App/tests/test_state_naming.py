@@ -82,12 +82,17 @@ class TestVersionedStores(_StableTmpTestCase):
         state.save_queue(entries)
         self.assertEqual(state.load_queue(), entries)
 
-    def test_exclusions_add_remove(self):
-        state.add_exclusion("abc-111")
-        state.add_exclusion("def-222")
-        self.assertEqual(state.load_exclusions(), {"abc-111", "def-222"})
-        state.remove_exclusion("abc-111")
-        self.assertEqual(state.load_exclusions(), {"def-222"})
+    def test_session_sets_independent_and_clearable(self):
+        state.toggle_session_ccid("upgrade", "cc-1", True)
+        state.toggle_session_ccid("upgrade", "cc-2", True)
+        state.toggle_session_ccid("hard", "cc-3", True)
+        self.assertEqual(state.session_upgrade_ccids, {"cc-1", "cc-2"})
+        self.assertEqual(state.session_hard_ccids, {"cc-3"})
+        state.toggle_session_ccid("upgrade", "cc-1", False)
+        self.assertEqual(state.session_upgrade_ccids, {"cc-2"})
+        state.clear_session_exclusions()
+        self.assertEqual(state.session_upgrade_ccids, set())
+        self.assertEqual(state.session_hard_ccids, set())
 
     def test_corrupt_versioned_store_returns_default(self):
         path = state.store_path(state.QUEUE_FILE)

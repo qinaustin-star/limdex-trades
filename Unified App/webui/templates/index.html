@@ -138,8 +138,9 @@ tr.row-excluded td { opacity:.4; }
   <section class="view" id="v2">
     <h2>Step 2 &mdash; Upgrade</h2>
     <p class="hint">Optionally type an override value per item (blank = real Rolimons value).
-       Press <b>&#10005;</b> to exclude that copy from finding AND sending.</p>
-    <table class="inv"><thead><tr><th>Item</th><th>Acronym</th><th>RAP</th><th>Value</th><th>Override value</th><th></th></tr></thead>
+       Press <b>&#10005;</b> to exclude an item from UPGRADE generation this session
+       (all its copies; resets when the app closes).</p>
+    <table class="inv"><thead><tr><th>Item</th><th>Serial</th><th>RAP</th><th>Value</th><th>Override value</th><th></th></tr></thead>
       <tbody id="invBody"></tbody></table>
     <div class="nav">
       <button class="btn btn-ghost" onclick="show(1)">Back</button>
@@ -172,15 +173,25 @@ tr.row-excluded td { opacity:.4; }
     </div>
     <div class="nav">
       <button class="btn btn-ghost" onclick="show(3)">Back</button>
-      <button class="btn btn-primary" onclick="show(5)">Continue to send</button>
+      <button class="btn btn-primary" onclick="show(5)">Next</button>
     </div>
   </section>
 
-  <!-- STEP 5: send -->
+  <!-- STEP 5: hard blacklist -->
   <section class="view" id="v5">
-    <h2>Step 5 &mdash; Send</h2>
-    <p class="hint">Fresh fetch of everything you own. Click a slot to exclude that exact copy
-       from this send (on-hold copies, rare serials).</p>
+    <h2>Step 5 &mdash; Blacklist copies from sending</h2>
+    <p class="hint">Click a copy to completely blacklist it from being offered in ANY trade
+       this session (grey = blacklisted; resets when the app closes). Downgrade/upgrade
+       generation is not affected &mdash; only the sender skips these.</p>
+    <div class="grid" id="blackCards"></div>
+    <div class="nav"><button class="btn btn-ghost" onclick="show(4)">Back</button></div>
+  </section>
+
+  <!-- STEP 6: send -->
+  <section class="view" id="v6">
+    <h2>Step 6 &mdash; Send</h2>
+    <p class="hint">Fresh fetch of everything you own. Click a slot to toggle its
+       session blacklist (same list as Step 5).</p>
     <div class="grid" id="sendStrip"></div>
     <div class="status-line" id="sendStatus" style="margin-top:12px">idle</div>
     <div class="row">
@@ -225,12 +236,12 @@ tr.row-excluded td { opacity:.4; }
 "use strict";
 const $ = id => document.getElementById(id);
 const state = { gate:[], inv:[], results:[], queue:[], pollTimer:null };
-let pendingIdx = -1;
+let pendingAsset = null;
 function numOnly(e){
   return /^[0-9]$/.test(e.key) || ["Backspace","Delete","ArrowLeft","ArrowRight","Tab"].includes(e.key);
 }
 
-const STEPS = ["Downgrade","Upgrade","Review","Saved trades","Send"];
+const STEPS = ["Downgrade","Upgrade","Review","Saved trades","Blacklist","Send"];
 function renderSteps(cur){
   $("steps").innerHTML = STEPS.map((s,i)=>
     `<span class="step-tab ${i+1===cur?'active':i+1<cur?'done':''}">${i+1} ${s}</span>`).join("");
@@ -242,32 +253,33 @@ function show(n){
   if(n===2) loadInventory().then(renderInv);
   if(n===3) renderReview();
   if(n===4) loadQueue();
-  if(n===5) loadGate();
+  if(n===5) fetchInstances().then(renderBlackCards);
+  if(n===6) loadGate();
 }
 
-/* ---- gate (send-step strip) ---- */
-async function loadGate(){
+/* ---- instance fetch shared by blacklist page + send strip ---- */
+async function fetchInstances(){
   const uid = state.userId;
-  if(!uid){ alert("User id unknown yet - let the extension sync once (or set it in config), then try again."); return; }
+  if(!uid){ alert("User id unknown yet - let the extension sync once (or set it in config), then try again."); return null; }
   let r, data;
   try {
     r = await fetch(`/api/gate?user_id=${uid}`);
     data = await r.json();
   } catch(e){
-    alert(`Gate fetch failed: ${e}`);
-    return;
+    alert(`Fetch failed: ${e}`);
+    return null;
   }
-  if(!r.ok){ alert(data.error || `Gate fetch HTTP ${r.status}`); return; }
-  state.gate = data.instances || [];
-  if(!state.gate.length){
+  if(!r.ok){ alert(data.error || `Fetch HTTP ${r.status}`); return null; }
+  const list = data.instances || [];
+  if(!list.length){
     alert("No tradable instances returned. Your cookie may be invalid/expired or this account owns no tradeable items.");
   }
-  renderGrid("sendStrip");
+  return list;
 }
-function renderGrid(elId, list=state.gate){
-  $(elId).innerHTML = list.map(i=>`
-    <div class="card ${i.excluded?'excluded':''}" data-ccid="${i.ccid}" data-asset="${i.asset_id??""}"
-         onclick="toggleExcl('${i.ccid}',${!i.excluded},this)">
+function cardHTML(i, onclickExpr, extraClass=""){
+  return `
+    <div class="card ${i.hard_excluded?'excluded':''} ${extraClass}" data-ccid="${i.ccid}" data-asset="${i.asset_id??""}"
+         onclick="${onclickExpr}">
       <div class="cimg">
         ${i.image_url?`<img alt="" src="${esc(i.image_url)}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:''}
         <div class="ph">&#127913;</div>
@@ -279,22 +291,42 @@ function renderGrid(elId, list=state.gate){
         <div class="crow"><span>Serial</span><b>${i.serial_number ?? "-"}</b></div>
         <div class="crow"><span>RAP</span><b>${fmt(i.rap)}</b></div>
         <div class="crow"><span>Value</span><b>${fmt(i.value)}</b></div>
-        <div class="ccc" title="${i.ccid}"><strong>CCID</strong> ${i.ccid.slice(0,8)}...</div>
       </div>
-    </div>`).join("") || '<p class="hint">No tradable instances found.</p>';
+    </div>`;
 }
-async function toggleExcl(ccid, _baked, cardEl){
-  const inst=state.gate.find(g=>g.ccid===ccid);
-  const excluded = !(inst ? inst.excluded : cardEl.classList.contains("excluded"));
+async function toggleHard(ccid, cardEl){
+  const excluded = !cardEl.classList.contains("excluded");
   try {
     await fetch("/api/gate/exclusion",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({ccid,excluded})});
+      body:JSON.stringify({ccid,excluded,scope:"hard"})});
   } catch(e){ return; }
   cardEl.classList.toggle("excluded",excluded);
-  if(inst) inst.excluded=excluded;
 }
 
-/* ---- inventory ---- */
+/* ---- step 5: hard blacklist page ---- */
+async function renderBlackCards(){
+  const list = await fetchInstances();
+  if(list===null) return;
+  state.gate = list;
+  $("blackCards").innerHTML =
+    list.map(i=>cardHTML(i, `toggleHard('${i.ccid}',this)`)).join("")
+    || '<p class="hint">No tradable instances found.</p>';
+}
+
+/* ---- send-step strip (same session hard set) ---- */
+async function loadGate(){
+  const list = await fetchInstances();
+  if(list===null) return;
+  state.gate = list;
+  renderGrid("sendStrip");
+}
+function renderGrid(elId, list=state.gate){
+  $(elId).innerHTML =
+    list.map(i=>cardHTML(i, `toggleHard('${i.ccid}',this)`)).join("")
+    || '<p class="hint">No tradable instances found.</p>';
+}
+
+/* ---- inventory: state.inv holds EVERY physical copy ---- */
 async function loadInventory(opts){
   const {force=false, quiet=false} = opts || {};
   if(state.inv.length && !force) return;
@@ -303,67 +335,69 @@ async function loadInventory(opts){
     if(!quiet) alert("User id unknown yet - let the extension sync once (or set it in config), then try again.");
     return;
   }
-  let r, data;
-  try {
-    r = await fetch(`/api/gate?user_id=${uid}`);
-    data = await r.json();
-  } catch(e){
-    alert(`Inventory fetch failed: ${e}`);
-    return;
-  }
-  if(!r.ok){ alert(data.error || `Inventory fetch HTTP ${r.status}`); return; }
-  const seen = new Set();
+  const list = await fetchInstances();
+  if(list===null) return;
   const prev = new Map(state.inv.map(i=>[String(i.asset_id), i]));
-  state.inv = [];
-  for(const i of (data.instances||[])){
-    if(i.asset_id===null || seen.has(String(i.asset_id))) continue;
-    seen.add(String(i.asset_id));
-    const old = prev.get(String(i.asset_id)) || {};
-    state.inv.push({ asset_id:i.asset_id, name:i.name, acronym:i.acronym||"", rap:i.rap, value:i.value,
-      ccid:i.ccid, excluded:!!i.excluded, image_url:i.image_url||"",
-      value_typed:old.value_typed||"", selected:false, is_bundle:false });
-  }
+  const prevVal = new Map(state.inv.map(i=>[String(i.asset_id), i.value_typed||""]));
+  state.inv = list.map((i,idx)=>({
+    idx, asset_id:i.asset_id, name:i.name, acronym:i.acronym||"", rap:i.rap, value:i.value,
+    ccid:i.ccid, serial_number:i.serial_number, is_on_hold:i.is_on_hold,
+    upgrade_excluded:!!i.upgrade_excluded, hard_excluded:!!i.hard_excluded,
+    image_url:i.image_url||"", value_typed:prevVal.get(String(i.asset_id))||"",
+    selected:false
+  }));
   if(!state.inv.length && !quiet){ alert("No tradable instances returned - nothing to work with."); }
 }
+function itemGroups(){
+  const groups = new Map();
+  for(const i of state.inv){
+    const key = String(i.asset_id);
+    if(!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(i);
+  }
+  return groups;
+}
 function renderCards(){
-  $("downCards").innerHTML = state.inv.map((i)=>{
-    const idx = state.inv.indexOf(i);
-    return `<div class="card ${i.selected?'selected':''} ${i.excluded?'excluded':''}" onclick="toggleSel(${idx},this)">
+  const groups = itemGroups();
+  $("downCards").innerHTML = [...groups.entries()].map(([asset,copies])=>{
+    const first = copies[0];
+    const sel = copies.some(c=>c.selected);
+    const badge = copies.length>1 ? `<div class="cbadge" title="${copies.length} copies">&#215;${copies.length}</div>` : "";
+    return `
+    <div class="card ${sel?'selected':''}" data-asset="${esc(asset)}" onclick="toggleSel('${esc(asset)}',this)">
       <div class="cimg">
-        ${i.image_url!==undefined && i.image_url?`<img alt="" src="${esc(i.image_url)}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:''}
+        ${first.image_url?`<img alt="" src="${esc(first.image_url)}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:''}
         <div class="ph">&#127913;</div>
+        ${badge}
         <div class="ckmark"><svg viewBox="0 0 12 12"><path d="M1.5 6l3 3 6-6" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
       </div>
       <div class="cbody">
-        <div class="cname" title="${esc(i.name)}">${esc(i.name)}</div>
-        <div class="crow"><span>RAP</span><b>${fmt(i.rap)}</b></div>
-        <div class="crow"><span>Value</span><b>${fmt(i.value)}</b></div>
+        <div class="cname" title="${esc(first.name)}">${esc(first.name)}</div>
+        <div class="crow"><span>Serial</span><b>${first.serial_number ?? "-"}</b></div>
+        <div class="crow"><span>RAP</span><b>${fmt(first.rap)}</b></div>
+        <div class="crow"><span>Value</span><b>${fmt(first.value)}</b></div>
       </div>
     </div>`;
   }).join("") || '<p class="hint">No items.</p>';
 }
-function toggleSel(idx, el){
-  if(state.inv[idx].excluded){
-    alert("This copy is excluded (X in the Upgrade step). Include it again there first.");
-    return;
-  }
-  state.inv[idx].selected = !state.inv[idx].selected;
-  if(!state.inv[idx].selected){
-    const asset = String(state.inv[idx].asset_id);
+function toggleSel(asset, el){
+  const copies = state.inv.filter(c=>String(c.asset_id)===asset);
+  const selected = !copies[0].selected;
+  for(const c of copies) c.selected = selected;
+  if(!selected){
     state.results = state.results.filter(r=>!(r.path==="downgrade" && String(r.base_id)===asset));
     noteCombo(state.results.filter(r=>r.path==="downgrade").length);
   }
-  el.classList.toggle("selected", state.inv[idx].selected);
   renderCards();
-  if(state.inv[idx].selected){ pendingIdx = idx; $("targetModal").classList.add("open"); }
+  if(selected){ pendingAsset = asset; $("targetModal").classList.add("open"); }
 }
 function clearTargets(){
   $("t2").value = ""; $("t3").value = ""; $("t4").value = "";
 }
 function closeTargets(){
-  if(pendingIdx >= 0){
-    state.inv[pendingIdx].selected = false;
-    pendingIdx = -1;
+  if(pendingAsset !== null){
+    for(const c of state.inv) if(String(c.asset_id)===pendingAsset) c.selected = false;
+    pendingAsset = null;
     renderCards();
   }
   clearTargets();
@@ -371,30 +405,41 @@ function closeTargets(){
 }
 function renderInv(){
   $("invBody").innerHTML = state.inv.map((i)=>{
-    const idx = state.inv.indexOf(i);
-    return `<tr class="${i.excluded?'row-excluded':''}">
-      <td>${esc(i.name)}</td><td>${esc(i.acronym||"-")}</td><td>${fmt(i.rap)}</td><td>${fmt(i.value)}</td>
-      <td><input class="val" type="text" value="${esc(i.value_typed)}" ${i.excluded?"disabled":""}
-        oninput="state.inv[${idx}].value_typed=this.value"></td>
-      <td><button class="btn btn-warn xbtn" title="${i.excluded?'include again':'exclude this copy'}"
-        onclick="exclRow(${idx})">${i.excluded?'&#8630;':'&#10005;'}</button></td></tr>`;
+    return `<tr class="${i.upgrade_excluded?'row-excluded':''}">
+      <td>${esc(i.name)}</td><td>${i.serial_number ?? "-"}</td><td>${fmt(i.rap)}</td><td>${fmt(i.value)}</td>
+      <td><input class="val" type="text" data-asset="${esc(String(i.asset_id))}" value="${esc(i.value_typed)}"
+        ${i.upgrade_excluded?"disabled":""} oninput="overrideSync(this)"></td>
+      <td><button class="btn btn-warn xbtn" title="${i.upgrade_excluded?'include again in upgrades':'exclude item from upgrades (all copies)'}"
+        onclick="exclItem(${i.idx})">${i.upgrade_excluded?'&#8630;':'&#10005;'}</button></td></tr>`;
   }).join("") || '<p class="hint">No items.</p>';
 }
-async function exclRow(idx){
-  const i = state.inv[idx];
-  if(!i.ccid){ return; }
-  const excluded = !i.excluded;
+function overrideSync(inputEl){
+  const asset = inputEl.dataset.asset;
+  for(const c of state.inv){
+    if(String(c.asset_id)===asset){ c.value_typed = inputEl.value; }
+  }
+  document.querySelectorAll(`#invBody input.val[data-asset="${CSS.escape(asset)}"]`).forEach(el=>{
+    if(el!==inputEl) el.value = inputEl.value;
+  });
+}
+async function exclItem(idx){
+  const target = state.inv.find(c=>c.idx===idx);
+  if(!target || !target.ccid){ return; }
+  const asset = String(target.asset_id);
+  const copies = state.inv.filter(c=>String(c.asset_id)===asset);
+  const excluded = !target.upgrade_excluded;
+  const ccids = copies.map(c=>c.ccid).filter(Boolean);
   try {
     await fetch("/api/gate/exclusion",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({ccid:i.ccid,excluded})});
+      body:JSON.stringify({ccids,excluded,scope:"upgrade"})});
   } catch(e){ return; }
-  i.excluded = excluded;
+  for(const c of copies) c.upgrade_excluded = excluded;
   renderInv();
 }
 
 async function runCombo(){
-  if(pendingIdx < 0){ alert("Click an item first"); return; }
-  const anchor = state.inv[pendingIdx].asset_id;
+  if(pendingAsset === null){ alert("Click an item first"); return; }
+  const anchor = pendingAsset;
   const targets = {2:$("t2").value,3:$("t3").value,4:$("t4").value};
   for(const v of Object.values(targets)){
     if(v.trim()!=="" && !/^\d+$/.test(v.trim())){ alert("Combo totals must be numbers"); return; }
@@ -408,7 +453,7 @@ async function runCombo(){
     `${x.size}-item | base ${x.base_name} | total ${x.total_value} | rap ${fmt(x.give_rap)} | demand ${fmt(x.avg_demand)} | ids ${x.item_ids.join(",")}`}));
   state.results = state.results.filter(x=>!(x.path==="downgrade" && String(x.base_id)===String(anchor))).concat(made);
   noteCombo(state.results.filter(x=>x.path==="downgrade").length);
-  pendingIdx = -1;
+  pendingAsset = null;
   clearTargets();
   $("targetModal").classList.remove("open");
 }
@@ -417,7 +462,7 @@ async function runUpgrade(){
   const overrides = {};
   for(const i of state.inv){
     const v = String(i.value_typed).trim();
-    if(v!=="" && !i.excluded) overrides[String(i.asset_id)] = Number(v);
+    if(v!=="" && !i.upgrade_excluded) overrides[String(i.asset_id)] = Number(v);
   }
   const r = await fetch("/api/upgrade/generate",{method:"POST",
     headers:{"Content-Type":"application/json"},
@@ -451,9 +496,20 @@ function renderReview(){
 function addCustomTrade(){
   const name = prompt("Group name:");
   if(!name) return;
-  const detail = prompt("Offer item ids (comma separated):");
-  if(detail===null) return;
-  state.results.push({path:"custom", group_name:name, detail:"custom | ids "+detail});
+  const offerStr = prompt("Offer item ids (comma separated):");
+  if(offerStr===null) return;
+  const reqStr = prompt("Require item ids (comma separated):");
+  if(reqStr===null) return;
+  const robuxStr = prompt("Robux you offer (blank = 0):");
+  if(robuxStr===null) return;
+  const offerIds = offerStr.split(",").map(s=>s.trim()).filter(Boolean);
+  const requireIds = reqStr.split(",").map(s=>s.trim()).filter(Boolean);
+  if(!offerIds.length || !requireIds.length){ alert("Custom trades need at least one offer id and one require id"); return; }
+  const offer = {}; for(const id of offerIds) offer[id] = 1;
+  const require = {}; for(const id of requireIds) require[id] = 1;
+  state.results.push({path:"custom", group_name:name,
+    payload:{offer, require, offer_robux:Number(robuxStr)||0},
+    detail:`custom | offer ${offerIds.join(",")} | require ${requireIds.join(",")} | robux ${Number(robuxStr)||0}`});
   renderReview();
 }
 function queueAll(){
@@ -482,7 +538,7 @@ async function clearQueue(){
   const ok = await saveQueue();
   if(!ok) return;
   state.results=[];
-  pendingIdx=-1;
+  pendingAsset=null;
   $("targetModal").classList.remove("open");
   noteCombo(0); noteUpgrade(0);
   for(const i of state.inv) i.selected=false;

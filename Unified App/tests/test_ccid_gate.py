@@ -95,14 +95,20 @@ class TestFetchInstances(StableTmpTestCase):
         self.assertEqual(client.requested_ids, ["101", "102", 103])
 
 
-class TestExclusions(StableTmpTestCase):
-    def test_crud_roundtrip(self):
-        ccid_gate.set_excluded("ccid-a", True)
-        ccid_gate.set_excluded("ccid-c", True)
-        self.assertEqual(ccid_gate.get_excluded_ccids(), {"ccid-a", "ccid-c"})
+class TestSessionExclusions(StableTmpTestCase):
+    def setUp(self):
+        super().setUp()
+        state.clear_session_exclusions()
 
-        ccid_gate.set_excluded("ccid-a", False)
-        self.assertEqual(ccid_gate.get_excluded_ccids(), {"ccid-c"})
+    def tearDown(self):
+        state.clear_session_exclusions()
+        super().tearDown()
+
+    def test_scoped_sets(self):
+        state.toggle_session_ccid("upgrade", "ccid-a", True)
+        state.toggle_session_ccid("hard", "ccid-c", True)
+        self.assertEqual(ccid_gate.get_excluded_ccids("upgrade"), {"ccid-a"})
+        self.assertEqual(ccid_gate.get_excluded_ccids("hard"), {"ccid-c"})
 
     def test_apply_splits_kept_and_excluded(self):
         instances = [{"ccid": x, "name": x} for x in ("a", "b", "c")]
@@ -110,8 +116,8 @@ class TestExclusions(StableTmpTestCase):
         self.assertEqual([i["ccid"] for i in kept], ["a", "c"])
         self.assertEqual([i["ccid"] for i in excluded], ["b"])
 
-    def test_apply_reads_store_by_default(self):
-        state.add_exclusion("a")
+    def test_apply_defaults_to_hard_session_set(self):
+        state.toggle_session_ccid("hard", "a", True)
         instances = [{"ccid": x} for x in ("a", "b")]
         kept, excluded = ccid_gate.apply_exclusions(instances)
         self.assertEqual([i["ccid"] for i in excluded], ["a"])
