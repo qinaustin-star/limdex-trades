@@ -526,7 +526,7 @@ const SET_LABELS = {
   "drop_detection.price_ranges":"Tolerance by value range",
   "finders.combo.blacklisted_ids":"Never receive these item ids",
   "finders.combo.whitelisted_ids":"Always allow these item ids",
-  "finders.combo.max_item_value":"Max single received item value",
+  "finders.combo.max_item_value":"Max single received item value (blank = no limit)",
   "finders.combo.exclude_bundles":"Exclude bundles",
   "finders.upgrade.robux":"Robux you offer",
   "finders.upgrade.robux_group_amount":"Robux group size",
@@ -574,7 +574,7 @@ function editor(path, val){
     const entries = Object.entries(val).filter(([k])=>k!=="schema_version");
     return entries.map(([k,v])=>editor(path?path+"."+k:k, v)).join("");
   }
-  return `<div class="setrow"><label>${label}</label><input type="text" data-path="${path}" data-kind="scalar" data-wasnum="${typeof val==="number"?1:0}" value="${esc(String(val ?? ""))}"></div>`;
+  return `<div class="setrow"><label>${label}</label><input type="text" data-path="${path}" data-kind="scalar" data-wasnum="${typeof val==="number"?1:0}" data-wasnull="${val===null?1:0}" value="${esc(String(val ?? ""))}"></div>`;
 }
 async function saveSettings(){
   const root = JSON.parse(JSON.stringify(state.settingsCfg));
@@ -585,6 +585,7 @@ async function saveSettings(){
     else {
       const raw = el.value.trim();
       if(el.dataset.wasnum==="1"){ if(raw==="") return; v = Number(raw); }
+      else if(el.dataset.wasnull==="1") v = raw==="" ? null : el.value;
       else v = el.value;
     }
     const parts = el.dataset.path.split(".");

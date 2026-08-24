@@ -128,6 +128,12 @@ class TestEnsureReady(unittest.TestCase):
         # new default keys appear (S1 merge)
         self.assertIn("drop_detection", cfg)
         self.assertEqual(cfg["finders"]["upgrade"]["max_target_value"], 60000)
+        # downgrade finder block + on-hold toggle delivered by merge
+        self.assertEqual(cfg["finders"]["combo"]["blacklisted_ids"], [])
+        self.assertEqual(cfg["finders"]["combo"]["whitelisted_ids"], [])
+        self.assertIsNone(cfg["finders"]["combo"]["max_item_value"])
+        self.assertTrue(cfg["finders"]["combo"]["exclude_bundles"])
+        self.assertFalse(cfg["finders"]["upgrade"]["include_on_hold"])
         # legacy finder-level drop_detection hoisted to shared root
         self.assertFalse(cfg["drop_detection"]["enabled"])
         self.assertEqual(cfg["drop_detection"]["price_ranges"]["0-5000"], 77)

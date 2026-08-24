@@ -33,7 +33,12 @@ _DEFAULTS = {
         "price_ranges": {"0-5000": 50, "5001-20000": 100, "20001-100000": 200},
     },
     "finders": {
-        "combo": {},
+        "combo": {
+            "blacklisted_ids": [],
+            "whitelisted_ids": [],
+            "max_item_value": None,
+            "exclude_bundles": True,
+        },
         "upgrade": {
             "robux": 0,
             "robux_group_amount": 10,
@@ -44,6 +49,7 @@ _DEFAULTS = {
             "whitelisted_ccids": [],
             "whitelisted_ids": [],
             "include_unassigned_demand": False,
+            "include_on_hold": False,
             "exclude_bundles": True,
             "max_target_value": 60000,
             "prioritize_rap_over_demand": False,
