@@ -18,16 +18,16 @@ def _stub_ctx(details, combo=None):
 
 # V3 layout: 0 name, 1 acronym, 2 rap, 3 value, 4?, 5 demand, 6 trend, 7 projected ...
 # rows padded to 8 slots like real V3 payloads
-def _row(name, acr, rap, val):
-    return [name, acr, rap, val, -1, -1, -1, -1]
+def _row(name, acr, rap, val, demand=-1):
+    return [name, acr, rap, val, -1, demand, -1, -1]
 
 # REAL fetch_rolimons_item_details output is the FLAT merged dict
 # {asset_id_str: [name, acr, rap, value, ?, demand, trend, projected]} —
 # not an {'assets':..,'bundles':..} wrapper. Regression guard for the
 # empty-pool bug this fixture shape once hid.
-_DETAILS = {"101": _row("Alpha", "ALP", 100, 250),
+_DETAILS = {"101": _row("Alpha", "ALP", 100, 250, demand=3),
             "102": _row("Beta", "BET", 90, -1),    # unvalued: rap-only -> excluded
-            "103": _row("Gamma", "GAM", 50, 100)}
+            "103": _row("Gamma", "GAM", 50, 100, demand=1)}
 
 
 class TestComboMarketPool(unittest.TestCase):
@@ -108,6 +108,14 @@ class TestComboMarketPool(unittest.TestCase):
                                                            "targets": {}})
         self.assertEqual(r.status_code, 502)
 
+    def test_results_carry_give_rap_and_avg_demand(self):
+        r = self._post(targets={"2": "350"})
+        results = r.get_json()["results"]
+        self.assertTrue(results)
+        first = results[0]
+        self.assertEqual(first["give_rap"], 150)   # Alpha 100 + Gamma 50
+        self.assertEqual(first["avg_demand"], 2)   # (3 + 1) / 2
+
 
 class TestUpgradeOverrides(unittest.TestCase):
     def setUp(self):
@@ -132,6 +140,58 @@ class TestUpgradeOverrides(unittest.TestCase):
                 "value_overrides": {"101": 5000}})
         self.assertEqual(r.status_code, 200)
         self.assertEqual(captured["vo"], {"101": 5000})
+
+class TestSendStartBridge(unittest.TestCase):
+    """P1: queue entries -> trade_groups store before bot.start."""
+
+    def setUp(self):
+        srv._ctx.clear()
+        self.app = srv.create_app().test_client()
+        self.saved = None
+        self.started = {}
+
+        started_ref = self.started
+
+        class B:
+            def status(self):
+                return {"running": False}
+
+            def start(self, max_trades_sent=None, dry_run=False):
+                started_ref["args"] = (max_trades_sent, dry_run)
+
+        self.bot = B()
+        ctx = {"cfg": {}, "client": None, "bot": self.bot, "log": []}
+        self._p1 = mock.patch.object(srv, "_build_context", return_value=ctx)
+        self._p1.start()
+        self._p2 = mock.patch.object(srv.state, "load_queue", return_value=[
+            {"path": "downgrade", "group_name": "DownBET1",
+             "payload": {"anchor_asset_id": 102, "item_ids": [101, 103],
+                         "size": 2, "total_value": 350}},
+            {"path": "upgrade", "group_name": "UpT1",
+             "payload": {"get_id": 555, "give_ids": [101, 102], "robux_added": 30}},
+            {"path": "custom", "group_name": "HandMade", "detail": "custom"},
+        ])
+        self._p2.start()
+        self._p3 = mock.patch.object(srv.state, "save_trade_groups",
+                                     side_effect=lambda g: setattr(self, "saved", g))
+        self._p3.start()
+
+    def tearDown(self):
+        self._p3.stop(); self._p2.stop(); self._p1.stop(); srv._ctx.clear()
+
+    def test_queue_converts_to_groups_and_starts(self):
+        r = self.app.post("/api/send/start", json={"dry_run": True, "max_trades_sent": 5})
+        self.assertEqual(r.get_json(), {"ok": True, "groups": 2})
+        down, up = self.saved
+        self.assertEqual(down, {"name": "DownBET1",
+                                "offer": {"102": 1},
+                                "require": {"101": 1, "103": 1},
+                                "offer_robux": 0, "require_robux": 0})
+        self.assertEqual(up, {"name": "UpT1",
+                              "offer": {"101": 1, "102": 1},
+                              "require": {"555": 1},
+                              "offer_robux": 30, "require_robux": 0})
+        self.assertEqual(self.started["args"], (5, True))
 
 
 if __name__ == "__main__":

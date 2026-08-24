@@ -9,6 +9,7 @@ Structural diffs only (per plan):
 """
 import json
 import os
+import re
 import threading
 import time
 import traceback
@@ -38,7 +39,7 @@ class TradeBotService:
         self.discord_webhook_url = cfg.get("discord", {}).get("webhook_url", "")
 
         self.script_start_time = time.time()
-        self.item_names_cache = {}
+        self.item_names_cache = self._load_names_cache()
         self.user_ccids = {}
         self.ccid_on_hold_blacklist = set()
         self.owners_memory_cache = {}
@@ -54,6 +55,55 @@ class TradeBotService:
     # ---------- logging helpers ----------
     def print(self, msg):
         self.log(msg)
+
+    # ---------- parity helpers restored from Main.py ----------
+    _NAMES_CACHE_FILE = os.path.join("item caches", "item_names_cache.json")
+
+    def _load_names_cache(self):
+        try:
+            with open(state.store_path(self._NAMES_CACHE_FILE), "r",
+                      encoding="utf-8") as f:
+                data = json.load(f)
+            return data if isinstance(data, dict) else {}
+        except (OSError, json.JSONDecodeError):
+            return {}
+
+    def _save_names_cache(self):
+        try:
+            path = state.store_path(self._NAMES_CACHE_FILE)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(self.item_names_cache, f, indent=2)
+        except OSError as e:
+            self.print(f"Error saving item names cache: {e}")
+
+    def _validate_opt_secret(self):
+        """Parity of Main.validate_opt_secret: warn-only format check."""
+        secret = (self.cfg.get("credentials", {}) or {}).get("opt_secret", "") or ""
+        if secret and not re.fullmatch(r"[A-Z2-7]+=*", secret):
+            self.print("Warning: opt_secret does not look like a valid base32 TOTP key; "
+                       "2FA challenges may fail.")
+
+    def _cleanup_old_cache_files(self):
+        """Parity of Main.cleanup_old_cache_files: purge owner caches older than 1h."""
+        cache_dir = state.store_path("item caches")
+        cutoff = time.time() - 3600
+        purged = 0
+        try:
+            for fn in os.listdir(cache_dir):
+                if not fn.startswith("owners_cache_"):
+                    continue
+                p = os.path.join(cache_dir, fn)
+                try:
+                    if os.path.getmtime(p) < cutoff:
+                        os.remove(p)
+                        purged += 1
+                except OSError:
+                    pass
+        except OSError:
+            pass
+        if purged:
+            self.print(f"Cleaned up {purged} stale owner cache file(s).")
 
     def send_discord_webhook(self, content):
         if self.discord_webhook_url:
@@ -503,9 +553,25 @@ class TradeBotService:
         if not self.your_user_id:
             self.print("Setup incomplete: could not resolve authenticated user.")
             return
+        self._validate_opt_secret()
+        self._cleanup_old_cache_files()
         self.sent_trades = state.load_sent_trades()
         self.fetch_own_inventory()
         self.filter_blacklisted_ccids()
+
+        # resolve item names for every required asset id (parity of auto_fetch_item_names)
+        required_ids = set()
+        for t in self.load_local_groups().values():
+            required_ids.update(t["required_items"].keys())
+        if required_ids:
+            missing = [i for i in required_ids if str(i) not in self.item_names_cache]
+            if missing:
+                try:
+                    self.item_names_cache = self.client.resolve_item_names(
+                        sorted(required_ids), self.item_names_cache)
+                    self._save_names_cache()
+                except Exception as e:
+                    self.print(f"Item name resolution failed: {e}")
 
         trade_types = self.generate_trade_types()
         if not trade_types:

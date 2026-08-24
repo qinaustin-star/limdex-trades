@@ -385,8 +385,9 @@ async function runCombo(){
     headers:{"Content-Type":"application/json"},
     body:JSON.stringify({anchor_asset_id:anchor, targets})});
   if(!r.ok){ alert((await r.json()).error||"generation failed"); return; }
-  const made = (await r.json()).results.map(x=>({path:"downgrade", base_id:x.base_id, group_name:x.group_name, detail:
-    `${x.size}-item | base ${x.base_name} | total ${x.total_value} | ids ${x.item_ids.join(",")}`}));
+  const made = (await r.json()).results.map(x=>({path:"downgrade", base_id:x.base_id, group_name:x.group_name,
+    payload:{anchor_asset_id:x.base_id, item_ids:x.item_ids, size:x.size, total_value:x.total_value}, detail:
+    `${x.size}-item | base ${x.base_name} | total ${x.total_value} | rap ${fmt(x.give_rap)} | demand ${fmt(x.avg_demand)} | ids ${x.item_ids.join(",")}`}));
   state.results = state.results.filter(x=>!(x.path==="downgrade" && String(x.base_id)===String(anchor))).concat(made);
   noteCombo(state.results.filter(x=>x.path==="downgrade").length);
   pendingIdx = -1;
@@ -403,7 +404,8 @@ async function runUpgrade(){
     headers:{"Content-Type":"application/json"},
     body:JSON.stringify({user_id:Number(uid), value_overrides:overrides})});
   if(!r.ok){ alert((await r.json()).error||"generation failed"); return; }
-  const made = (await r.json()).results.map(x=>({path:"upgrade", group_name:x.group_name, detail:
+  const made = (await r.json()).results.map(x=>({path:"upgrade", group_name:x.group_name,
+    payload:{get_id:x.get_id, give_ids:x.give_ids, robux_added:x.robux_added|0}, detail:
     `get ${x.get_name} (${fmt(x.get_value)}) | give value ${fmt(x.give_value)} | overpay ${(x.overpay_pct*100).toFixed(1)}% | robux +${x.robux_added|0} | give ids ${x.give_ids.join(",")}`}));
   state.results = state.results.filter(x=>x.path!=="upgrade").concat(made);
   noteUpgrade(made.length);

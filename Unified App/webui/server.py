@@ -178,10 +178,15 @@ def create_app():
         entry = details.get(str(anchor_id)) or []
         a_name = entry[0] if (len(entry) > 0 and entry[0]) else f"ID:{anchor_id}"
         a_acr = (entry[1] if len(entry) > 1 else "") or ""
+        meta = {v["id"]: v for v in pool.values()}
         ranks = {}
         results = []
         for r in raw_results:
             ranks[r["size"]] = ranks.get(r["size"], 0) + 1
+            raps = [meta[i]["rap"] for i in r["item_ids"]
+                    if i in meta and isinstance(meta[i].get("rap"), int) and meta[i]["rap"] >= 0]
+            demands = [meta[i]["demand"] for i in r["item_ids"]
+                       if i in meta and isinstance(meta[i].get("demand"), int) and meta[i]["demand"] >= 0]
             results.append({
                 "group_name": down_name({"name": a_name, "acronym": a_acr}, ranks[r["size"]]),
                 "size": r["size"],
@@ -189,6 +194,8 @@ def create_app():
                 "base_id": anchor_id,
                 "base_name": a_name,
                 "total_value": r["total_value"],
+                "give_rap": sum(raps),
+                "avg_demand": round(sum(demands) / len(demands)) if demands else -1,
             })
         return jsonify({"results": results})
 
@@ -236,6 +243,44 @@ def create_app():
         return jsonify({"ok": True})
 
     # ---- send control ----
+    def _queue_to_groups(entries):
+        """Bridge wizard queue -> executor trade groups (name|offer|require schema).
+
+        downgrade: offer = the anchor copy, require = the received combo pieces.
+        upgrade:   offer = given items (+ robux), require = the upgraded-to item.
+        Entries without machine data (hand-typed custom trades) are skipped.
+        """
+        groups = []
+        for e in entries or []:
+            if not isinstance(e, dict):
+                continue
+            name = str(e.get("group_name") or "trade")
+            p = e.get("payload")
+            path = e.get("path")
+            try:
+                if path == "downgrade":
+                    anchor = str(int(p["anchor_asset_id"]))
+                    groups.append({
+                        "name": name,
+                        "offer": {anchor: 1},
+                        "require": {str(int(i)): 1 for i in p["item_ids"]},
+                        "offer_robux": 0,
+                        "require_robux": 0,
+                    })
+                elif path == "upgrade":
+                    groups.append({
+                        "name": name,
+                        "offer": {str(int(i)): 1 for i in p["give_ids"]},
+                        "require": {str(int(p["get_id"])): 1},
+                        "offer_robux": int(p.get("robux_added") or 0),
+                        "require_robux": 0,
+                    })
+                else:
+                    print(f"[send] skipping '{name}' (custom trade - no generated payload)")
+            except (KeyError, TypeError, ValueError):
+                print(f"[send] skipping malformed queue entry '{name}'")
+        return groups
+
     @app.post("/api/send/start")
     def send_start():
         body = request.get_json(force=True) or {}
@@ -243,11 +288,15 @@ def create_app():
         bot = ctx["bot"]
         if bot.status()["running"]:
             return jsonify({"error": "already running"}), 409
+        with _lock:
+            groups = _queue_to_groups(state.load_queue())
+            state.save_trade_groups(groups)
+        ctx["log"].append(f"[send] queued {len(groups)} trade group(s) from the wizard queue")
         bot.start(
             max_trades_sent=body.get("max_trades_sent"),
             dry_run=bool(body.get("dry_run", False)),
         )
-        return jsonify({"ok": True})
+        return jsonify({"ok": True, "groups": len(groups)})
 
     @app.post("/api/send/stop")
     def send_stop():
