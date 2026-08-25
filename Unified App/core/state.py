@@ -19,7 +19,6 @@ from .config import data_dir
 
 SENT_TRADES_FILE = "sent_trades.json"
 TRADE_GROUPS_FILE = "trade_groups.json"
-QUEUE_FILE = "queue.json"
 
 _SCHEMA_VERSION = 1
 
@@ -106,17 +105,20 @@ def save_trade_groups(groups, path=None):
 
 
 # ---------------------------------------------------------------------------
-# queue.json - {"schema_version":1,"queue":[...]}
+# staged trades - in-memory ONLY (the wizard stages review results for the
+# sender; nothing survives a restart by design)
 # ---------------------------------------------------------------------------
 
-def load_queue(path=None):
-    doc = _read_versioned(path or store_path(QUEUE_FILE), "queue", [])
-    return doc["queue"]
+_queue = []
 
 
-def save_queue(entries, path=None):
-    path = path or store_path(QUEUE_FILE)
-    _write_atomic(path, {"schema_version": _SCHEMA_VERSION, "queue": list(entries)})
+def load_queue():
+    return list(_queue)
+
+
+def save_queue(entries):
+    global _queue
+    _queue = list(entries)
 
 
 # ---------------------------------------------------------------------------

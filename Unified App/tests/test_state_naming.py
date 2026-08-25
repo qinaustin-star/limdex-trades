@@ -77,11 +77,6 @@ class TestVersionedStores(_StableTmpTestCase):
         self.assertEqual(doc["schema_version"], 1)
         self.assertEqual(state.load_trade_groups(), groups)
 
-    def test_queue_roundtrip(self):
-        entries = [{"id": "a"}, {"id": "b"}]
-        state.save_queue(entries)
-        self.assertEqual(state.load_queue(), entries)
-
     def test_session_sets_independent_and_clearable(self):
         state.toggle_session_ccid("upgrade", "cc-1", True)
         state.toggle_session_ccid("upgrade", "cc-2", True)
@@ -95,11 +90,11 @@ class TestVersionedStores(_StableTmpTestCase):
         self.assertEqual(state.session_hard_ccids, set())
 
     def test_corrupt_versioned_store_returns_default(self):
-        path = state.store_path(state.QUEUE_FILE)
+        path = state.store_path(state.TRADE_GROUPS_FILE)
         with open(path, "w") as f:
             f.write("nope")
         with mock.patch("builtins.print"):
-            self.assertEqual(state.load_queue(), [])
+            self.assertEqual(state.load_trade_groups(), [])
 
 
 class TestNaming(unittest.TestCase):

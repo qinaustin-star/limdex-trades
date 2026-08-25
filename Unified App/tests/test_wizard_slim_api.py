@@ -311,21 +311,16 @@ class TestConfigFullDuplex(unittest.TestCase):
 
 
 class TestQueueWrapper(unittest.TestCase):
-    """GET /api/queue returns {"queue": [...]} wrapper (display bug fix)."""
+    """GET /api/queue returns {"queue": [...]} wrapper; staging is in-memory."""
 
     def setUp(self):
-        import tempfile
-        from core import state
         srv._ctx.clear()
-        self._tmp = tempfile.mkdtemp()
-        self._p1 = mock.patch.object(state, "data_dir", lambda: self._tmp)
-        self._p1.start()
+        srv.state._queue.clear()
         self.app = srv.create_app().test_client()
 
     def tearDown(self):
-        import shutil
-        self._p1.stop(); srv._ctx.clear()
-        shutil.rmtree(self._tmp, ignore_errors=True)
+        srv._ctx.clear()
+        srv.state._queue.clear()
 
     def test_post_then_get_roundtrip_wrapped(self):
         entry = {"path": "downgrade", "group_name": "DownBET1", "detail": "x"}

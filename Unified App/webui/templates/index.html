@@ -158,40 +158,29 @@ tr.row-excluded td { opacity:.4; }
     <div id="reviewList"></div>
     <div class="row" style="margin-top:12px">
       <button class="btn btn-ghost" onclick="addCustomTrade()">+ Add custom trade</button>
-      <button class="btn btn-primary" onclick="queueAll()">Save</button>
+      <button class="btn btn-primary" onclick="queueAll()">Next</button>
     </div>
     <div class="nav"><button class="btn btn-ghost" onclick="show(2)">Back</button></div>
   </section>
 
-  <!-- STEP 4: queue -->
+  <!-- STEP 4: hard blacklist -->
   <section class="view" id="v4">
-    <h2>Step 4 &mdash; Saved trades</h2>
-    <p class="hint">Persisted locally; survives restarts.</p>
-    <div id="queueList"></div>
-    <div class="row" style="margin-top:12px">
-      <button class="btn btn-warn" onclick="clearQueue()">Clear queue</button>
-    </div>
-    <div class="nav">
-      <button class="btn btn-ghost" onclick="show(3)">Back</button>
-      <button class="btn btn-primary" onclick="show(5)">Next</button>
-    </div>
-  </section>
-
-  <!-- STEP 5: hard blacklist -->
-  <section class="view" id="v5">
-    <h2>Step 5 &mdash; Blacklist copies from sending</h2>
+    <h2>Step 4 &mdash; Blacklist copies from sending</h2>
     <p class="hint">Click a copy to completely blacklist it from being offered in ANY trade
        this session (grey = blacklisted; resets when the app closes). Downgrade/upgrade
        generation is not affected &mdash; only the sender skips these.</p>
     <div class="grid" id="blackCards"></div>
-    <div class="nav"><button class="btn btn-ghost" onclick="show(4)">Back</button></div>
+    <div class="nav">
+      <button class="btn btn-ghost" onclick="show(3)">Back</button>
+      <button class="btn btn-primary" onclick="show(5)" style="margin-left:auto">Next</button>
+    </div>
   </section>
 
-  <!-- STEP 6: send -->
-  <section class="view" id="v6">
-    <h2>Step 6 &mdash; Send</h2>
+  <!-- STEP 5: send -->
+  <section class="view" id="v5">
+    <h2>Step 5 &mdash; Send</h2>
     <p class="hint">Fresh fetch of everything you own. Click a slot to toggle its
-       session blacklist (same list as Step 5).</p>
+       session blacklist (same list as Step 4).</p>
     <div class="grid" id="sendStrip"></div>
     <div class="status-line" id="sendStatus" style="margin-top:12px">idle</div>
     <div class="row">
@@ -241,7 +230,7 @@ function numOnly(e){
   return /^[0-9]$/.test(e.key) || ["Backspace","Delete","ArrowLeft","ArrowRight","Tab"].includes(e.key);
 }
 
-const STEPS = ["Downgrade","Upgrade","Review","Saved trades","Blacklist","Send"];
+const STEPS = ["Downgrade","Upgrade","Review","Blacklist","Send"];
 function renderSteps(cur){
   $("steps").innerHTML = STEPS.map((s,i)=>
     `<span class="step-tab ${i+1===cur?'active':i+1<cur?'done':''}">${i+1} ${s}</span>`).join("");
@@ -252,9 +241,8 @@ function show(n){
   renderSteps(n);
   if(n===2) loadInventory().then(renderInv);
   if(n===3) renderReview();
-  if(n===4) loadQueue();
-  if(n===5) fetchInstances().then(renderBlackCards);
-  if(n===6) loadGate();
+  if(n===4) fetchInstances().then(renderBlackCards);
+  if(n===5) loadGate();
 }
 
 /* ---- instance fetch shared by blacklist page + send strip ---- */
@@ -517,32 +505,12 @@ function queueAll(){
   saveQueue().then(()=>{ renderReview(); show(4); });
 }
 
-/* ---- queue ---- */
+/* ---- staged trades (in-memory; the sender consumes these) ---- */
 async function saveQueue(){
   const r = await fetch("/api/queue",{method:"POST",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({queue:state.queue})});
-  if(!r.ok) alert("Saving queue failed (HTTP "+r.status+")");
+  if(!r.ok) alert("Staging trades failed (HTTP "+r.status+")");
   return r.ok;
-}
-async function loadQueue(){
-  const r = await fetch("/api/queue");
-  state.queue = (await r.json()).queue || [];
-  $("queueList").innerHTML = state.queue.map((t,i)=>`
-    <div class="trade-row"><span class="tname">${esc(t.group_name)}</span>
-      <div class="tdetail">${esc(t.detail)}</div>
-      <button class="btn btn-ghost" onclick="state.queue.splice(${i},1);saveQueue();loadQueue()">remove</button>
-    </div>`).join("") || '<p class="hint">Nothing saved yet.</p>';
-}
-async function clearQueue(){
-  state.queue=[];
-  const ok = await saveQueue();
-  if(!ok) return;
-  state.results=[];
-  pendingAsset=null;
-  $("targetModal").classList.remove("open");
-  noteCombo(0); noteUpgrade(0);
-  for(const i of state.inv) i.selected=false;
-  renderCards(); renderReview(); loadQueue();
 }
 
 /* ---- send ---- */
