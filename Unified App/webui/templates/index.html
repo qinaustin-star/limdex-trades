@@ -92,7 +92,7 @@ tr.row-excluded td { opacity:.4; }
                   font-family:var(--mono); font-size:12.5px; padding:8px 14px; }
     .trade-row { background:transparent; border:none; border-bottom:1px solid rgba(54,58,72,.45);
                  border-radius:0; padding:7px 0; margin-bottom:0; display:flex; gap:9px;
-                 align-items:baseline; flex-wrap:wrap; }
+                 align-items:center; flex-wrap:wrap; }
     .trade-row:last-child { border-bottom:none; }
     .trade-row .tline { color:#4a5065; flex:0 0 auto; min-width:24px; text-align:right; }
     .trade-row .tname { font-family:var(--mono); color:var(--accent); min-width:150px; }
@@ -168,6 +168,7 @@ tr.row-excluded td { opacity:.4; }
     <div id="reviewList"></div>
     <div class="row" style="margin-top:12px">
       <button class="btn btn-ghost" onclick="addCustomTrade()">+ Add custom trade</button>
+      <button class="btn btn-warn" onclick="clearTrades()">Clear trades</button>
       <button class="btn btn-primary" onclick="queueAll()">Next</button>
     </div>
     <div class="nav"><button class="btn btn-ghost" onclick="show(2)">Back</button></div>
@@ -492,6 +493,16 @@ function renderReview(){
 function addCustomTrade(){
   $("cName").value = ""; $("cOffer").value = ""; $("cRequire").value = ""; $("cRobux").value = "";
   $("customModal").classList.add("open");
+}
+function clearTrades(){
+  state.results = [];
+  pendingAsset = null;
+  $("targetModal").classList.remove("open");
+  for(const c of state.inv) c.selected = false;
+  renderCards();
+  noteCombo(0);
+  noteUpgrade(0);
+  renderReview();
 }
 function saveCustomTrade(){
   const name = $("cName").value.trim();
