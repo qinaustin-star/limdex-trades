@@ -346,6 +346,10 @@ def create_app():
     def send_status():
         return jsonify(_build_context()["bot"].status())
 
+    @app.get("/api/send/jobs")
+    def send_jobs():
+        return jsonify(_build_context()["bot"].jobs_snapshot())
+
     @app.get("/api/log")
     def log_tail():
         n = request.args.get("n", default=200, type=int)

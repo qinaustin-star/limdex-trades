@@ -176,6 +176,33 @@ class RobloxClient:
                 print(f"[api] error fetching thumbnail batch: {e}")
         return urls
 
+    def fetch_user_thumbnails(self, user_ids):
+        '''Batch-fetch avatar headshots (server-side; this API also sends no
+        CORS headers so it must never move into the browser). Chunks of 100
+        ids with a small pause between batches, 150x150 Png. Returns
+        {str(user_id): image_url}; missing/failed ids are simply absent.'''
+        urls = {}
+        ids = [u for u in user_ids if u]
+        for i in range(0, len(ids), 100):
+            batch = ids[i:i + 100]
+            try:
+                q = ','.join(str(u) for u in batch)
+                response = self.roblox_session.get(
+                    f'https://thumbnails.roblox.com/v1/users/avatar-headshot'
+                    f'?userIds={q}&size=150x150&format=Png&isCircular=false',
+                    headers={'accept': 'application/json'}, timeout=15)
+                if response.status_code != 200:
+                    print(f"[api] avatar batch failed: HTTP {response.status_code}")
+                    continue
+                for entry in response.json().get('data', []):
+                    if entry.get('state') == 'Completed' and entry.get('imageUrl'):
+                        urls[str(entry['targetId'])] = entry['imageUrl']
+            except Exception as e:
+                print(f"[api] error fetching avatar batch: {e}")
+            if i + 100 < len(ids):
+                time.sleep(0.3)
+        return urls
+
     def fetch_bc_copies_data(self, item_id):
         '''Fetch and parse bc_copies_data directly from a Rolimons item page.'''
         item_url = f"https://www.rolimons.com/item/{item_id}"

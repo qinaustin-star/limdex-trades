@@ -52,6 +52,87 @@ class TradeBotService:
         self._status = {"running": False, "started_at": None,
                         "trades_sent": 0, "last_error": None}
 
+        # send-cards UI state (read by jobs_snapshot; mutated only in run())
+        self._cells_lock = threading.Lock()
+        self._cells = []          # ordered candidate cards
+        self._avatars = {}        # str(user_id) -> headshot url
+        self._avatar_upto = 0     # users covered by fetched avatar chunks
+        self._chips = {}          # trade type name -> search chip text
+        self._phase = "idle"      # idle|setup|searching|ready|sending|done
+        self._summary = ""
+
+    # ---------- send-cards snapshot ----------
+    def _avatar_prefetch(self, ordered_ids):
+        '''Fetch the next chunk of avatar headshots in the background once the
+        sender nears the end of what is already fetched (rolling window).'''
+
+        def _work(chunk):
+            try:
+                urls = self.client.fetch_user_thumbnails(chunk)
+            except Exception:
+                return
+            with self._cells_lock:
+                self._avatars.update(urls)
+
+        with self._cells_lock:
+            chunk = ordered_ids[self._avatar_upto:self._avatar_upto + 100]
+            self._avatar_upto += len(chunk)
+        if chunk:
+            threading.Thread(target=_work, args=(chunk,), daemon=True).start()
+
+    def jobs_snapshot(self):
+        with self._cells_lock:
+            return {
+                "phase": self._phase,
+                "summary": self._summary,
+                "sent": self._status.get("trades_sent", 0),
+                "avatars": dict(self._avatars),
+                "chips": dict(self._chips),
+                "cells": [dict(c, trades=[dict(t) for t in c["trades"]])
+                          for c in self._cells],
+            }
+
+    def _set_phase(self, phase, summary=None):
+        with self._cells_lock:
+            self._phase = phase
+            if summary is not None:
+                self._summary = summary
+
+    def _build_cells(self, global_user_priority, all_candidates):
+        # priority comes back as an ordered [(user_id, data), ...] list
+        cells = []
+        for user_id, u in global_user_priority:
+            rows = []
+            for tname in u["trade_types"]:
+                td = all_candidates.get(tname, {}).get("trade_type", {})
+                rows.append({"name": tname, "desc": td.get("description", ""),
+                             "status": "queued", "detail": ""})
+            cells.append({"user_id": str(user_id), "username": u["username"],
+                          "oldest_days": u["oldest_days"], "trades": rows,
+                          "state": "queued"})
+        with self._cells_lock:
+            self._cells = cells
+
+    def _row(self, user_id, tname):
+        with self._cells_lock:
+            for c in self._cells:
+                if c["user_id"] == str(user_id):
+                    for t in c["trades"]:
+                        if t["name"] == tname:
+                            return t
+        return None
+
+    def _mark_remaining(self, state, detail):
+        '''Give every still-queued cell a terminal look when the run stops early.'''
+        with self._cells_lock:
+            for c in self._cells:
+                if c["state"] in ("queued", "active"):
+                    c["state"] = state
+                    for t in c["trades"]:
+                        if t["status"] == "queued":
+                            t["status"] = "dim"
+                            t["detail"] = detail
+
     # ---------- logging helpers ----------
     def print(self, msg):
         self.log(msg)
@@ -373,15 +454,21 @@ class TradeBotService:
 
     def find_candidates(self, trade_types):
         all_candidates = {}
+        self._set_phase("searching")
         for trade_type in trade_types:
             if self._stop_event.is_set():
                 self.print("Stop requested - halting candidate search.")
                 break
             self.print(f"\nFinding candidates for trade type: {trade_type['type']}")
+            with self._cells_lock:
+                self._chips[trade_type["type"]] = "finding owners..."
             all_candidates[trade_type["type"]] = {
                 "trade_type": trade_type,
                 "candidates": self.find_candidates_for_trade_type(trade_type),
             }
+            with self._cells_lock:
+                self._chips[trade_type["type"]] = (
+                    f"{len(all_candidates[trade_type['type']]['candidates'])} owners")
         return all_candidates
 
     def get_global_user_priority(self, all_candidates):
@@ -466,7 +553,7 @@ class TradeBotService:
 
     # ---------- sending ----------
     def send_trade(self, target_user_id, target_username, target_uaids, trade_type,
-                   trade_types, dry_run=False):
+                   trade_types, dry_run=False, status_cb=None):
         user_id_str = str(target_user_id)
         if self.only_one_trade_per_tradegroup:
             current_group, _ = parse_trade_group(trade_type)
@@ -475,16 +562,19 @@ class TradeBotService:
                 prev_group, _ = parse_trade_group(prev)
                 if prev_group == current_group:
                     self.print(f"Already sent a trade in group {current_group} to {target_username}")
+                    if status_cb: status_cb("skipped", f"already sent a trade in group {current_group}")
                     return False
         if user_id_str in self.sent_trades and (
                 trade_type in self.sent_trades[user_id_str]
                 or f"{trade_type}:SKIPPED" in self.sent_trades[user_id_str]):
             self.print(f"Already sent or skipped trade {trade_type} to {target_username}")
+            if status_cb: status_cb("skipped", "already sent or skipped earlier")
             return False
 
         trade_type_info = next((t for t in trade_types if t["type"] == trade_type), None)
         if not trade_type_info:
             self.print(f"Trade type {trade_type} not found")
+            if status_cb: status_cb("failed", "trade type not found")
             return False
         config = self.load_local_groups()[trade_type_info["config_name"]]
         offering_items = config["offering_items"]
@@ -506,6 +596,7 @@ class TradeBotService:
             ccid = target_uaid_to_ccid.get(str(uaid))
             if not ccid:
                 self.print(f"Could not find CCID for target UAID {uaid} — skipping trade")
+                if status_cb: status_cb("skipped", "no CCID for target UAID")
                 return False
             target_ccids.append(ccid)
 
@@ -516,10 +607,12 @@ class TradeBotService:
             if picked is None:
                 name = item_info.get("name", str(asset_id))
                 self.print(f"Insufficient available CCIDs for {name} (need {required_qty})")
+                if status_cb: status_cb("skipped", f"insufficient copies of {name}")
                 return False
             offer_ccids.extend(picked)
         if not offer_ccids:
             self.print("No CCIDs for your items.")
+            if status_cb: status_cb("skipped", "no CCIDs for your items")
             return False
 
         payload = {
@@ -544,22 +637,41 @@ class TradeBotService:
             state.save_sent_trades(self.sent_trades)
 
         try:
-            return self.client.execute_trade_send(
+            prior_len = len(self.sent_trades.get(user_id_str, []))
+            result = self.client.execute_trade_send(
                 payload, target_username, user_id_str, trade_type,
                 record_sent=record_sent, record_skipped=record_skipped)
+            if result is not True and status_cb:
+                # False covers hard failures AND privacy/on-hold skips; the
+                # SKIPPED marker the client records tells them apart.
+                history = self.sent_trades.get(user_id_str, [])
+                if len(history) > prior_len and f"{trade_type}:SKIPPED" in history:
+                    status_cb("skipped", "recipient privacy or on-hold item")
+                else:
+                    status_cb("failed", "trade rejected (see log)")
+            return result
         except Exception as e:
             self.print(f"Trade {trade_type} exception for {target_username}: {e}")
             traceback.print_exc()
+            if status_cb: status_cb("failed", f"exception: {e}")
             return False
 
     # ---------- run loop (parity of Main.run minus sharking/sheets) ----------
     def run(self, max_trades_sent=None, dry_run=False):
         self.print("Starting trading bot...")
+        with self._cells_lock:
+            self._cells = []
+            self._avatars = {}
+            self._avatar_upto = 0
+            self._chips = {}
+            self._summary = ""
+        self._set_phase("setup")
         self.send_discord_webhook("🚀 **Trade Bot Started**\nInitializing run...")
 
         self.your_user_id = self.client.get_user_id()
         if not self.your_user_id:
             self.print("Setup incomplete: could not resolve authenticated user.")
+            self._set_phase("done", "Setup failed - could not resolve authenticated user")
             return
         self._validate_opt_secret()
         self._cleanup_old_cache_files()
@@ -584,6 +696,7 @@ class TradeBotService:
         trade_types = self.generate_trade_types()
         if not trade_types:
             self.print("No trade groups configured. Add trades in the wizard first.")
+            self._set_phase("done", "No trade groups configured")
             return
 
         trade_groups = set(parse_trade_group(t["type"])[0] for t in trade_types)
@@ -600,6 +713,10 @@ class TradeBotService:
             all_candidates = self.find_candidates(trade_types)
             global_user_priority = self.get_global_user_priority(all_candidates)
             total_candidates = len(global_user_priority)
+            self._build_cells(global_user_priority, all_candidates)
+            ordered_ids = [str(u) for u in global_user_priority]
+            if ordered_ids:
+                self._avatar_prefetch(ordered_ids)  # first chunk (<=100), rest roll in later
             self.send_discord_webhook(f"✅ **Candidates Found**\nFound {total_candidates} users to process.")
 
             if self.start_time_delay_minutes > 0:
@@ -612,11 +729,19 @@ class TradeBotService:
             for i, (user_id, user_data) in enumerate(global_user_priority, 1):
                 if self._stop_event.is_set():
                     self.print("Stop requested - halting run.")
+                    self._mark_remaining("stopped", "Stopped")
+                    self._set_phase("done", "Stopped by user")
                     break
+                if ordered_ids and i > self._avatar_upto - 10:
+                    self._avatar_prefetch(ordered_ids)  # rolling window: near end of fetched range
                 try:
                     username = user_data["username"]
                     oldest_days = user_data["oldest_days"]
                     available_trade_types = user_data["trade_types"]
+                    with self._cells_lock:
+                        for c in self._cells:
+                            c["state"] = "active" if c["user_id"] == str(user_id) else c["state"]
+                    self._set_phase("sending")
                     self.print(f"\nProcessing user {i}/{len(global_user_priority)}: "
                                f"{username} (oldest item: {oldest_days:.1f} days)")
                     sent_groups_this_user = set()
@@ -630,15 +755,27 @@ class TradeBotService:
                             trade_type_desc = all_candidates[trade_type_name]["trade_type"]["description"]
                             self.print(f"  Sending {trade_type_name}: {trade_type_desc}")
 
+                            def status_cb(st, detail="", tn=trade_type_name):
+                                row = self._row(user_id, tn)
+                                if row is not None:
+                                    row["status"] = st
+                                    row["detail"] = detail
+
+                            status_cb("sending")
                             trade_result = self.send_trade(
                                 user_id, username, candidate_info["uaids"],
-                                trade_type_name, trade_types, dry_run=dry_run)
+                                trade_type_name, trade_types, dry_run=dry_run,
+                                status_cb=status_cb)
                             if trade_result is True:
+                                status_cb("sent" if not dry_run else "dryrun",
+                                          "would send this trade" if dry_run else "")
                                 total_sent_this_run += 1
                                 self._status["trades_sent"] = total_sent_this_run
                                 consecutive_too_many_requests = 0
                                 if max_trades_sent is not None and total_sent_this_run >= max_trades_sent:
                                     self.print(f"\nReached max trades limit ({max_trades_sent}). Stopping trade bot.")
+                                    self._mark_remaining("dim", "Cap reached")
+                                    self._set_phase("done", f"Cap reached ({max_trades_sent} sent)")
                                     self.send_discord_webhook(
                                         f"🛑 **Trade Cap Reached**\nSent {total_sent_this_run} trades "
                                         f"(limit: {max_trades_sent}). Bot stopping.")
@@ -653,37 +790,58 @@ class TradeBotService:
                                     retry_attempt += 1
                                     consecutive_too_many_requests += 1
                                     wait_time = 15 + (retry_attempt - 1) * 5
+                                    status_cb("retry", f"rate-limited - retrying in ~{wait_time}s (attempt {retry_attempt}/10)")
                                     self.print(f"  Waiting {wait_time} seconds before retrying...")
                                     time.sleep(wait_time)
                                     self.print(f"  Retrying {trade_type_name} for {username}...")
+                                    status_cb("sending")
                                     trade_result = self.send_trade(
                                         user_id, username, candidate_info["uaids"],
-                                        trade_type_name, trade_types, dry_run=dry_run)
+                                        trade_type_name, trade_types, dry_run=dry_run,
+                                        status_cb=status_cb)
                                 if trade_result is True:
+                                    status_cb("sent")
                                     total_sent_this_run += 1
                                     consecutive_too_many_requests = 0
                                     if max_trades_sent is not None and total_sent_this_run >= max_trades_sent:
                                         self.print(f"\nReached max trades limit ({max_trades_sent}). Stopping trade bot.")
+                                        self._mark_remaining("dim", "Cap reached")
+                                        self._set_phase("done", f"Cap reached ({max_trades_sent} sent)")
                                         return
                                 elif trade_result == "TOO_MANY_REQUESTS":
+                                    status_cb("failed", "gave up after 10 rate-limit retries")
                                     self.print(f"  Giving up on {username} after {max_retry_attempts} rate limit retries")
                             time.sleep(self.delay_between_trade_types)
+                    with self._cells_lock:
+                        for c in self._cells:
+                            if c["user_id"] == str(user_id) and c["state"] == "active":
+                                c["state"] = "done"
                     if i < len(global_user_priority):
                         time.sleep(self.delay_between_users)
                 except Exception as e:
                     self.print(f"Error processing user {user_id}: {e}")
                     traceback.print_exc()
+                    with self._cells_lock:
+                        for c in self._cells:
+                            if c["user_id"] == str(user_id) and c["state"] == "active":
+                                c["state"] = "error"
                     continue
 
             self.print("\nFinished processing all users.")
+            if self._phase != "done":
+                self._set_phase("done", f"Done · sent {total_sent_this_run}")
             self.send_discord_webhook(
                 f"🏁 **Run Finished**\nProcessed all {len(global_user_priority)} candidates.\n"
                 f"Total trades sent: {total_sent_this_run}")
         except KeyboardInterrupt:
             self.print("\nBot stopped by user.")
+            self._mark_remaining("stopped", "Stopped")
+            self._set_phase("done", "Stopped by user")
             self.send_discord_webhook("🛑 **Bot Stopped**\nUser manually stopped the bot.")
         except Exception as e:
             self.print(f"Error in run loop: {e}")
+            self._mark_remaining("stopped", "Run error")
+            self._set_phase("done", f"Error: {e}")
             self.send_discord_webhook(
                 f"🚨 **Critical Error**\nAn unexpected error occurred in the main loop:\n```{str(e)}```")
             traceback.print_exc()
