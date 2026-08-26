@@ -163,24 +163,11 @@ tr.row-excluded td { opacity:.4; }
     <div class="nav"><button class="btn btn-ghost" onclick="show(2)">Back</button></div>
   </section>
 
-  <!-- STEP 4: hard blacklist -->
+  <!-- STEP 4: send -->
   <section class="view" id="v4">
-    <h2>Step 4 &mdash; Blacklist copies from sending</h2>
-    <p class="hint">Click a copy to completely blacklist it from being offered in ANY trade
-       this session (grey = blacklisted; resets when the app closes). Downgrade/upgrade
-       generation is not affected &mdash; only the sender skips these.</p>
-    <div class="grid" id="blackCards"></div>
-    <div class="nav">
-      <button class="btn btn-ghost" onclick="show(3)">Back</button>
-      <button class="btn btn-primary" onclick="show(5)" style="margin-left:auto">Next</button>
-    </div>
-  </section>
-
-  <!-- STEP 5: send -->
-  <section class="view" id="v5">
-    <h2>Step 5 &mdash; Send</h2>
+    <h2>Step 4 &mdash; Send</h2>
     <p class="hint">Fresh fetch of everything you own. Click a slot to toggle its
-       session blacklist (same list as Step 4).</p>
+       session blacklist (grey = never offered this run).</p>
     <div class="grid" id="sendStrip"></div>
     <div class="status-line" id="sendStatus" style="margin-top:12px">idle</div>
     <div class="row">
@@ -230,7 +217,7 @@ function numOnly(e){
   return /^[0-9]$/.test(e.key) || ["Backspace","Delete","ArrowLeft","ArrowRight","Tab"].includes(e.key);
 }
 
-const STEPS = ["Downgrade","Upgrade","Review","Blacklist","Send"];
+const STEPS = ["Downgrade","Upgrade","Review","Send"];
 function renderSteps(cur){
   $("steps").innerHTML = STEPS.map((s,i)=>
     `<span class="step-tab ${i+1===cur?'active':i+1<cur?'done':''}">${i+1} ${s}</span>`).join("");
@@ -241,11 +228,10 @@ function show(n){
   renderSteps(n);
   if(n===2) loadInventory().then(renderInv);
   if(n===3) renderReview();
-  if(n===4) fetchInstances().then(renderBlackCards);
-  if(n===5) loadGate();
+  if(n===4) loadGate();
 }
 
-/* ---- instance fetch shared by blacklist page + send strip ---- */
+/* ---- instance fetch shared by inventory + send strip ---- */
 async function fetchInstances(){
   const uid = state.userId;
   if(!uid){ alert("User id unknown yet - let the extension sync once (or set it in config), then try again."); return null; }
@@ -291,17 +277,7 @@ async function toggleHard(ccid, cardEl){
   cardEl.classList.toggle("excluded",excluded);
 }
 
-/* ---- step 5: hard blacklist page ---- */
-async function renderBlackCards(){
-  const list = await fetchInstances();
-  if(list===null) return;
-  state.gate = list;
-  $("blackCards").innerHTML =
-    list.map(i=>cardHTML(i, `toggleHard('${i.ccid}',this)`)).join("")
-    || '<p class="hint">No tradable instances found.</p>';
-}
-
-/* ---- send-step strip (same session hard set) ---- */
+/* ---- send-step strip (session hard blacklist) ---- */
 async function loadGate(){
   const list = await fetchInstances();
   if(list===null) return;
