@@ -220,6 +220,7 @@ tr.row-excluded td { opacity:.4; }
     <div class="status-line" id="sendStatus" style="margin-top:12px">idle</div>
     <div class="row" style="justify-content:space-between">
       <div class="row" style="margin-bottom:0">
+        <button class="btn btn-ghost" onclick="exportDrops()">Export drops/excluded</button>
         <label class="chk"><input type="checkbox" id="dryRun" /> Dry run (no real sends)</label>
         <button class="btn btn-ok" id="startBtn" onclick="startSend()">Start send</button>
         <button class="btn btn-warn" onclick="stopSend()">Stop</button>
@@ -584,6 +585,18 @@ async function saveQueue(){
 
 /* ---- send ---- */
 let sendView = "cards";
+async function exportDrops(){
+  try{
+    const r = await fetch('/api/export/drops');
+    if(!r.ok){ alert('Export failed (HTTP '+r.status+')'); return; }
+    const t = await r.text();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([t], {type:'text/plain'}));
+    a.download = 'drops_excluded.txt';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }catch(e){ alert('Export failed: '+e); }
+}
 function setSendView(v){
   sendView = v;
   $("vtCards").classList.toggle("on", v==="cards");

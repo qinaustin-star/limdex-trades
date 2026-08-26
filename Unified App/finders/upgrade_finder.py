@@ -187,6 +187,9 @@ class _Finder:
             already_blacklisted=self.blacklisted_ids,
         )
         removed_ids = set(self.rolimons_items.keys()) - set(filtered.keys())
+        # names of what drop detection removed - surfaced by the send-tab export
+        self.last_dd_dropped_names = sorted(
+            self.rolimons_items[k]["name"] for k in removed_ids)
         if removed_ids:
             remaining = [item for item in self.sorted_rolimons_values
                          if item["id"] not in removed_ids]
@@ -460,18 +463,19 @@ class _Finder:
 # Orchestration
 # ---------------------------------------------------------------------------
 
-def build_rolimons_pool(details, exclude_bundles=True):
+def build_rolimons_pool(details, exclude_bundles=True, bundle_ids=None):
     """Source fetch_rolimons_data parsing (lines 200-246) minus the HTTP call.
 
     Accepts BOTH shapes: the unmerged {'assets':{}, 'bundles':{}} wrapper, or
     the flat merged dict {asset_id: [...]} that fetch_rolimons_item_details
-    actually returns ({**assets, **bundles})."""
+    actually returns ({**assets, **bundles}). The flat merge loses which ids
+    were bundles, so callers pass client.bundle_ids to restore that."""
     if "assets" in details or "bundles" in details:
         raw_assets = details.get("assets", {})
         raw_bundles = details.get("bundles", {})
     else:
         raw_assets = details
-        raw_bundles = {}
+        raw_bundles = {k: details[k] for k in set(bundle_ids or ()) if k in details}
     all_items = {}
     all_items.update(raw_assets)
     all_items.update(raw_bundles)
@@ -571,7 +575,9 @@ def generate_upgrades(client, ucfg, user_id, excluded_ccids=None, verbose=False,
         print("Failed to fetch Rolimons data.")
         return []
 
-    rolimons_items = build_rolimons_pool(details, ucfg.get("exclude_bundles", True))
+    rolimons_items = build_rolimons_pool(
+        details, ucfg.get("exclude_bundles", True),
+        bundle_ids=getattr(client, "bundle_ids", None))
 
     data_dir = state.data_dir()
     custom_values = load_custom_values(data_dir)
@@ -591,5 +597,10 @@ def generate_upgrades(client, ucfg, user_id, excluded_ccids=None, verbose=False,
                      custom_values, target_values, excluded_ccids=excluded_ccids)
     finder.rebuild_sorted_targets()
     finder.apply_drop_detection_to_targets(ucfg.get("drop_detection", {}))
+    # what the filters removed this generation - surfaced by the send-tab export
+    client.last_gen_drops = getattr(finder, "last_dd_dropped_names", [])
+    client.last_gen_bundles = (
+        sorted(v["name"] for v in rolimons_items.values() if v.get("is_bundle"))
+        if ucfg.get("exclude_bundles", True) else [])
     finder.find_upgrades()
     return finder.build_results()

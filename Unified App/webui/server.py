@@ -6,7 +6,7 @@ Route groups mirror the wizard steps:
 """
 import threading
 
-from flask import Flask, jsonify, request, render_template
+from flask import Flask, jsonify, request, render_template, Response
 
 from core import config as core_config
 from core import state
@@ -17,6 +17,7 @@ from executor.trade_bot import TradeBotService
 
 _lock = threading.Lock()
 _ctx = {}  # {"client": RobloxClient, "cfg": dict, "bot": TradeBotService}
+_last_gate_instances = []  # last /api/gate fetch, for resolving ccids -> names in the export
 
 
 def _cred_sig(cfg):
@@ -126,6 +127,8 @@ def create_app():
         for inst in instances:
             inst["upgrade_excluded"] = inst["ccid"] in state.session_upgrade_ccids
             inst["hard_excluded"] = inst["ccid"] in state.session_hard_ccids
+        _last_gate_instances.clear()
+        _last_gate_instances.extend(instances)
         return jsonify({"instances": instances})
 
     @app.post("/api/gate/exclusion")
@@ -154,13 +157,24 @@ def create_app():
                             or "Rolimons fetch failed - try again"}), 502
         cfg_combo = ctx["cfg"].get("finders", {}).get("combo", {})
         exclude_bundles = bool(cfg_combo.get("exclude_bundles", True))
-        pool = upgrade_finder.build_rolimons_pool(details, exclude_bundles=exclude_bundles)
+        client = ctx["client"]
+        pool = upgrade_finder.build_rolimons_pool(
+            details, exclude_bundles=exclude_bundles,
+            bundle_ids=getattr(client, "bundle_ids", None))
         pool.pop(anchor_id, None)  # the anchor is what you GIVE, never part of its own receive combos
+        # what the filters removed this generation - surfaced by the send-tab export
+        client.last_gen_bundles = (
+            sorted(v["name"] for v in pool.values() if v.get("is_bundle"))
+            if exclude_bundles else [])
+        client.last_gen_drops = []
         dd = ctx["cfg"].get("drop_detection") or cfg_combo.get("drop_detection") or {}
         if dd.get("enabled"):
-            pool = drop_detection.apply_drop_detection(
+            filtered = drop_detection.apply_drop_detection(
                 items=pool, dd_config=dd,
                 already_blacklisted=set(cfg_combo.get("blacklisted_ids") or []))
+            client.last_gen_drops = sorted(
+                pool[k]["name"] for k in set(pool) - set(filtered) if k in pool)
+            pool = filtered
         # Receive-side candidates: EVERY valued Rolimons item (values sit in
         # ~500/1000 steps so exact-sum targets hit). No RAP substitution.
         # Original Downgrade Maker parity: demand -1 items excluded unless
@@ -242,6 +256,87 @@ def create_app():
             ctx["client"], ucfg, user_id, excluded_ccids=excluded,
             value_overrides=body.get("value_overrides"))
         return jsonify({"results": results})
+
+    # ---- temporary debug export: everything the filters/exclusions removed ----
+    @app.get("/api/export/drops")
+    def export_drops():
+        ctx = _build_context()
+        cfg = ctx["cfg"]
+        client = ctx["client"]
+        details = client.fetch_rolimons_item_details() or {}
+        by_ccid = {i["ccid"]: i for i in _last_gate_instances}
+
+        def name_of(item_id):
+            entry = details.get(str(item_id))
+            return entry[0] if entry and len(entry) > 0 and entry[0] else str(item_id)
+
+        def ccid_rows(ccids):
+            rows = []
+            for c in sorted(ccids):
+                inst = by_ccid.get(c) or {}
+                name = inst.get("name") or name_of(c)
+                serial = inst.get("serial_number")
+                rows.append(name + (f" - serial {serial}" if serial not in (None, "") else f" - {c}"))
+            return rows or ["(none)"]
+
+        def id_list(ids):
+            if not ids:
+                return "(blank = any)"
+            return ", ".join(f"{name_of(i)} ({i})" for i in ids)
+
+        def names_or_none(names):
+            return list(names) or ["(none)"]
+
+        fc = cfg.get("finders", {}).get("combo", {})
+        fu = cfg.get("finders", {}).get("upgrade", {})
+        dd = cfg.get("drop_detection") or {}
+
+        def on_off(v):
+            return "On" if v else "Off"
+
+        def ccid_names(ids):
+            joined = ", ".join(by_ccid.get(c, {}).get("name") or str(c) for c in ids)
+            return joined or "(none)"
+
+        lines = [
+            "=== Hard-excluded copies (this session) ===",
+            *ccid_rows(state.session_hard_ccids),
+            "",
+            "=== Upgrade-excluded items (this session) ===",
+            *ccid_rows(state.session_upgrade_ccids),
+            "",
+            "=== Drop-detection drops (most recent generation) ===",
+            *names_or_none(getattr(client, "last_gen_drops", [])),
+            "",
+            "=== Bundles excluded by filter (most recent generation) ===",
+            *names_or_none(getattr(client, "last_gen_bundles", [])),
+            "",
+            "=== Downgrade filters (config) ===",
+            f"Exclude bundles: {on_off(fc.get('exclude_bundles', True))}",
+            f"Max item value: {fc.get('max_item_value') or '(no cap)'}",
+            f"Include RAP-only items: {on_off(fc.get('include_unassigned_demand', False))}",
+            f"Blacklisted ids: {id_list(fc.get('blacklisted_ids'))}",
+            f"Whitelisted ids: {id_list(fc.get('whitelisted_ids'))}",
+            "",
+            "=== Upgrade filters (config) ===",
+            f"Exclude bundles: {on_off(fu.get('exclude_bundles', True))}",
+            f"Max target value: {fu.get('max_target_value', '(unset)')}",
+            f"Max item %: {fu.get('max_item_percentage', '(unset)')}",
+            f"Include on-hold items: {on_off(fu.get('include_on_hold', False))}",
+            f"Included RAP items: {on_off(fu.get('include_unassigned_demand', False))}",
+            f"Blacklisted ids (never upgrade TO): {id_list(fu.get('blacklisted_ids'))}",
+            f"Whitelisted ids (only upgrade TO): {id_list(fu.get('whitelisted_ids'))}",
+            f"Blacklisted ccids: {ccid_names(fu.get('blacklisted_ccids', []))}",
+            f"Whitelisted ccids (ignore on-hold): {ccid_names(fu.get('whitelisted_ccids', []))}",
+            "",
+            "=== Drop detection (shared config) ===",
+            f"Enabled: {on_off(dd.get('enabled', False))}",
+            f"Whitelist (item ids): {id_list(dd.get('drop_whitelist'))}",
+            f"Max value threshold: {dd.get('max_value_threshold', '(unset)')}",
+        ]
+        text = "\n".join(str(x) for x in lines)
+        return Response(text, mimetype="text/plain",
+                        headers={"Content-Disposition": "attachment; filename=drops_excluded.txt"})
 
     # ---- trade groups (name|offer|require schema, local store) ----
     @app.get("/api/groups")

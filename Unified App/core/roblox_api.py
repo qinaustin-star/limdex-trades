@@ -52,6 +52,7 @@ class RobloxClient:
             self.rolimons_session.cookies.set('_RoliVerification', rolimons_roli_verification, domain='.rolimons.com')
 
         self.rolimons_item_values = None  # merged assets+bundles from v3 itemdetails
+        self.bundle_ids = set()  # ids that live under 'bundles' in the v3 payload (the flat merge loses this)
         self.x_csrf_token = self.get_csrf_token()
 
     # ------------------------------------------------------------------ auth
@@ -125,6 +126,7 @@ class RobloxClient:
                 if data.get('success'):
                     assets = data.get('assets', {})
                     bundles = data.get('bundles', {})
+                    self.bundle_ids = set(bundles.keys())
                     self.rolimons_item_values = {**assets, **bundles}
                     self._details_cache = (now, self.rolimons_item_values)
                     self._details_fetch_error = ""

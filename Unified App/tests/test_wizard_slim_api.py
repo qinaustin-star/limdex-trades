@@ -362,3 +362,112 @@ class TestScopedExclusionToggle(unittest.TestCase):
         r = self.app.post("/api/gate/exclusion",
                           json={"ccids": ["a"], "excluded": False, "scope": "upgrade"})
         self.assertEqual(state.session_upgrade_ccids, {"b"})
+
+class _AttrsCtx:
+    """_build_context stub whose fake client carries bundle_ids / gen stashes."""
+    def __init__(self, details, combo=None, upgrade=None, dd=None,
+                 bundle_ids=None, last_gen_drops=None, last_gen_bundles=None):
+        self.client = self._C(details)
+        self.client.bundle_ids = set(bundle_ids or ())
+        self.client.last_gen_drops = list(last_gen_drops or [])
+        self.client.last_gen_bundles = list(last_gen_bundles or [])
+        self.ctx = {"client": self.client,
+                    "cfg": {"finders": {"combo": combo or {}, "upgrade": upgrade or {}},
+                            "drop_detection": dd}}
+
+    class _C:
+        def __init__(self, details):
+            self._details = details
+
+        def get_rolimons_fetch_error(self):
+            return None
+
+        def fetch_rolimons_item_details(self):
+            return self._details
+
+
+_BUNDLE_DETAILS = {"101": _row("Alpha", "ALP", 100, 250, demand=3),
+                   "103": _row("Gamma", "GAM", 50, 100, demand=1),
+                   "555": _row("Some Face Pack", "SFP", 300, -1)}
+
+
+class TestBundleIdentity(unittest.TestCase):
+    def test_pool_marks_bundles_via_bundle_ids(self):
+        from finders.upgrade_finder import build_rolimons_pool
+        flat = build_rolimons_pool(_BUNDLE_DETAILS, exclude_bundles=True,
+                                   bundle_ids={"555"})
+        self.assertTrue(flat[555]["is_bundle"])
+        self.assertFalse(flat[101]["is_bundle"])
+        # no ids passed -> old behavior (everything looks like an asset)
+        blind = build_rolimons_pool(_BUNDLE_DETAILS, exclude_bundles=True)
+        self.assertFalse(blind[555]["is_bundle"])
+
+    def test_combo_route_excludes_and_stashes_bundles(self):
+        srv._ctx.clear()
+        app = srv.create_app().test_client()
+        ctx = _AttrsCtx(_BUNDLE_DETAILS, combo={"exclude_bundles": True},
+                        bundle_ids={"555"})
+        called = {}
+
+        def spy(items, *a, **k):
+            called["ids"] = [i["id"] for i in items]
+            return []
+
+        try:
+            with mock.patch.object(srv, "_build_context", return_value=ctx.ctx), \
+                 mock.patch.object(srv.combo_finder, "generate_combos", side_effect=spy):
+                r = app.post("/api/combo/generate",
+                             json={"anchor_asset_id": 103, "targets": {}})
+            self.assertEqual(r.status_code, 200)
+            self.assertNotIn(555, called["ids"])          # bundle filtered out
+            self.assertEqual(ctx.client.last_gen_bundles, ["Some Face Pack"])
+        finally:
+            srv._ctx.clear()
+
+
+class TestExportRoute(unittest.TestCase):
+    def setUp(self):
+        from core import state
+        srv._ctx.clear()
+        state.session_hard_ccids.add("ccid-h")
+        state.session_upgrade_ccids.add("ccid-u")
+        srv._last_gate_instances.clear()
+        srv._last_gate_instances.extend([
+            {"ccid": "ccid-h", "name": "Gold Clockwork Headphones",
+             "serial_number": 259022},
+            {"ccid": "ccid-x", "name": "Unrelated Copy", "serial_number": 1},
+        ])
+        self.state = state
+        self.app = srv.create_app().test_client()
+
+    def tearDown(self):
+        from core import state
+        state.session_hard_ccids.clear()
+        state.session_upgrade_ccids.clear()
+        srv._last_gate_instances.clear()
+        srv._ctx.clear()
+
+    def test_export_sections_names_and_resolution(self):
+        ctx = _AttrsCtx(
+            {"556": _row("FacePack B", "FPB", 10, -1)},
+            combo={"blacklisted_ids": [777], "max_item_value": 60000},
+            upgrade={"blacklisted_ccids": ["legacy-ccid"],
+                     "include_on_hold": True},
+            dd={"enabled": True, "drop_whitelist": [888]},
+            last_gen_drops=["Dropped Item A"], last_gen_bundles=["Face B"])
+        with mock.patch.object(srv, "_build_context", return_value=ctx.ctx):
+            r = self.app.get("/api/export/drops")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("text/plain", r.content_type)
+        body = r.get_data(as_text=True)
+        self.assertIn("=== Hard-excluded copies (this session) ===", body)
+        self.assertIn("Gold Clockwork Headphones - serial 259022", body)
+        self.assertIn("=== Upgrade-excluded items (this session) ===", body)
+        self.assertIn("ccid-u - ccid-u", body)         # not in gate cache -> raw fallback
+        self.assertIn("Drop-detection drops", body)
+        self.assertIn("Dropped Item A", body)
+        self.assertIn("Bundles excluded by filter", body)
+        self.assertIn("Face B", body)
+        self.assertIn("(blank = any)", body)           # whitelisted ids empty
+        self.assertIn("legacy-ccid", body)             # unknown ccid falls back to raw id
+        self.assertIn("Exclude bundles: On", body)
