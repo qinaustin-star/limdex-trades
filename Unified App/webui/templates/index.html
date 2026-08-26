@@ -87,12 +87,22 @@ tr.row-excluded td { opacity:.4; }
     .modal .field { margin-bottom:12px; }
     .modal .field span { display:block; font-size:12px; color:var(--muted); margin-bottom:4px; }
     .modal input { width:100%; }
-    /* result / queue list */
-    .trade-row { background:var(--card); border:1px solid var(--border); border-radius:8px;
-                 padding:10px 12px; margin-bottom:8px; display:flex; gap:10px; align-items:center; }
+    /* result list - styled like the old generator .txt exports */
+    #reviewList { background:#14151a; border:1px solid var(--border); border-radius:8px;
+                  font-family:var(--mono); font-size:12.5px; padding:8px 14px; }
+    .trade-row { background:transparent; border:none; border-bottom:1px solid rgba(54,58,72,.45);
+                 border-radius:0; padding:7px 0; margin-bottom:0; display:flex; gap:9px;
+                 align-items:baseline; flex-wrap:wrap; }
+    .trade-row:last-child { border-bottom:none; }
+    .trade-row .tline { color:#4a5065; flex:0 0 auto; min-width:24px; text-align:right; }
     .trade-row .tname { font-family:var(--mono); color:var(--accent); min-width:150px; }
-    .trade-row .tdetail { flex:1; font-size:12px; color:var(--muted); word-break:break-all; }
-    .trade-row input.rn { width:170px; }
+    .trade-row .tdetail { flex:1 1 320px; font-size:12px; color:var(--muted); word-break:break-word; }
+    .trade-row input.rn { width:170px; background:transparent; border:none;
+                          border-bottom:1px dashed transparent; color:var(--accent);
+                          font-family:var(--mono); font-size:13px; padding:1px 3px; }
+    .trade-row input.rn:hover { border-bottom-color:var(--border); }
+    .trade-row input.rn:focus { outline:none; border-bottom-color:var(--accent); }
+    .btn-x { padding:1px 8px; font-size:12px; flex:0 0 auto; }
     .badge-path { flex:0 0 auto; }
     /* log */
     .logbox { background:#14151a; border:1px solid var(--border); border-radius:8px;
@@ -204,6 +214,21 @@ tr.row-excluded td { opacity:.4; }
     <div class="row" style="justify-content:flex-end;margin:0">
       <button class="btn btn-ghost" onclick="closeTargets()">Cancel</button>
       <button class="btn btn-primary" onclick="runCombo()">Generate combos</button>
+    </div>
+  </div>
+</div>
+
+<!-- custom trade popup -->
+<div class="modal-back" id="customModal">
+  <div class="modal">
+    <h3>Add custom trade</h3>
+    <div class="field"><span>Group name</span><input type="text" id="cName" /></div>
+    <div class="field"><span>Offer item ids (comma separated)</span><input type="text" id="cOffer" /></div>
+    <div class="field"><span>Require item ids (comma separated)</span><input type="text" id="cRequire" /></div>
+    <div class="field"><span>Robux you offer (blank = 0)</span><input type="text" id="cRobux" onkeydown="return numOnly(event)" /></div>
+    <div class="row" style="justify-content:flex-end;margin:0">
+      <button class="btn btn-ghost" onclick="$('customModal').classList.remove('open')">Cancel</button>
+      <button class="btn btn-primary" onclick="saveCustomTrade()">Add trade</button>
     </div>
   </div>
 </div>
@@ -414,7 +439,7 @@ async function runCombo(){
   if(!r.ok){ alert((await r.json()).error||"generation failed"); return; }
   const made = (await r.json()).results.map(x=>({path:"downgrade", base_id:x.base_id, group_name:x.group_name,
     payload:{anchor_asset_id:x.base_id, item_ids:x.item_ids, size:x.size, total_value:x.total_value}, detail:
-    `${x.size}-item | base ${x.base_name} | total ${x.total_value} | rap ${fmt(x.give_rap)} | demand ${fmt(x.avg_demand)} | ids ${x.item_ids.join(",")}`}));
+    `Give: ${x.base_name} (${fmt(x.anchor_value)}) | Get: ${countNames(x.item_names)} (${fmt(x.total_value)}) | Overpay: ${pctStr(x.overpay_pct)} | AvgDemand: ${fmt(x.avg_demand)} | RAP: ${fmt(x.give_rap)}`}));
   state.results = state.results.filter(x=>!(x.path==="downgrade" && String(x.base_id)===String(anchor))).concat(made);
   noteCombo(state.results.filter(x=>x.path==="downgrade").length);
   pendingAsset = null;
@@ -434,7 +459,7 @@ async function runUpgrade(){
   if(!r.ok){ alert((await r.json()).error||"generation failed"); return; }
   const made = (await r.json()).results.map(x=>({path:"upgrade", group_name:x.group_name,
     payload:{get_id:x.get_id, give_ids:x.give_ids, robux_added:x.robux_added|0}, detail:
-    `get ${x.get_name} (${fmt(x.get_value)}) | give value ${fmt(x.give_value)} | overpay ${(x.overpay_pct*100).toFixed(1)}% | robux +${x.robux_added|0} | give ids ${x.give_ids.join(",")}`}));
+    `Give: ${countNames(x.give_names)}${(x.robux_added|0)>0?`, Robux ${x.robux_added|0}`:""} (${fmt(x.give_value)}) | Get: ${x.get_name} (${fmt(x.get_value)}) | Overpay: ${(x.overpay_pct*100).toFixed(2)}% | AvgDemand: ${fmt(x.avg_demand)} | RAP: ${fmt(x.give_rap)}`}));
   state.results = state.results.filter(x=>x.path!=="upgrade").concat(made);
   noteUpgrade(made.length);
 }
@@ -447,33 +472,42 @@ function pathBadge(p){
   if(p==="custom")  return '<span class="badge-path custom">Custom</span>';
   return '<span class="badge-path down">Down</span>';
 }
+function countNames(names){
+  const c = {};
+  for(const n of (names||[])) c[n] = (c[n]||0)+1;
+  return Object.keys(c).map(n => c[n]>1 ? `${n} x ${c[n]}` : n).join(", ");
+}
+function pctStr(p){ return (p===null||p===undefined) ? "-" : (p*100).toFixed(2)+"%"; }
 function renderReview(){
   $("reviewList").innerHTML = state.results.map((t,i)=>`
     <div class="trade-row">
+      <span class="tline">${i+1}.</span>
       ${pathBadge(t.path)}
-      <input class="rn" value="${esc(t.group_name)}"
+      <input class="rn" type="text" value="${esc(t.group_name)}"
         oninput="state.results[${i}].group_name=this.value">
       <div class="tdetail">${esc(t.detail)}</div>
-      <button class="btn btn-ghost" onclick="state.results.splice(${i},1);renderReview()">remove</button>
+      <button class="btn btn-ghost btn-x" onclick="state.results.splice(${i},1);renderReview()">&#10005;</button>
     </div>`).join("") || '<p class="hint">Nothing generated yet.</p>';
 }
 function addCustomTrade(){
-  const name = prompt("Group name:");
-  if(!name) return;
-  const offerStr = prompt("Offer item ids (comma separated):");
-  if(offerStr===null) return;
-  const reqStr = prompt("Require item ids (comma separated):");
-  if(reqStr===null) return;
-  const robuxStr = prompt("Robux you offer (blank = 0):");
-  if(robuxStr===null) return;
-  const offerIds = offerStr.split(",").map(s=>s.trim()).filter(Boolean);
-  const requireIds = reqStr.split(",").map(s=>s.trim()).filter(Boolean);
-  if(!offerIds.length || !requireIds.length){ alert("Custom trades need at least one offer id and one require id"); return; }
+  $("cName").value = ""; $("cOffer").value = ""; $("cRequire").value = ""; $("cRobux").value = "";
+  $("customModal").classList.add("open");
+}
+function saveCustomTrade(){
+  const name = $("cName").value.trim();
+  const offerIds = $("cOffer").value.split(",").map(s=>s.trim()).filter(Boolean);
+  const requireIds = $("cRequire").value.split(",").map(s=>s.trim()).filter(Boolean);
+  const robuxRaw = $("cRobux").value.trim();
+  if(!name || !offerIds.length || !requireIds.length){
+    alert("Custom trades need a group name, at least one offer id and one require id"); return;
+  }
+  if(robuxRaw !== "" && !/^\d+$/.test(robuxRaw)){ alert("Robux must be a number"); return; }
   const offer = {}; for(const id of offerIds) offer[id] = 1;
   const require = {}; for(const id of requireIds) require[id] = 1;
   state.results.push({path:"custom", group_name:name,
-    payload:{offer, require, offer_robux:Number(robuxStr)||0},
-    detail:`custom | offer ${offerIds.join(",")} | require ${requireIds.join(",")} | robux ${Number(robuxStr)||0}`});
+    payload:{offer, require, offer_robux:Number(robuxRaw)||0},
+    detail:`custom | offer ${offerIds.join(",")} | require ${requireIds.join(",")} | robux ${Number(robuxRaw)||0}`});
+  $("customModal").classList.remove("open");
   renderReview();
 }
 function queueAll(){

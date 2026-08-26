@@ -197,6 +197,9 @@ def create_app():
         entry = details.get(str(anchor_id)) or []
         a_name = entry[0] if (len(entry) > 0 and entry[0]) else f"ID:{anchor_id}"
         a_acr = (entry[1] if len(entry) > 1 else "") or ""
+        # Anchor's Rolimons Value (idx3) drives the review row's Overpay math.
+        a_val = entry[3] if (len(entry) > 3 and isinstance(entry[3], int)
+                             and entry[3] >= 0) else None
         results = []
         # Rank within the anchor's WHOLE generated set (user spec), never per size.
         for rank_offset, r in enumerate(raw_results, 1):
@@ -204,13 +207,19 @@ def create_app():
                     if i in meta and isinstance(meta[i].get("rap"), int) and meta[i]["rap"] >= 0]
             demands = [meta[i]["demand"] for i in r["item_ids"]
                        if i in meta and isinstance(meta[i].get("demand"), int) and meta[i]["demand"] >= 0]
+            total = r["total_value"]
+            # Same premium convention as upgrades: positive % = value lost.
+            overpay = ((a_val - total) / total) if (a_val is not None and total > 0) else None
             results.append({
                 "group_name": down_name({"name": a_name, "acronym": a_acr}, rank_offset),
                 "size": r["size"],
                 "item_ids": r["item_ids"],
+                "item_names": [meta[i]["name"] for i in r["item_ids"] if i in meta],
                 "base_id": anchor_id,
                 "base_name": a_name,
-                "total_value": r["total_value"],
+                "anchor_value": a_val,
+                "overpay_pct": overpay,
+                "total_value": total,
                 "give_rap": sum(raps),
                 "avg_demand": round(sum(demands) / len(demands)) if demands else -1,
             })

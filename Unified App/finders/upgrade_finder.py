@@ -444,6 +444,7 @@ class _Finder:
                 "get_id": get_id,
                 "get_name": item["name"],
                 "give_ids": list(entry["give_ids"]),
+                "give_names": [self.rolimons_items[i]["name"] for i in entry["give_ids"]],
                 "give_value": entry["give_value"],
                 "get_value": entry["get_value"],
                 "overpay_pct": entry["overpay_pct"],
