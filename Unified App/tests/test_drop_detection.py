@@ -180,5 +180,28 @@ class TestApplyDropDetection(StableTmpTestCase):
         self.assertIn(5, passed)
 
 
+class TestBestPricesSessionCache(unittest.TestCase):
+    def setUp(self):
+        self._orig = (dd._best_prices_cache, dd._best_prices_ts)
+        dd._best_prices_cache = None
+
+    def tearDown(self):
+        (dd._best_prices_cache, dd._best_prices_ts) = self._orig
+
+    def test_fetched_once_then_cached_for_session(self):
+        inner = mock.Mock(return_value={1: 400})
+        with mock.patch.object(dd, "_fetch_best_prices_async", side_effect=inner):
+            first = dd.fetch_best_prices()
+            second = dd.fetch_best_prices()
+        self.assertEqual(inner.call_count, 1)   # network hit once per process
+        self.assertIs(second, first)
+
+    def test_failed_fetch_is_not_cached(self):
+        with mock.patch.object(dd, "_fetch_best_prices_async",
+                               side_effect=RuntimeError("down")):
+            self.assertIsNone(dd.fetch_best_prices())
+            self.assertIsNone(dd._best_prices_cache)
+
+
 if __name__ == "__main__":
     unittest.main()

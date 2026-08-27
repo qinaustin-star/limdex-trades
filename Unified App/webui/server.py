@@ -213,9 +213,13 @@ def create_app():
         entry = details.get(str(anchor_id)) or []
         a_name = entry[0] if (len(entry) > 0 and entry[0]) else f"ID:{anchor_id}"
         a_acr = (entry[1] if len(entry) > 1 else "") or ""
-        # Anchor's Rolimons Value (idx3) drives the review row's Overpay math.
+        # Anchor's Rolimons Value (idx3) drives the review row's Overpay math;
+        # unvalued anchors (value -1, e.g. projected/RAP-only) fall back to RAP (idx2).
         a_val = entry[3] if (len(entry) > 3 and isinstance(entry[3], int)
                              and entry[3] >= 0) else None
+        if a_val is None:
+            a_val = entry[2] if (len(entry) > 2 and isinstance(entry[2], int)
+                                 and entry[2] >= 0) else None
         results = []
         # Rank within the anchor's WHOLE generated set (user spec), never per size.
         for rank_offset, r in enumerate(raw_results, 1):

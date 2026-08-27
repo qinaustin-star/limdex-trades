@@ -18,6 +18,7 @@ Differences from source (structural only, zero behavior change):
 import asyncio
 import os
 import shutil
+import time
 from typing import Dict, List, Optional, Set, Tuple
 
 from core.config import data_dir
@@ -261,18 +262,33 @@ async def _fetch_best_prices_async() -> Dict[int, int]:
     return result
 
 
+# Session-lifetime cache: fetched once per process, gone when it closes.
+_best_prices_cache: Optional[Dict[int, int]] = None
+_best_prices_ts: float = 0.0
+
+
 def fetch_best_prices() -> Optional[Dict[int, int]]:
     """
     Synchronous wrapper around the async rolimons generic_item_info() call.
     asyncio.run creates a fresh loop per call-site thread - never share a
     loop across threads (Flask request threads each get their own).
+    Cached for the lifetime of the process (combo popups re-fire this per
+    generation; best prices are raw market data and don't need refreshing).
     Returns dict of {item_id: best_price} or None on failure.
     """
+    global _best_prices_cache, _best_prices_ts
+    if _best_prices_cache is not None:
+        print(f"[Drop Detection] Using cached best prices "
+              f"(age {int(time.time() - _best_prices_ts)}s)")
+        return _best_prices_cache
     try:
-        return asyncio.run(_fetch_best_prices_async())
+        result = asyncio.run(_fetch_best_prices_async())
     except Exception as e:
         print(f"[Drop Detection] ERROR: Failed to fetch best prices from Rolimons wrapper: {e}")
         return None
+    _best_prices_cache = result
+    _best_prices_ts = time.time()
+    return result
 
 
 # ---------------------------------------------------------------------------

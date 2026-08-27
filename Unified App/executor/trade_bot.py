@@ -45,6 +45,10 @@ class TradeBotService:
         self.owners_memory_cache = {}
         self.your_user_id = None
         self.sent_trades = {}
+        # per-run UAID->CCID target inventory cache (mapping never changes
+        # within a run; users with several trade types would otherwise be
+        # re-fetched per type)
+        self._target_inv_cache = {}
 
         # background-thread plumbing
         self._thread = None
@@ -563,6 +567,15 @@ class TradeBotService:
             self.print(f"Error saving users.txt: {e}")
 
     # ---------- sending ----------
+    def _target_inventory(self, user_id):
+        """UAID->CCID source rows for a target, cached per run: users with
+        several trade types would otherwise be re-fetched (paginated) per type."""
+        cached = self._target_inv_cache.get(user_id)
+        if cached is None:
+            cached = self.client.fetch_cloud_v2_inventory(user_id)
+            self._target_inv_cache[user_id] = cached
+        return cached
+
     def send_trade(self, target_user_id, target_username, target_uaids, trade_type,
                    trade_types, dry_run=False, status_cb=None):
         user_id_str = str(target_user_id)
@@ -597,7 +610,7 @@ class TradeBotService:
                        f"(uaids {target_uaids})")
             return True
 
-        target_inv = self.client.fetch_cloud_v2_inventory(target_user_id)
+        target_inv = self._target_inventory(target_user_id)
         target_uaid_to_ccid = {}
         for item in target_inv:
             if item.get("uaid") and item.get("ccid"):
@@ -687,6 +700,7 @@ class TradeBotService:
         self._validate_opt_secret()
         self._cleanup_old_cache_files()
         self.sent_trades = state.load_sent_trades()
+        self._target_inv_cache.clear()
         self.fetch_own_inventory()
         self.filter_blacklisted_ccids()
 

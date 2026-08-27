@@ -278,5 +278,24 @@ class Test2FAUserIdResolution(unittest.TestCase):
                         f"twostep URL must use own user id 999; got {urls}")
 
 
+class TestTargetInventoryCache(unittest.TestCase):
+    def test_one_fetch_per_user_across_trade_types(self):
+        bot = object.__new__(TradeBotService)
+        bot._target_inv_cache = {}
+        calls = []
+
+        class C:
+            def fetch_cloud_v2_inventory(self, uid):
+                calls.append(uid)
+                return [{"uaid": f"a{uid}", "ccid": "c1"}]
+
+        bot.client = C()
+        first = bot._target_inventory(222)
+        second = bot._target_inventory(222)      # same user, 2nd trade type
+        other = bot._target_inventory(333)
+        self.assertIs(second, first)
+        self.assertEqual(calls, [222, 333])      # one fetch per user, not per type
+
+
 if __name__ == "__main__":
     unittest.main()

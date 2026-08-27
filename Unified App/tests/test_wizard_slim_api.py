@@ -134,6 +134,20 @@ class TestComboMarketPool(unittest.TestCase):
         self.assertEqual(first["anchor_value"], 250)
         self.assertAlmostEqual(first["overpay_pct"], (350 - 250) / 250)
 
+    def test_unvalued_anchor_overpay_uses_rap(self):
+        # User spec: anchors with no Rolimons value (-1, e.g. projected) must
+        # still get an overpay % - fall back to the anchor's RAP.
+        details = dict(_DETAILS)
+        details["104"] = _row("Delta", "DEL", 250, -1, demand=1)   # unvalued anchor
+        with mock.patch.object(srv, "_build_context",
+                               return_value=_stub_ctx(details)):
+            r = self.app.post("/api/combo/generate",
+                              json={"anchor_asset_id": "104",
+                                    "targets": {"2": "350"}})      # Alpha+Gamma
+        first = r.get_json()["results"][0]
+        self.assertEqual(first["anchor_value"], 250)
+        self.assertAlmostEqual(first["overpay_pct"], (350 - 250) / 250)
+
     def test_results_carry_give_rap_and_avg_demand(self):
         r = self._post(targets={"2": "350"})
         results = r.get_json()["results"]
