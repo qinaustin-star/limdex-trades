@@ -59,7 +59,17 @@ def _build_context(force=False):
         rolimons_roli_verification=roli["roli_verification"],
     )
     log_lines = []
-    bot = TradeBotService(client, cfg, log_fn=lambda msg: log_lines.append(str(msg)))
+
+    def dual_log(msg):
+        s = str(msg)
+        log_lines.append(s)
+        try:
+            print(s)
+        except Exception:
+            pass
+
+    bot = TradeBotService(client, cfg, log_fn=dual_log)
+    client.log_fn = dual_log  # roblox_api lines join the same stream
     _ctx.clear()
     _ctx.update({"client": client, "cfg": cfg, "bot": bot, "log": log_lines,
                  "sig": sig, "_warned_swap": False})

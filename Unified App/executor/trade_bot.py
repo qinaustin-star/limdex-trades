@@ -49,6 +49,7 @@ class TradeBotService:
         # within a run; users with several trade types would otherwise be
         # re-fetched per type)
         self._target_inv_cache = {}
+        self._owners_hit_logged = set()  # log each cached-owner item once per run
 
         # background-thread plumbing
         self._thread = None
@@ -316,11 +317,27 @@ class TradeBotService:
         return [str(e.get("ccid")) for e in chosen if e.get("ccid")]
 
     # ---------- owners chain (bc_copies_data, TTL caches) ----------
+    def _item_name(self, item_id):
+        entry = (getattr(self.client, 'rolimons_item_values', None) or {}).get(str(item_id))
+        if isinstance(entry, (list, tuple)) and entry:
+            return entry[0]
+        return str(item_id)
+
+    def _log_hit_once(self, item_id, owners_len, source, cache_time):
+        """One line per item per run for cached owner loads (name + age)."""
+        if item_id in self._owners_hit_logged:
+            return
+        self._owners_hit_logged.add(item_id)
+        age = max(0, int(time.time() - cache_time)) // 60
+        self.print(f"[owners] {self._item_name(item_id)} ({item_id}): "
+                   f"{owners_len} owners ({source} cache, age {age}m)")
+
     def _get_raw_item_owners(self, item_id):
         current_time = time.time()
         if item_id in self.owners_memory_cache:
             cache_time, owners = self.owners_memory_cache[item_id]
             if current_time - cache_time < 3600:
+                self._log_hit_once(item_id, len(owners), "memory", cache_time)
                 return owners
         cache_file = state.store_path(os.path.join("item caches", f"owners_cache_{item_id}.json"))
         if os.path.exists(cache_file):
@@ -331,10 +348,11 @@ class TradeBotService:
                     if current_time - cache_time < 3600:
                         all_owners = cache_data.get("owners", [])
                         self.owners_memory_cache[item_id] = (cache_time, all_owners)
+                        self._log_hit_once(item_id, len(all_owners), "disk", cache_time)
                         return all_owners
             except (json.JSONDecodeError, KeyError):
                 pass
-        self.print(f"Cache missing/expired for item {item_id}, fetching fresh data...")
+        self.print(f"[owners] {self._item_name(item_id)} ({item_id}): fetching fresh data...")
         try:
             owners = self._get_item_owners_api(item_id)
         except Exception as e:
@@ -443,8 +461,6 @@ class TradeBotService:
             all_filtered_users[asset_id] = filtered_users
             user_set = set(filtered_users.keys())
             candidates_set = user_set if candidates_set is None else candidates_set & user_set
-            self.print(f"Filtered {len(user_set)} users for item {asset_id} "
-                       f"in trade type {trade_type['type']}")
         final_candidates = {}
         for user_id in candidates_set or set():
             username = None
@@ -464,26 +480,52 @@ class TradeBotService:
                     "uaids": all_uaids,
                     "days_owned": max_days_owned,
                 }
-        self.print(f"Found {len(final_candidates)} users for trade type {trade_type['type']}")
         return final_candidates
 
     def find_candidates(self, trade_types):
-        all_candidates = {}
         self._set_phase("searching")
-        for trade_type in trade_types:
+        # Phase 1: warm every unique required item's owner cache exactly once.
+        unique_ids = []
+        seen = set()
+        for tt in trade_types:
+            for asset_id in tt["required_items"].keys():
+                if asset_id not in seen:
+                    seen.add(asset_id)
+                    unique_ids.append(asset_id)
+        total = len(unique_ids)
+        self.print(f"[owners] Gathering owners for {total} unique item(s) "
+                   f"across {len(trade_types)} trade group(s)...")
+        stopped = False
+        for i, asset_id in enumerate(unique_ids, 1):
             if self._stop_event.is_set():
                 self.print("Stop requested - halting candidate search.")
+                stopped = True
                 break
-            self.print(f"\nFinding candidates for trade type: {trade_type['type']}")
+            try:
+                self.get_item_owners(asset_id)
+            except Exception as e:
+                self.print(f"[owners] {self._item_name(asset_id)} "
+                           f"({asset_id}): fetch failed ({e})")
+        if not stopped:
+            self.print("[owners] Owner gathering complete - matching combinations...")
+
+        # Phase 2: intersections run on the warm cache - no network.
+        all_candidates = {}
+        eligible = 0
+        for trade_type in trade_types:
             with self._cells_lock:
-                self._chips[trade_type["type"]] = "finding owners..."
+                self._chips[trade_type["type"]] = "matching..."
+            cands = self.find_candidates_for_trade_type(trade_type)
             all_candidates[trade_type["type"]] = {
                 "trade_type": trade_type,
-                "candidates": self.find_candidates_for_trade_type(trade_type),
+                "candidates": cands,
             }
+            if cands:
+                eligible += 1
             with self._cells_lock:
-                self._chips[trade_type["type"]] = (
-                    f"{len(all_candidates[trade_type['type']]['candidates'])} owners")
+                self._chips[trade_type["type"]] = f"{len(cands)} owners"
+        self.print(f"[owners] Matching complete: {eligible}/{len(trade_types)} "
+                   f"trade group(s) have eligible candidates.")
         return all_candidates
 
     def get_global_user_priority(self, all_candidates):
@@ -701,6 +743,7 @@ class TradeBotService:
         self._cleanup_old_cache_files()
         self.sent_trades = state.load_sent_trades()
         self._target_inv_cache.clear()
+        self._owners_hit_logged.clear()
         self.fetch_own_inventory()
         self.filter_blacklisted_ccids()
 

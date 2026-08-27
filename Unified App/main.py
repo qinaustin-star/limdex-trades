@@ -3,6 +3,7 @@
 Starts the Flask server on a free port (5000 preferred, scans upward on
 conflict), then opens the pywebview window pointing at it.
 """
+import logging
 import os
 import socket
 import sys
@@ -37,6 +38,7 @@ def _free_port(start=5000):
 
 def main():
     _redirect_output_to_log()
+    logging.getLogger('werkzeug').setLevel(logging.ERROR)  # silence /api poll spam
     from core import config as core_config
     cfg = core_config.ensure_ready()
 

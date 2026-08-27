@@ -2,11 +2,13 @@
 import os
 import shutil
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
 
 from core import state
+from core.roblox_api import RobloxClient
 from executor.trade_bot import TradeBotService
 
 CFG = {
@@ -295,6 +297,84 @@ class TestTargetInventoryCache(unittest.TestCase):
         other = bot._target_inventory(333)
         self.assertIs(second, first)
         self.assertEqual(calls, [222, 333])      # one fetch per user, not per type
+
+
+class _FindBot(TradeBotService):
+    """Hand-built stub for find_candidates tests - no network, no real state."""
+
+    def __init__(self):
+        self.client = mock.MagicMock()
+        self.logs = []
+        self.calls = []
+        self._stop_event = threading.Event()
+        self._cells_lock = threading.Lock()
+        self._chips = {}
+        self._owners_hit_logged = set()
+        self.owners_memory_cache = {}
+
+    def print(self, msg):
+        self.logs.append(str(msg))
+
+    def _set_phase(self, phase, summary=""):
+        pass
+
+    def get_item_owners(self, *a, **k):
+        self.calls.append(a[0] if a else None)
+        return []
+
+
+class TestTwoPhaseCandidateSearch(unittest.TestCase):
+    def test_unique_fetch_once_and_new_log_lines(self):
+        bot = _FindBot()
+        tts = [
+            {"type": "G1", "required_items": {"60": 1, "70": 1}},
+            {"type": "G2", "required_items": {"70": 1}},
+        ]
+        cands = {"u1": {"username": "u", "uaids": [], "days_owned": 3}}
+        with mock.patch.object(bot, "find_candidates_for_trade_type",
+                               return_value=cands):
+            out = bot.find_candidates(tts)
+        self.assertEqual(bot.calls, ["60", "70"])   # deduped, order preserved (JSON string keys)
+        self.assertEqual(out["G1"]["candidates"], cands)
+        text = "\n".join(bot.logs)
+        self.assertIn("Gathering owners for 2 unique item(s) across 2 trade group(s)", text)
+        self.assertIn("Owner gathering complete - matching combinations", text)
+        self.assertIn("Matching complete: 2/2 trade group(s)", text)
+        self.assertNotIn("Finding candidates for trade type", text)
+        self.assertNotRegex(text, r"Filtered \d+ users")
+        self.assertNotRegex(text, r"Found \d+ users")
+
+    def test_cache_hit_logged_once_with_name(self):
+        bot = _FindBot()
+        now = time.time()
+        owners = [{"user_id": 1}]
+        bot.owners_memory_cache[99] = (now - 300, owners)
+        bot.client.rolimons_item_values = {"99": ["Darkheart", "DK", 10, 10]}
+        first = bot._get_raw_item_owners(99)
+        second = bot._get_raw_item_owners(99)
+        self.assertIs(first, second)
+        hits = [ln for ln in bot.logs if "Darkheart" in ln and "memory cache" in ln]
+        self.assertEqual(len(hits), 1)               # once per item per run
+        self.assertIn("(99)", hits[0])
+        self.assertIn("age 5m", hits[0])
+
+
+class TestFieldDataSurfacing(unittest.TestCase):
+    def test_field_data_appended_to_classification(self):
+        resp = mock.Mock()
+        resp.json.return_value = {"errors": [{
+            "code": 6,
+            "message": "One or more items in the trade are invalid",
+            "fieldData": ["ua-1", "ub-2"],
+        }]}
+        parsed = RobloxClient._parse_trade_errors(resp)
+        self.assertTrue(parsed.endswith("[invalid instances: ua-1, ub-2]"))
+        self.assertTrue(parsed.startswith("One or more items"))
+
+    def test_no_field_data_unchanged(self):
+        resp = mock.Mock()
+        resp.json.return_value = {"errors": [{"code": 6, "message": "boom"}]}
+        self.assertEqual(RobloxClient._parse_trade_errors(resp), "boom")
 
 
 if __name__ == "__main__":

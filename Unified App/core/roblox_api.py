@@ -29,6 +29,7 @@ class RobloxClient:
 
     def __init__(self, roblox_cookie, opt_secret=None, cloud_api_key='',
                  rolimons_roli_data='', rolimons_roli_verification=''):
+        self.log_fn = print  # injected by webui to dual-write logbox+console
         self.roblox_session = requests.Session()
         self.roblox_cookie = roblox_cookie
         self.roblox_session.cookies['.ROBLOSECURITY'] = roblox_cookie
@@ -57,15 +58,19 @@ class RobloxClient:
 
     # ------------------------------------------------------------------ auth
 
+    def _log(self, msg):
+        fn = getattr(self, 'log_fn', print)
+        fn(msg)
+
     def get_csrf_token(self):
         try:
             response = self.roblox_session.post('https://auth.roblox.com/v2/logout')
             if response.status_code == 403:
                 return response.headers.get('x-csrf-token')
             elif response.status_code == 401:
-                print("Invalid Roblox cookie (.ROBLOSECURITY) or session expired.")
+                self._log("Invalid Roblox cookie (.ROBLOSECURITY) or session expired.")
         except Exception as e:
-            print(f"Error fetching CSRF token: {e}")
+            self._log(f"Error fetching CSRF token: {e}")
         return None
 
     def get_user_id(self):
@@ -79,22 +84,22 @@ class RobloxClient:
                 self._cached_user_id = uid
                 return uid
             elif response.status_code in [401, 403]:
-                print("Invalid Roblox cookie (.ROBLOSECURITY) or session expired.")
+                self._log("Invalid Roblox cookie (.ROBLOSECURITY) or session expired.")
             else:
-                print(f"Failed to authenticate user (status {response.status_code})")
+                self._log(f"Failed to authenticate user (status {response.status_code})")
         except Exception as e:
-            print(f"Error fetching user ID: {e}")
+            self._log(f"Error fetching user ID: {e}")
         return None
 
     def validate_opt_secret(self):
         if not re.match(r'^[A-Z2-7]+=*$', self.opt_secret):
-            print("OPT_SECRET invalid: Not a valid base32 string.")
+            self._log("OPT_SECRET invalid: Not a valid base32 string.")
             return
         try:
             totp = pyotp.TOTP(self.opt_secret).now()
-            print(f"OPT_SECRET valid: Generated 6-digit TOTP code ({totp}).")
+            self._log(f"OPT_SECRET valid: Generated 6-digit TOTP code ({totp}).")
         except Exception as e:
-            print(f"OPT_SECRET invalid: Failed to generate TOTP code: {e}")
+            self._log(f"OPT_SECRET invalid: Failed to generate TOTP code: {e}")
 
     # --------------------------------------------------------------- discord
 
@@ -108,9 +113,9 @@ class RobloxClient:
         try:
             response = requests.post(webhook_url, json=data)
             if response.status_code not in [200, 204]:
-                print(f"Failed to send Discord webhook: {response.status_code} - {response.text}")
+                self._log(f"Failed to send Discord webhook: {response.status_code} - {response.text}")
         except Exception as e:
-            print(f"Error sending Discord webhook: {e}")
+            self._log(f"Error sending Discord webhook: {e}")
 
     # ------------------------------------------------------- rolimons reads
 
@@ -123,7 +128,7 @@ class RobloxClient:
         cached = getattr(self, "_details_cache", None)
         if cached and now - cached[0] < 300:
             return cached[1]
-        print("Fetching item details from Rolimons...")
+        self._log("Fetching item details from Rolimons...")
         try:
             response = self.rolimons_session.get(ROLIMONS_ITEMDETAILS_URL, timeout=15)
             if response.status_code == 200:
@@ -135,22 +140,22 @@ class RobloxClient:
                     self.rolimons_item_values = {**assets, **bundles}
                     self._details_cache = (now, self.rolimons_item_values)
                     self._details_fetch_error = ""
-                    print(f"[rolimons] fetched {len(self.rolimons_item_values)} item details from Rolimons")
+                    self._log(f"[rolimons] fetched {len(self.rolimons_item_values)} item details from Rolimons")
                     return self.rolimons_item_values
                 else:
                     self._details_fetch_error = "Rolimons API returned success=False"
-                    print(f"[api] Rolimons API returned success=False")
+                    self._log(f"[api] Rolimons API returned success=False")
             elif response.status_code == 429:
                     self._details_fetch_error = f"Rolimons rate limited (HTTP 429)"
-                    print(f"[api] Rolimons rate limited (429) item details fetch. Using Roblox fallback.")
+                    self._log(f"[api] Rolimons rate limited (429) item details fetch. Using Roblox fallback.")
             else:
                 self._details_fetch_error = f"Rolimons fetch failed: HTTP {response.status_code}"
-                print(f"[api] Failed to fetch Rolimons item details: HTTP {response.status_code}")
+                self._log(f"[api] Failed to fetch Rolimons item details: HTTP {response.status_code}")
         except Exception as e:
             self._details_fetch_error = f"Rolimons fetch error: {e}"
-            print(f"[api] Error fetching Rolimons item details: {e}")
+            self._log(f"[api] Error fetching Rolimons item details: {e}")
         if cached and now - cached[0] < 900:
-            print("[api] serving stale rolimons details cache after failed refresh")
+            self._log("[api] serving stale rolimons details cache after failed refresh")
             return cached[1]
         return {}
 
@@ -174,13 +179,13 @@ class RobloxClient:
                     f'&size=420x420&format=Png&isCircular=false',
                     headers={'accept': 'application/json'}, timeout=15)
                 if response.status_code != 200:
-                    print(f"[api] thumbnail batch failed: HTTP {response.status_code}")
+                    self._log(f"[api] thumbnail batch failed: HTTP {response.status_code}")
                     continue
                 for entry in response.json().get('data', []):
                     if entry.get('state') == 'Completed' and entry.get('imageUrl'):
                         urls[str(entry['targetId'])] = entry['imageUrl']
             except Exception as e:
-                print(f"[api] error fetching thumbnail batch: {e}")
+                self._log(f"[api] error fetching thumbnail batch: {e}")
         return urls
 
     def fetch_user_thumbnails(self, user_ids):
@@ -199,13 +204,13 @@ class RobloxClient:
                     f'?userIds={q}&size=150x150&format=Png&isCircular=false',
                     headers={'accept': 'application/json'}, timeout=15)
                 if response.status_code != 200:
-                    print(f"[api] avatar batch failed: HTTP {response.status_code}")
+                    self._log(f"[api] avatar batch failed: HTTP {response.status_code}")
                     continue
                 for entry in response.json().get('data', []):
                     if entry.get('state') == 'Completed' and entry.get('imageUrl'):
                         urls[str(entry['targetId'])] = entry['imageUrl']
             except Exception as e:
-                print(f"[api] error fetching avatar batch: {e}")
+                self._log(f"[api] error fetching avatar batch: {e}")
             if i + 100 < len(ids):
                 time.sleep(0.3)
         return urls
@@ -216,7 +221,7 @@ class RobloxClient:
         Every failed attempt is reported through log_fn (defaults to print) so
         a hanging fetch is visible instead of silent; should_abort (callable)
         cancels the retry ladder within ~0s between attempts.'''
-        log_fn = log_fn or print
+        log_fn = log_fn or self._log
         item_url = f"https://www.rolimons.com/item/{item_id}"
         last_error = None
 
@@ -298,7 +303,7 @@ class RobloxClient:
                 url += f'&cursor={cursor}'
             response = self.roblox_session.get(url, headers={'accept': 'application/json'})
             if response.status_code != 200:
-                print(f"Error fetching tradable inventory: {response.status_code}")
+                self._log(f"Error fetching tradable inventory: {response.status_code}")
                 raise RuntimeError(
                     f'tradableItems HTTP {response.status_code} for user {user_id} '
                     f'- cookie likely invalid/rotated ({response.text[:200]})')
@@ -315,7 +320,7 @@ class RobloxClient:
     def fetch_cloud_v2_inventory(self, user_id):
         '''Fetch a user's full collectible inventory via Cloud V2 API (UAID->CCID source).'''
         if not self.cloud_api_key:
-            print("Cloud API key missing; cannot fetch target inventory for CCID conversion.")
+            self._log("Cloud API key missing; cannot fetch target inventory for CCID conversion.")
             return []
 
         all_items = []
@@ -327,7 +332,7 @@ class RobloxClient:
             try:
                 r = requests.get(url, headers={'x-api-key': self.cloud_api_key}, timeout=15)
                 if r.status_code != 200:
-                    print(f"Cloud V2 inventory error for user {user_id}: {r.status_code} - {r.text[:200]}")
+                    self._log(f"Cloud V2 inventory error for user {user_id}: {r.status_code} - {r.text[:200]}")
                     break
                 data = r.json()
 
@@ -366,7 +371,7 @@ class RobloxClient:
                 if not page_token:
                     break
             except Exception as e:
-                print(f"Cloud V2 inventory exception for user {user_id}: {e}")
+                self._log(f"Cloud V2 inventory exception for user {user_id}: {e}")
                 break
 
         return all_items
@@ -377,7 +382,7 @@ class RobloxClient:
         Mutates and returns item_names_cache ({str(id): name}).'''
         all_asset_ids = set(asset_ids)
         if not all_asset_ids:
-            print("No asset IDs found to resolve")
+            self._log("No asset IDs found to resolve")
             return item_names_cache
 
         ids_to_fetch = []
@@ -395,14 +400,14 @@ class RobloxClient:
             else:
                 ids_to_fetch.append(asset_id)
 
-        print(f"Found {len(all_asset_ids)} unique asset IDs:")
-        print(f"  - {cached_count} from local cache")
+        self._log(f"Found {len(all_asset_ids)} unique asset IDs:")
+        self._log(f"  - {cached_count} from local cache")
         if self.rolimons_item_values:
-            print(f"  - {rolimons_found} from Rolimons API")
-        print(f"  - {len(ids_to_fetch)} remaining to fetch from Roblox")
+            self._log(f"  - {rolimons_found} from Rolimons API")
+        self._log(f"  - {len(ids_to_fetch)} remaining to fetch from Roblox")
 
         if not ids_to_fetch:
-            print("All item names resolved without Roblox API.")
+            self._log("All item names resolved without Roblox API.")
             if rolimons_found > 0:
                 pass  # caller persists cache
             return item_names_cache
@@ -444,36 +449,36 @@ class RobloxClient:
                             name = raw_name.strip()
                             item_names_cache[str(r_id)] = name
                             successful_fetches += 1
-                        print(f"[api] Fetched batch {i//batch_size + 1}/{((len(ids_to_fetch)-1)//batch_size)+1}: {len(fetched_items)} items")
+                        self._log(f"[api] Fetched batch {i//batch_size + 1}/{((len(ids_to_fetch)-1)//batch_size)+1}: {len(fetched_items)} items")
                         batch_success = True
                         break
                     elif response.status_code == 429:
-                        print(f"[api] Rate limited on batch {i//batch_size + 1} (attempt {attempt+1}). Waiting 5 seconds...")
+                        self._log(f"[api] Rate limited on batch {i//batch_size + 1} (attempt {attempt+1}). Waiting 5 seconds...")
                         time.sleep(5)
                         continue
                     elif response.status_code == 403 and response.headers.get('x-csrf-token'):
-                        print(f"[api] CSRF validation failed, refreshing token...")
+                        self._log(f"[api] CSRF validation failed, refreshing token...")
                         self.x_csrf_token = response.headers.get('x-csrf-token')
                         headers['x-csrf-token'] = self.x_csrf_token
                         continue
                     else:
-                        print(f"[api] Batch fetch failed (attempt {attempt+1}): Status {response.status_code}")
+                        self._log(f"[api] Batch fetch failed (attempt {attempt+1}): Status {response.status_code}")
                         if attempt < max_retries - 1:
                             time.sleep(1)
                             continue
                         else:
                             if response.text:
-                                print(f"    Response: {response.text[:200]}")
+                                self._log(f"    Response: {response.text[:200]}")
 
                 except Exception as e:
-                    print(f"[api] Error fetching batch (attempt {attempt+1}): {e}")
+                    self._log(f"[api] Error fetching batch (attempt {attempt+1}): {e}")
                     if attempt < max_retries - 1:
                         time.sleep(1)
 
             if not batch_success:
                 failed_fetches += len(batch)
 
-        print(f"Auto-fetching complete. Success: {successful_fetches}, Failed: {failed_fetches}")
+        self._log(f"Auto-fetching complete. Success: {successful_fetches}, Failed: {failed_fetches}")
         return item_names_cache
 
     # ------------------------------------------------------------- trade send
@@ -496,7 +501,7 @@ class RobloxClient:
             return self._handle_response(response, payload, headers, target_username,
                                          user_id_str, trade_type, record_sent, record_skipped)
         except Exception as e:
-            print(f"Trade {trade_type} exception for {target_username}: {e}")
+            self._log(f"Trade {trade_type} exception for {target_username}: {e}")
             import traceback
             traceback.print_exc()
             return False
@@ -507,11 +512,11 @@ class RobloxClient:
         if response.status_code == 200:
             trade_id = self._extract_trade_id(response)
             record_sent(user_id_str, trade_type)
-            print(f"Trade {trade_type} sent to {target_username} (Trade ID: {trade_id})")
+            self._log(f"Trade {trade_type} sent to {target_username} (Trade ID: {trade_id})")
             return True
 
         if response.status_code == 429:
-            print(f"Rate limited (429) for {target_username}. Waiting 15 seconds...")
+            self._log(f"Rate limited (429) for {target_username}. Waiting 15 seconds...")
             time.sleep(15)
             return "TOO_MANY_REQUESTS"
 
@@ -542,10 +547,10 @@ class RobloxClient:
         if response.status_code == 200:
             trade_id = self._extract_trade_id(response)
             record_sent(user_id_str, trade_type)
-            print(f"Trade {trade_type} sent to {target_username} (Trade ID: {trade_id})")
+            self._log(f"Trade {trade_type} sent to {target_username} (Trade ID: {trade_id})")
             return True
         if response.status_code == 429:
-            print(f"Rate limited (429) for {target_username} on retry. Waiting 15 seconds...")
+            self._log(f"Rate limited (429) for {target_username} on retry. Waiting 15 seconds...")
             time.sleep(15)
             return "TOO_MANY_REQUESTS"
         if response.status_code in (401, 403):
@@ -557,19 +562,19 @@ class RobloxClient:
 
         parsed = self._parse_trade_errors(response)
         if parsed == 'PRIVACY':
-            print(f"  Skipping {target_username}: privacy settings too strict.")
+            self._log(f"  Skipping {target_username}: privacy settings too strict.")
             record_skipped(user_id_str, trade_type)
             return False
         if parsed == 'ON_HOLD':
-            print(f"  Trade failed for {target_username}: items are on hold.")
+            self._log(f"  Trade failed for {target_username}: items are on hold.")
             return False
         if parsed == 'TRADE_LIMIT':
-            print(f"  Trade limit hit for {target_username}.")
+            self._log(f"  Trade limit hit for {target_username}.")
             return "TRADE_LIMIT"
         if parsed:
-            print(f"  Trade {trade_type} failed for {target_username}: {parsed}")
+            self._log(f"  Trade {trade_type} failed for {target_username}: {parsed}")
         else:
-                print(f"[api] Trade {trade_type} failed for {target_username}: HTTP {response.status_code} {response.text[:150]}")
+                self._log(f"[api] Trade {trade_type} failed for {target_username}: HTTP {response.status_code} {response.text[:150]}")
         return False
 
     @staticmethod
@@ -588,7 +593,14 @@ class RobloxClient:
                 return 'ON_HOLD'
             if code == 14 and 'too many' in msg:
                 return 'TRADE_LIMIT'
-            return err.get('message', 'Unknown error')
+            base = err.get('message', 'Unknown error')
+            fds = err.get('fieldData')
+            if fds:
+                if isinstance(fds, (list, tuple)):
+                    fds = ', '.join(str(x) for x in fds)
+                fds = str(fds)[:150]
+                return f'{base} [invalid instances: {fds}]'
+            return base
         except Exception:
             return None
 
@@ -607,15 +619,15 @@ class RobloxClient:
         '''Full 2FA challenge flow (parity port of Main.py handle_2fa_challenge).
         Returns True, False, "TOO_MANY_REQUESTS", or "TRADE_LIMIT".'''
         if self.opt_secret is None:
-            print("2FA challenge encountered, but no OPT secret provided.")
+            self._log("2FA challenge encountered, but no OPT secret provided.")
             return False
         if 'rblx-challenge-type' not in original_response.headers or original_response.headers['rblx-challenge-type'] != 'twostepverification':
-            print(f"No 2FA challenge required or unexpected challenge type for {target_username}: {original_response.headers.get('rblx-challenge-type')}")
+            self._log(f"No 2FA challenge required or unexpected challenge type for {target_username}: {original_response.headers.get('rblx-challenge-type')}")
             return False
 
         challenge_id = original_response.headers.get('rblx-challenge-id')
         if not challenge_id:
-            print(f"No challenge ID provided in response headers for {target_username}.")
+            self._log(f"No challenge ID provided in response headers for {target_username}.")
             return False
 
         # Decode rblx-challenge-metadata
@@ -623,17 +635,14 @@ class RobloxClient:
             metadata = json.loads(base64.b64decode(original_response.headers.get('rblx-challenge-metadata')).decode('utf-8'))
             metadata_challenge_id = metadata.get('challengeId')
             action_type = metadata.get('actionType', 'Generic')
-            print(f"2FA required for {target_username}")
+            self._log(f"[2FA] {target_username}: challenge required, verifying...")
 
             # If there's a mismatch, retry with fresh challenge
             if metadata_challenge_id != challenge_id:
-                print(f"2FA challenge ID mismatch for {target_username} (header: {challenge_id}, metadata: {metadata_challenge_id})")
-                print(f"Getting fresh challenge for {target_username}...")
-
                 # Refresh CSRF token
                 self.x_csrf_token = self.get_csrf_token()
                 if not self.x_csrf_token:
-                    print(f"2FA failed for {target_username}: Could not refresh X-CSRF-TOKEN.")
+                    self._log(f"2FA failed for {target_username}: Could not refresh X-CSRF-TOKEN.")
                     return False
 
                 # Wait for new TOTP window (up to 30 seconds for a fresh code)
@@ -651,7 +660,7 @@ class RobloxClient:
 
                 retry_response = session.post(TRADE_SEND_URL, data=json.dumps(payload), headers=trade_headers)
                 if retry_response.status_code != 403 or 'rblx-challenge-id' not in retry_response.headers:
-                    print(f"2FA retry failed for {target_username}: {retry_response.status_code} - {retry_response.text}")
+                    self._log(f"2FA retry failed for {target_username}: {retry_response.status_code} - {retry_response.text}")
                     return False
 
                 # Get new challenge details
@@ -660,13 +669,12 @@ class RobloxClient:
                     metadata = json.loads(base64.b64decode(retry_response.headers.get('rblx-challenge-metadata')).decode('utf-8'))
                     metadata_challenge_id = metadata.get('challengeId')
                     action_type = metadata.get('actionType', 'Generic')
-                    print(f"2FA retry for {target_username}: New challenge ID {metadata_challenge_id}")
                 except Exception as e:
-                    print(f"2FA retry for {target_username}: Failed to decode rblx-challenge-metadata: {e}")
+                    self._log(f"2FA retry for {target_username}: Failed to decode rblx-challenge-metadata: {e}")
                     metadata_challenge_id = challenge_id
                     action_type = 'Generic'
         except Exception as e:
-            print(f"2FA for {target_username}: Failed to decode rblx-challenge-metadata: {e}")
+            self._log(f"2FA for {target_username}: Failed to decode rblx-challenge-metadata: {e}")
             metadata_challenge_id = challenge_id
             action_type = 'Generic'
 
@@ -677,17 +685,16 @@ class RobloxClient:
         # Refresh CSRF token
         self.x_csrf_token = self.get_csrf_token()
         if not self.x_csrf_token:
-            print(f"2FA failed for {target_username}: Could not refresh X-CSRF-TOKEN.")
+            self._log(f"2FA failed for {target_username}: Could not refresh X-CSRF-TOKEN.")
             return False
 
         # Step 1: TWOSTEP - Verify 2FA code (generate fresh TOTP)
         start_time = time.time()
         otp = pyotp.TOTP(self.opt_secret).now()
-        print(f"2FA for {target_username}: Generated fresh TOTP {otp}")
 
         own_user_id = self.get_user_id()
         if not own_user_id:
-            print(f"2FA failed for {target_username}: Could not resolve own user id.")
+            self._log(f"2FA failed for {target_username}: Could not resolve own user id.")
             return False
         twostep_url = f"https://twostepverification.roblox.com/v1/users/{own_user_id}/challenges/authenticator/verify"
         twostep_payload = {
@@ -701,29 +708,28 @@ class RobloxClient:
             'X-CSRF-TOKEN': self.x_csrf_token
         }
 
-        print(f"2FA for {target_username}: Sending TWOSTEP with TOTP {otp} and challenge ID {metadata_challenge_id}")
+        self._log(f"[2FA] {target_username}: TOTP {otp} -> verifying challenge")
         twostep_response = session.post(twostep_url, json=twostep_payload, headers=headers)
 
         if twostep_response.status_code != 200:
             # Handle invalid challenge ID error with one retry
             if twostep_response.status_code == 400 and "Invalid challenge ID" in twostep_response.text:
-                print(f"2FA failed for {target_username} at TWOSTEP: Invalid challenge ID, retrying once...")
+                self._log(f"2FA failed for {target_username} at TWOSTEP: Invalid challenge ID, retrying once...")
 
                 # Wait for potential new TOTP window
                 elapsed = time.time() - start_time
                 if elapsed < 30:
                     wait_time = min(5, 30 - elapsed)  # Wait up to 5 seconds, but not past TOTP window
-                    print(f"Waiting {wait_time:.1f} seconds for fresh TOTP window...")
+                    self._log(f"Waiting {wait_time:.1f} seconds for fresh TOTP window...")
                     time.sleep(wait_time)
 
                 # Generate new TOTP
                 otp = pyotp.TOTP(self.opt_secret).now()
-                print(f"2FA retry for {target_username}: New TOTP {otp} (after {time.time() - start_time:.1f}s)")
 
                 # Refresh CSRF and retry
                 self.x_csrf_token = self.get_csrf_token()
                 if not self.x_csrf_token:
-                    print(f"2FA retry failed for {target_username}: Could not refresh X-CSRF-TOKEN.")
+                    self._log(f"2FA retry failed for {target_username}: Could not refresh X-CSRF-TOKEN.")
                     return False
 
                 headers['X-CSRF-TOKEN'] = self.x_csrf_token
@@ -731,16 +737,16 @@ class RobloxClient:
 
                 twostep_response = session.post(twostep_url, json=twostep_payload, headers=headers)
                 if twostep_response.status_code != 200:
-                    print(f"2FA retry failed for {target_username} at TWOSTEP: {twostep_response.status_code} - {twostep_response.text}")
+                    self._log(f"2FA retry failed for {target_username} at TWOSTEP: {twostep_response.status_code} - {twostep_response.text}")
                     return False
             else:
-                print(f"2FA failed for {target_username} at TWOSTEP: {twostep_response.status_code} - {twostep_response.text}")
+                self._log(f"2FA failed for {target_username} at TWOSTEP: {twostep_response.status_code} - {twostep_response.text}")
                 return False
 
         # Step 2: CONTINUE - Submit verification token
         verification_token = twostep_response.json().get('verificationToken')
         if not verification_token:
-            print(f"2FA failed for {target_username}: No verification token received.")
+            self._log(f"2FA failed for {target_username}: No verification token received.")
             return False
 
         challenge_metadata = {
@@ -763,7 +769,7 @@ class RobloxClient:
         continue_response = session.post(continue_url, json=continue_payload, headers=headers)
 
         if continue_response.status_code != 200:
-            print(f"2FA failed for {target_username} at CONTINUE: {continue_response.status_code} - {continue_response.text}")
+            self._log(f"2FA failed for {target_username} at CONTINUE: {continue_response.status_code} - {continue_response.text}")
             return False
 
         # Step 3: TRADE - Resend trade with 2FA headers
@@ -780,11 +786,11 @@ class RobloxClient:
 
         if trade_response.status_code == 200:
             trade_id = self._extract_trade_id(trade_response)
-            print(f"Trade sent after 2FA to {target_username}: Trade ID {trade_id}")
+            self._log(f"[2FA] {target_username}: verified (trade ID {trade_id})")
             return True
         elif trade_response.status_code == 429:
-            print(f"Rate limited (429) for {target_username} during 2FA: {trade_response.text}")
-            print("Too many trade requests. Waiting 15 seconds before reattempting...")
+            self._log(f"Rate limited (429) for {target_username} during 2FA: {trade_response.text}")
+            self._log("Too many trade requests. Waiting 15 seconds before reattempting...")
             time.sleep(15)
             return "TOO_MANY_REQUESTS"
         else:
@@ -793,9 +799,9 @@ class RobloxClient:
                 if 'errors' in error_data:
                     for error in error_data['errors']:
                         if error.get('code') == 14 and 'too many trade requests' in error.get('message', '').lower():
-                            print(f"2FA failed for {target_username} at TRADE: {trade_response.status_code} - {trade_response.text}")
+                            self._log(f"2FA failed for {target_username} at TRADE: {trade_response.status_code} - {trade_response.text}")
                             return "TRADE_LIMIT"
             except (json.JSONDecodeError, KeyError):
                 pass
-            print(f"2FA failed for {target_username} at TRADE: {trade_response.status_code} - {trade_response.text}")
+            self._log(f"2FA failed for {target_username} at TRADE: {trade_response.status_code} - {trade_response.text}")
             return False
