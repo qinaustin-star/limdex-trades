@@ -205,25 +205,37 @@ class RobloxClient:
                 time.sleep(0.3)
         return urls
 
-    def fetch_bc_copies_data(self, item_id):
-        '''Fetch and parse bc_copies_data directly from a Rolimons item page.'''
+    def fetch_bc_copies_data(self, item_id, log_fn=None, should_abort=None):
+        '''Fetch and parse bc_copies_data directly from a Rolimons item page.
+
+        Every failed attempt is reported through log_fn (defaults to print) so
+        a hanging fetch is visible instead of silent; should_abort (callable)
+        cancels the retry ladder within ~0s between attempts.'''
+        log_fn = log_fn or print
         item_url = f"https://www.rolimons.com/item/{item_id}"
         last_error = None
 
         for attempt in range(20):
+            if should_abort and should_abort():
+                raise RuntimeError("owner fetch aborted by stop request")
             try:
                 response = self.rolimons_session.get(item_url, timeout=20)
                 if response.status_code == 200:
                     body = response.text or ""
                     return self._parse_bc_copies_data_from_html(body)
                 if response.status_code == 429 and attempt < 19:
-                    print(f"Rolimons rate limited for item {item_id} (attempt {attempt + 1}/20). Waiting 10 seconds before retry...")
+                    log_fn(f"[owners] item {item_id}: rate limited 429 "
+                           f"(attempt {attempt + 1}/20) - waiting 10s before retry")
                     time.sleep(10)
                     continue
                 raise RuntimeError(f"URL: {item_url}, STATUS: {response.status_code}")
             except Exception as e:
                 last_error = e
+                if should_abort and should_abort():
+                    raise RuntimeError("owner fetch aborted by stop request") from e
                 if attempt < 19:
+                    log_fn(f"[owners] item {item_id}: attempt {attempt + 1}/20 "
+                           f"failed ({e}) - retrying in 10s")
                     time.sleep(10)
                     continue
                 raise

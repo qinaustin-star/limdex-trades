@@ -220,10 +220,10 @@ tr.row-excluded td { opacity:.4; }
     <div class="status-line" id="sendStatus" style="margin-top:12px">idle</div>
     <div class="row" style="justify-content:space-between">
       <div class="row" style="margin-bottom:0">
-        <button class="btn btn-ghost" onclick="exportDrops()">Export drops/excluded</button>
-        <label class="chk"><input type="checkbox" id="dryRun" /> Dry run (no real sends)</label>
         <button class="btn btn-ok" id="startBtn" onclick="startSend()">Start send</button>
         <button class="btn btn-warn" onclick="stopSend()">Stop</button>
+        <label class="chk"><input type="checkbox" id="dryRun" /> Dry run (no real sends)</label>
+        <button class="btn btn-ghost" onclick="exportDrops()">Export drops/excluded</button>
       </div>
       <div class="viewtoggle">
         <button id="vtCards" class="on" onclick="setSendView('cards')">Cards</button>
@@ -593,8 +593,11 @@ async function exportDrops(){
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([t], {type:'text/plain'}));
     a.download = 'drops_excluded.txt';
+    document.body.appendChild(a);
     a.click();
+    a.remove();
     URL.revokeObjectURL(a.href);
+    $("sendStatus").textContent = 'Exported drops_excluded.txt ✓';
   }catch(e){ alert('Export failed: '+e); }
 }
 function setSendView(v){

@@ -2,6 +2,7 @@
 import os
 import shutil
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -140,6 +141,43 @@ class TestTradeBot(_StableTmpTestCase):
         self.assertEqual(len(client.sent), 1)
         store = state.load_sent_trades()
         self.assertIn("DownTest1", store.get("222", []))
+
+    def test_stoppable_sleep_returns_early_when_stopped(self):
+        # Regression: Stop was only checked between users, so configured
+        # delays + rate-limit retries made the button appear dead.
+        svc, _ = self._svc()
+        svc._stop_event.set()
+        t0 = time.time()
+        svc._stoppable_sleep(30)
+        self.assertLess(time.time() - t0, 1.0)
+
+    def test_stoppable_sleep_sleeps_full_when_not_stopped(self):
+        svc, _ = self._svc()
+        t0 = time.time()
+        svc._stoppable_sleep(0.6)
+        self.assertGreaterEqual(time.time() - t0, 0.5)
+
+
+class TestOwnersFetchAbort(unittest.TestCase):
+    def test_fetch_bc_copies_data_logs_and_aborts(self):
+        from core.roblox_api import RobloxClient
+        client = object.__new__(RobloxClient)  # skip __init__/credential setup
+        client.rolimons_session = mock.Mock()
+        client.rolimons_session.get.side_effect = IOError("conn timeout")
+        log = []
+        n = {"i": 0}
+
+        def abort():
+            n["i"] += 1
+            return n["i"] > 4  # abort a couple of attempts in
+
+        with mock.patch("core.roblox_api.time.sleep"):
+            with self.assertRaises(RuntimeError) as cm:
+                client.fetch_bc_copies_data(
+                    60, log_fn=log.append, should_abort=abort)
+        self.assertIn("aborted", str(cm.exception))
+        self.assertTrue(log)          # every failed attempt was reported
+        self.assertIn("[owners] item 60: attempt", log[0])
 
 
 if __name__ == "__main__":

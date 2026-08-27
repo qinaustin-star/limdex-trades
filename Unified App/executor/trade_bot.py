@@ -137,6 +137,13 @@ class TradeBotService:
     def print(self, msg):
         self.log(msg)
 
+    def _stoppable_sleep(self, sec):
+        """Sleep in short slices so Stop reacts within ~0.5s instead of after
+        the full configured delay."""
+        end = time.time() + sec
+        while time.time() < end and not self._stop_event.is_set():
+            time.sleep(min(0.5, max(0.0, end - time.time())))
+
     # ---------- parity helpers restored from Main.py ----------
     _NAMES_CACHE_FILE = os.path.join("item caches", "item_names_cache.json")
 
@@ -341,7 +348,11 @@ class TradeBotService:
     def _get_item_owners_api(self, item_id):
         """Premium-only owners from bc_copies_data (parity of Main 697-752)."""
         self.print(f"Fetching owners for item {item_id} via Rolimons session...")
-        bc = self.client.fetch_bc_copies_data(item_id)
+        bc = self.client.fetch_bc_copies_data(
+            item_id,
+            log_fn=self.print,
+            should_abort=lambda: self._stop_event.is_set(),
+        )
         if not bc:
             self.print(f"No BC copies data available for item {item_id}")
             return []
@@ -746,6 +757,8 @@ class TradeBotService:
                                f"{username} (oldest item: {oldest_days:.1f} days)")
                     sent_groups_this_user = set()
                     for trade_type_name in available_trade_types:
+                        if self._stop_event.is_set():
+                            break
                         if self.only_one_trade_per_tradegroup:
                             current_group, _ = parse_trade_group(trade_type_name)
                             if current_group in sent_groups_this_user:
@@ -792,7 +805,7 @@ class TradeBotService:
                                     wait_time = 15 + (retry_attempt - 1) * 5
                                     status_cb("retry", f"rate-limited - retrying in ~{wait_time}s (attempt {retry_attempt}/10)")
                                     self.print(f"  Waiting {wait_time} seconds before retrying...")
-                                    time.sleep(wait_time)
+                                    self._stoppable_sleep(wait_time)
                                     self.print(f"  Retrying {trade_type_name} for {username}...")
                                     status_cb("sending")
                                     trade_result = self.send_trade(
@@ -811,13 +824,15 @@ class TradeBotService:
                                 elif trade_result == "TOO_MANY_REQUESTS":
                                     status_cb("failed", "gave up after 10 rate-limit retries")
                                     self.print(f"  Giving up on {username} after {max_retry_attempts} rate limit retries")
-                            time.sleep(self.delay_between_trade_types)
+                            if self._stop_event.is_set():
+                                break
+                            self._stoppable_sleep(self.delay_between_trade_types)
                     with self._cells_lock:
                         for c in self._cells:
                             if c["user_id"] == str(user_id) and c["state"] == "active":
                                 c["state"] = "done"
                     if i < len(global_user_priority):
-                        time.sleep(self.delay_between_users)
+                        self._stoppable_sleep(self.delay_between_users)
                 except Exception as e:
                     self.print(f"Error processing user {user_id}: {e}")
                     traceback.print_exc()
