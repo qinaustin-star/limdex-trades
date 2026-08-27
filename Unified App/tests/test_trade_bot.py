@@ -180,5 +180,60 @@ class TestOwnersFetchAbort(unittest.TestCase):
         self.assertIn("[owners] item 60: attempt", log[0])
 
 
+class TestOwnersFetchTerminalErrors(unittest.TestCase):
+    @staticmethod
+    def _client():
+        from core.roblox_api import RobloxClient
+        client = object.__new__(RobloxClient)  # skip __init__/credential setup
+        client.rolimons_session = mock.Mock()
+        return client
+
+    def test_404_fails_fast_with_uaid_diagnosis(self):
+        client = self._client()
+        resp = mock.Mock(status_code=404)
+        client.rolimons_session.get.return_value = resp
+        # details fetched earlier, and this id is not tracked on Rolimons
+        client.rolimons_item_values = {"19827289": ["Sparkle Time Fedora"]}
+        log = []
+        with mock.patch("core.roblox_api.time.sleep") as sleep_mock:
+            result = client.fetch_bc_copies_data(31281416357406, log_fn=log.append)
+        self.assertEqual(result, [])
+        self.assertEqual(client.rolimons_session.get.call_count, 1)  # no retry ladder
+        sleep_mock.assert_not_called()
+        joined = "\n".join(log)
+        self.assertIn("NOT a Rolimons-tracked catalog item", joined)
+        self.assertIn("UAID", joined)
+        self.assertIn("fix/remove this row", joined)
+
+    def test_known_id_404_message_differs(self):
+        client = self._client()
+        client.rolimons_session.get.return_value = mock.Mock(status_code=404)
+        client.rolimons_item_values = {"60": ["Sparkle Time Fedora"]}
+        log = []
+        with mock.patch("core.roblox_api.time.sleep"):
+            result = client.fetch_bc_copies_data(60, log_fn=log.append)
+        self.assertEqual(result, [])
+        self.assertIn("tracks item 60", log[0])
+
+    def test_no_details_cache_gives_neutral_message(self):
+        client = self._client()
+        client.rolimons_session.get.return_value = mock.Mock(status_code=404)
+        log = []
+        with mock.patch("core.roblox_api.time.sleep"):
+            result = client.fetch_bc_copies_data(12345678901234, log_fn=log.append)
+        self.assertEqual(result, [])
+        self.assertIn("HTTP 404", log[0])
+        self.assertNotIn("UAID", log[0])
+
+    def test_5xx_still_retries(self):
+        client = self._client()
+        client.rolimons_session.get.return_value = mock.Mock(status_code=503)
+        log = []
+        with self.assertRaises(RuntimeError):
+            with mock.patch("core.roblox_api.time.sleep"):
+                client.fetch_bc_copies_data(60, log_fn=log.append)
+        self.assertEqual(client.rolimons_session.get.call_count, 20)
+
+
 if __name__ == "__main__":
     unittest.main()

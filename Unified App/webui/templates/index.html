@@ -107,8 +107,8 @@ tr.row-excluded td { opacity:.4; }
     /* log */
     .logbox { background:#14151a; border:1px solid var(--border); border-radius:8px;
               font-family:var(--mono); font-size:12px; padding:12px; height:420px;
-              overflow-y:auto; white-space:pre-wrap; }
-    .status-line { font-family:var(--mono); font-size:12px; color:var(--muted); margin-bottom:10px; }
+              overflow-y:auto; white-space:pre-wrap; user-select:text; cursor:text; }
+    .status-line { font-family:var(--mono); font-size:12px; color:var(--muted); margin-bottom:10px; user-select:text; }
     /* send-cards view */
     .viewtoggle { display:flex; gap:0; }
     .viewtoggle button { border-radius:0; font-size:12px; padding:5px 14px; }
@@ -224,6 +224,7 @@ tr.row-excluded td { opacity:.4; }
         <button class="btn btn-warn" onclick="stopSend()">Stop</button>
         <label class="chk"><input type="checkbox" id="dryRun" /> Dry run (no real sends)</label>
         <button class="btn btn-ghost" onclick="exportDrops()">Export drops/excluded</button>
+        <button class="btn btn-ghost" onclick="copyLog()">Copy log</button>
       </div>
       <div class="viewtoggle">
         <button id="vtCards" class="on" onclick="setSendView('cards')">Cards</button>
@@ -587,18 +588,27 @@ async function saveQueue(){
 let sendView = "cards";
 async function exportDrops(){
   try{
-    const r = await fetch('/api/export/drops');
-    if(!r.ok){ alert('Export failed (HTTP '+r.status+')'); return; }
-    const t = await r.text();
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([t], {type:'text/plain'}));
-    a.download = 'drops_excluded.txt';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(a.href);
-    $("sendStatus").textContent = 'Exported drops_excluded.txt ✓';
+    const r = await fetch('/api/export/save',{method:'POST'});
+    const j = await r.json().catch(()=>({}));
+    if(!r.ok){ alert('Export failed: '+(j.error||('HTTP '+r.status))); return; }
+    $("sendStatus").textContent = 'Exported to '+j.path+' ✓';
   }catch(e){ alert('Export failed: '+e); }
+}
+async function copyLog(){
+  try{
+    const l = await (await fetch("/api/log?n=1000")).json();
+    const t = l.lines.join("\n");
+    try{
+      await navigator.clipboard.writeText(t);
+    }catch(e1){
+      const ta = document.createElement('textarea');
+      ta.value = t; ta.style.position='fixed'; ta.style.opacity='0';
+      document.body.appendChild(ta); ta.select();
+      if(!document.execCommand('copy')) throw new Error('copy rejected');
+      ta.remove();
+    }
+    $("sendStatus").textContent = 'Copied log to clipboard ✓';
+  }catch(e){ alert('Copy log failed: '+e); }
 }
 function setSendView(v){
   sendView = v;

@@ -223,6 +223,21 @@ class RobloxClient:
                 if response.status_code == 200:
                     body = response.text or ""
                     return self._parse_bc_copies_data_from_html(body)
+                # Terminal client errors (e.g. 404 for a UAID stored as an
+                # item id) will NEVER succeed - fail fast with a diagnosis,
+                # don't burn 20x10s retrying.
+                if 400 <= response.status_code < 500 and response.status_code != 429:
+                    values = getattr(self, "rolimons_item_values", {}) or {}
+                    sid = str(item_id)
+                    if values and sid in values:
+                        why = f"Rolimons tracks item {sid} but its page returned HTTP {response.status_code}"
+                    elif values:
+                        why = (f"item {sid} is NOT a Rolimons-tracked catalog item - it looks like "
+                               f"a UAID (instance id) saved as an item id; fix/remove this row in your trades")
+                    else:
+                        why = f"item page returned HTTP {response.status_code}"
+                    log_fn(f"[owners] {why}")
+                    return []
                 if response.status_code == 429 and attempt < 19:
                     log_fn(f"[owners] item {item_id}: rate limited 429 "
                            f"(attempt {attempt + 1}/20) - waiting 10s before retry")

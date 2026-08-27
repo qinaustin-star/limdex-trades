@@ -4,6 +4,8 @@ Route groups mirror the wizard steps:
   config | gate (CCID exclusion) | combo/upgrade generation |
   trade-group CRUD | queue CRUD | send control + log tail.
 """
+import os
+import time
 import threading
 
 from flask import Flask, jsonify, request, render_template, Response
@@ -258,8 +260,7 @@ def create_app():
         return jsonify({"results": results})
 
     # ---- temporary debug export: everything the filters/exclusions removed ----
-    @app.get("/api/export/drops")
-    def export_drops():
+    def _build_export_text():
         ctx = _build_context()
         cfg = ctx["cfg"]
         client = ctx["client"]
@@ -335,8 +336,27 @@ def create_app():
             f"Max value threshold: {dd.get('max_value_threshold', '(unset)')}",
         ]
         text = "\n".join(str(x) for x in lines)
-        return Response(text, mimetype="text/plain",
+        return text
+
+    @app.get("/api/export/drops")
+    def export_drops():
+        return Response(_build_export_text(), mimetype="text/plain",
                         headers={"Content-Disposition": "attachment; filename=drops_excluded.txt"})
+
+    @app.post("/api/export/save")
+    def export_save():
+        ctx = _build_context()
+        out_dir = state.store_path("exports")
+        os.makedirs(out_dir, exist_ok=True)
+        path = os.path.join(out_dir, f"drops_excluded_{time.strftime('%Y%m%d_%H%M%S')}.txt")
+        try:
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(_build_export_text())
+        except OSError as e:
+            ctx["log"].append(f"[export] FAILED to write {path}: {e}")
+            return jsonify({"error": str(e)}), 500
+        ctx["log"].append(f"[export] wrote {path}")
+        return jsonify({"ok": True, "path": path})
 
     # ---- trade groups (name|offer|require schema, local store) ----
     @app.get("/api/groups")
@@ -426,6 +446,18 @@ def create_app():
             groups = _queue_to_groups(state.load_queue())
             state.save_trade_groups(groups)
         ctx["log"].append(f"[send] queued {len(groups)} trade group(s) from the wizard queue")
+        # Warn-only sanity scan: UAID-shaped ids (>1e12) are instance ids, not
+        # catalog item ids, and poison owner-gathering. Never auto-remove.
+        suspicious = [
+            f"'{g['name']}': id {i} ({'offer' if i in g['offer'] else 'require'})"
+            for g in groups
+            for i in set(g.get("offer", {})) | set(g.get("require", {}))
+            if int(i) > 10**12
+        ]
+        if suspicious:
+            ctx["log"].append(
+                "[send] WARNING " + str(len(suspicious)) + " row(s) have UAID-shaped ids "
+                "(instance ids, not catalog items - Rolimons will 404 these): " + "; ".join(suspicious))
         bot.start(
             max_trades_sent=body.get("max_trades_sent"),
             dry_run=bool(body.get("dry_run", False)),
