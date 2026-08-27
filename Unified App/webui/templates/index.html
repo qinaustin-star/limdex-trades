@@ -224,7 +224,6 @@ tr.row-excluded td { opacity:.4; }
         <button class="btn btn-warn" onclick="stopSend()">Stop</button>
         <label class="chk"><input type="checkbox" id="dryRun" /> Dry run (no real sends)</label>
         <button class="btn btn-ghost" onclick="exportDrops()">Export drops/excluded</button>
-        <button class="btn btn-ghost" onclick="copyLog()">Copy log</button>
       </div>
       <div class="viewtoggle">
         <button id="vtCards" class="on" onclick="setSendView('cards')">Cards</button>
@@ -593,22 +592,6 @@ async function exportDrops(){
     if(!r.ok){ alert('Export failed: '+(j.error||('HTTP '+r.status))); return; }
     $("sendStatus").textContent = 'Exported to '+j.path+' ✓';
   }catch(e){ alert('Export failed: '+e); }
-}
-async function copyLog(){
-  try{
-    const l = await (await fetch("/api/log?n=1000")).json();
-    const t = l.lines.join("\n");
-    try{
-      await navigator.clipboard.writeText(t);
-    }catch(e1){
-      const ta = document.createElement('textarea');
-      ta.value = t; ta.style.position='fixed'; ta.style.opacity='0';
-      document.body.appendChild(ta); ta.select();
-      if(!document.execCommand('copy')) throw new Error('copy rejected');
-      ta.remove();
-    }
-    $("sendStatus").textContent = 'Copied log to clipboard ✓';
-  }catch(e){ alert('Copy log failed: '+e); }
 }
 function setSendView(v){
   sendView = v;

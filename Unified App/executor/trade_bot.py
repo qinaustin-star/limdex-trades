@@ -737,6 +737,7 @@ class TradeBotService:
                     self.print(f"Waiting {remaining_delay:.1f} more minutes before sending trades...")
                     time.sleep(remaining_delay * 60)
 
+            self.print(f"Owner gathering complete - {total_candidates} candidates queued. Beginning trade sends...")
             for i, (user_id, user_data) in enumerate(global_user_priority, 1):
                 if self._stop_event.is_set():
                     self.print("Stop requested - halting run.")

@@ -235,5 +235,48 @@ class TestOwnersFetchTerminalErrors(unittest.TestCase):
         self.assertEqual(client.rolimons_session.get.call_count, 20)
 
 
+class Test2FAUserIdResolution(unittest.TestCase):
+    def test_2fa_url_uses_get_user_id_not_missing_attr(self):
+        import base64 as _b64, json as _json
+        from core.roblox_api import RobloxClient
+        client = object.__new__(RobloxClient)
+        client.roblox_session = mock.MagicMock()
+        client.roblox_cookie = "cookie"
+        client.opt_secret = "JBSWY3DPEHPK3PXP"
+        client.x_csrf_token = "csrf"
+        client.rolimons_item_values = {}
+
+        client.roblox_session.get.return_value = mock.Mock(
+            status_code=200, json=lambda: {"id": 999})
+        client.roblox_session.post.return_value = mock.Mock(
+            status_code=403, headers={"x-csrf-token": "csrf2"})
+
+        meta = _b64.b64encode(_json.dumps(
+            {"challengeId": "cid-1", "actionType": "Generic"}).encode()).decode()
+        original = mock.Mock(status_code=403)
+        original.headers = {
+            "rblx-challenge-type": "twostepverification",
+            "rblx-challenge-id": "cid-1",
+            "rblx-challenge-metadata": meta,
+        }
+
+        twostep_ok = mock.Mock(status_code=200)
+        twostep_ok.json.return_value = {"verificationToken": "vt-1"}
+        continue_ok = mock.Mock(status_code=200)
+        trade_ok = mock.Mock(status_code=200)
+        trade_ok.json.return_value = {"tradeId": "T1"}
+
+        with mock.patch("core.roblox_api.requests.Session") as sess_cls, \
+             mock.patch("core.roblox_api.time.sleep"):
+            sess = sess_cls.return_value
+            sess.post.side_effect = [twostep_ok, continue_ok, trade_ok]
+            result = client.handle_2fa_challenge(original, {}, "targetuser")
+
+        self.assertTrue(result)
+        urls = [c.args[0] for c in sess.post.call_args_list]
+        self.assertTrue(any("/users/999/challenges/authenticator/verify" in u for u in urls),
+                        f"twostep URL must use own user id 999; got {urls}")
+
+
 if __name__ == "__main__":
     unittest.main()

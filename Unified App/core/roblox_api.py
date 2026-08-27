@@ -69,10 +69,15 @@ class RobloxClient:
         return None
 
     def get_user_id(self):
+        cached = getattr(self, '_cached_user_id', None)
+        if cached:
+            return cached
         try:
             response = self.roblox_session.get('https://users.roblox.com/v1/users/authenticated')
             if response.status_code == 200:
-                return response.json().get('id')
+                uid = response.json().get('id')
+                self._cached_user_id = uid
+                return uid
             elif response.status_code in [401, 403]:
                 print("Invalid Roblox cookie (.ROBLOSECURITY) or session expired.")
             else:
@@ -680,7 +685,11 @@ class RobloxClient:
         otp = pyotp.TOTP(self.opt_secret).now()
         print(f"2FA for {target_username}: Generated fresh TOTP {otp}")
 
-        twostep_url = f"https://twostepverification.roblox.com/v1/users/{self.your_user_id}/challenges/authenticator/verify"
+        own_user_id = self.get_user_id()
+        if not own_user_id:
+            print(f"2FA failed for {target_username}: Could not resolve own user id.")
+            return False
+        twostep_url = f"https://twostepverification.roblox.com/v1/users/{own_user_id}/challenges/authenticator/verify"
         twostep_payload = {
             "challengeId": metadata_challenge_id,
             "actionType": action_type,
