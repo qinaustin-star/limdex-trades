@@ -120,6 +120,20 @@ class TestComboMarketPool(unittest.TestCase):
                                                            "targets": {}})
         self.assertEqual(r.status_code, 502)
 
+    def test_overpay_positive_when_combo_exceeds_anchor(self):
+        # User convention (matches upgrades): overpay = (combo - anchor)/anchor,
+        # POSITIVE whenever the received combo outvalues the given anchor.
+        details = dict(_DETAILS)
+        details["104"] = _row("Delta", "DEL", 60, 250, demand=1)   # valued anchor
+        with mock.patch.object(srv, "_build_context",
+                               return_value=_stub_ctx(details)):
+            r = self.app.post("/api/combo/generate",
+                              json={"anchor_asset_id": "104",
+                                    "targets": {"2": "350"}})      # Alpha+Gamma
+        first = r.get_json()["results"][0]
+        self.assertEqual(first["anchor_value"], 250)
+        self.assertAlmostEqual(first["overpay_pct"], (350 - 250) / 250)
+
     def test_results_carry_give_rap_and_avg_demand(self):
         r = self._post(targets={"2": "350"})
         results = r.get_json()["results"]
@@ -401,6 +415,34 @@ class TestBundleIdentity(unittest.TestCase):
         # no ids passed -> old behavior (everything looks like an asset)
         blind = build_rolimons_pool(_BUNDLE_DETAILS, exclude_bundles=True)
         self.assertFalse(blind[555]["is_bundle"])
+
+    def test_valued_bundle_flag_reaches_finder(self):
+        # Regression: route's items list once dropped is_bundle, so VALUED
+        # bundles (e.g. Miss Scarlet, value 20000) sailed into combos with
+        # exclude_bundles on. Only unvalued bundles were ever caught by the
+        # is_valued gate - the old fixture hid exactly this leak.
+        details = {"101": _row("Alpha", "ALP", 100, 250, demand=3),
+                   "777": _row("Miss Scarlet", "MSS", 300, 20000, demand=2)}
+        ctx = _AttrsCtx(details, combo={"exclude_bundles": True},
+                        bundle_ids={"777"})
+        called = {}
+        try:
+            srv._ctx.clear()
+            app = srv.create_app().test_client()
+            def spy(items, *a, **k):
+                called["items"] = items
+                return []
+            with mock.patch.object(srv, "_build_context", return_value=ctx.ctx), \
+                 mock.patch.object(srv.combo_finder, "generate_combos", side_effect=spy):
+                r = app.post("/api/combo/generate",
+                             json={"anchor_asset_id": 101, "targets": {}})
+            self.assertEqual(r.status_code, 200)
+            flags = {i["id"]: i["is_bundle"] for i in called["items"]}
+            self.assertEqual(set(flags), {777})      # anchor popped, bundle tagged
+            self.assertTrue(flags[777])
+        finally:
+            srv._ctx.clear()
+
 
     def test_combo_route_excludes_and_stashes_bundles(self):
         srv._ctx.clear()

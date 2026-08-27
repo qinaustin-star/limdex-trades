@@ -36,6 +36,11 @@ def values_file_path() -> str:
     return os.path.join(data_dir(), "Values.txt")
 
 
+# Why the last apply_drop_detection run skipped filtering (None = it ran, or
+# was toggled off). Surfaced in the send-tab export so silent no-ops are visible.
+last_skip_reason: Optional[str] = None
+
+
 def ensure_values_file() -> str:
     """Return path to a usable Values.txt, seeding the data dir if needed."""
     path = values_file_path()
@@ -296,7 +301,9 @@ def apply_drop_detection(
         Filtered dict with drop candidates removed.
     """
     # ---- Feature toggle ----
+    global last_skip_reason
     if not dd_config.get("enabled", False):
+        last_skip_reason = None
         return items
 
     print("\n[Drop Detection] Running drop detection filter...")
@@ -310,6 +317,7 @@ def apply_drop_detection(
 
     if not price_ranges:
         print("[Drop Detection] WARNING: No price_ranges defined in config. Skipping.")
+        last_skip_reason = "no price_ranges in config"
         return items
 
     # ---- Parse Values.txt (data dir, seeded verbatim on first use) ----
@@ -320,6 +328,7 @@ def apply_drop_detection(
         # Fatal - without tiers we cannot run any checks
         print(f"[Drop Detection] ERROR: {e}")
         print("[Drop Detection] Aborting drop detection. No items have been removed.")
+        last_skip_reason = f"could not load value tiers ({e})"
         return items
 
     print(f"[Drop Detection] Loaded {len(value_tiers)} value tiers from Values.txt.")
@@ -329,9 +338,11 @@ def apply_drop_detection(
     best_prices = fetch_best_prices()
     if best_prices is None:
         print("[Drop Detection] Could not fetch best prices. Skipping drop detection.")
+        last_skip_reason = "best-price fetch failed"
         return items
 
     print(f"[Drop Detection] Fetched best prices for {len(best_prices):,} items.")
+    last_skip_reason = None  # checks are actually running this generation
 
     # ---- Open log file (overwrite previous run) ----
     try:

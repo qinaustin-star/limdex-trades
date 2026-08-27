@@ -185,7 +185,7 @@ def create_app():
         include_unassigned = bool(cfg_combo.get("include_unassigned_demand", False))
         items = [
             {"id": v["id"], "name": v["name"], "acronym": v.get("acronym") or "",
-             "value_typed": v["value"]}
+             "value_typed": v["value"], "is_bundle": bool(v.get("is_bundle"))}
             for v in pool.values()
             if v.get("is_valued")
             and (include_unassigned or v.get("demand", -1) != -1)
@@ -224,8 +224,9 @@ def create_app():
             demands = [meta[i]["demand"] for i in r["item_ids"]
                        if i in meta and isinstance(meta[i].get("demand"), int) and meta[i]["demand"] >= 0]
             total = r["total_value"]
-            # Same premium convention as upgrades: positive % = value lost.
-            overpay = ((a_val - total) / total) if (a_val is not None and total > 0) else None
+            # Same spread convention as upgrades: positive % = combo exceeds
+            # the anchor (i.e. you are overpaying by that % on your item).
+            overpay = ((total - a_val) / a_val) if (a_val is not None and a_val > 0 and total > 0) else None
             results.append({
                 "group_name": down_name({"name": a_name, "acronym": a_acr}, rank_offset),
                 "size": r["size"],
@@ -332,6 +333,8 @@ def create_app():
             "",
             "=== Drop detection (shared config) ===",
             f"Enabled: {on_off(dd.get('enabled', False))}",
+            *([f"Last generation: SKIPPED ({dd_skip})"]
+              if (dd_skip := getattr(drop_detection, "last_skip_reason", None)) else []),
             f"Whitelist (item ids): {id_list(dd.get('drop_whitelist'))}",
             f"Max value threshold: {dd.get('max_value_threshold', '(unset)')}",
         ]
@@ -446,13 +449,21 @@ def create_app():
             groups = _queue_to_groups(state.load_queue())
             state.save_trade_groups(groups)
         ctx["log"].append(f"[send] queued {len(groups)} trade group(s) from the wizard queue")
-        # Warn-only sanity scan: UAID-shaped ids (>1e12) are instance ids, not
-        # catalog item ids, and poison owner-gathering. Never auto-remove.
+        # Warn-only sanity scan: UAID-shaped ids (>1e12) are usually instance
+        # ids, not catalog item ids, and poison owner-gathering. Never auto-
+        # remove. Known Rolimons bundle ids can also exceed 1e12 - exempt them.
+        client = ctx["client"]
+        if not getattr(client, "bundle_ids", None):
+            try:
+                client.fetch_rolimons_item_details()  # best-effort bundle lookup
+            except Exception:
+                pass
+        bundle_ids = getattr(client, "bundle_ids", None) or set()
         suspicious = [
             f"'{g['name']}': id {i} ({'offer' if i in g['offer'] else 'require'})"
             for g in groups
             for i in set(g.get("offer", {})) | set(g.get("require", {}))
-            if int(i) > 10**12
+            if int(i) > 10**12 and str(i) not in bundle_ids
         ]
         if suspicious:
             ctx["log"].append(
