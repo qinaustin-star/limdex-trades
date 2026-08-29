@@ -88,6 +88,9 @@ tr.row-excluded td { opacity:.4; }
     .modal .field span { display:block; font-size:12px; color:var(--muted); margin-bottom:4px; }
     .modal input { width:100%; }
     /* result list - styled like the old generator .txt exports */
+    #reviewSearch { width:220px; margin-bottom:8px; background:#14151a;
+                    border:1px solid var(--border); border-radius:6px;
+                    padding:5px 10px; font-size:12.5px; color:var(--text); }
     #reviewList { background:#14151a; border:1px solid var(--border); border-radius:8px;
                   font-family:var(--mono); font-size:12.5px; padding:8px 14px; }
     .trade-row { background:transparent; border:none; border-bottom:1px solid rgba(54,58,72,.45);
@@ -202,6 +205,8 @@ tr.row-excluded td { opacity:.4; }
   <section class="view" id="v3">
     <h2>Step 3 &mdash; Review &amp; edit trades</h2>
     <p class="hint">Remove rows you don't want, add a custom trade, rename groups inline.</p>
+    <input id="reviewSearch" type="text" placeholder="Search trades..."
+           oninput="filterReview()">
     <div id="reviewList"></div>
     <div class="row" style="margin-top:12px">
       <button class="btn btn-ghost" onclick="addCustomTrade()">+ Add custom trade</button>
@@ -538,6 +543,15 @@ function renderReview(){
       <div class="tdetail">${esc(t.detail)}</div>
       <button class="btn btn-ghost btn-x" onclick="state.results.splice(${i},1);renderReview()">&#10005;</button>
     </div>`).join("") || '<p class="hint">Nothing generated yet.</p>';
+  filterReview();
+}
+function filterReview(){
+  const q = $("reviewSearch").value.toLowerCase();
+  for(const row of $("reviewList").children){
+    const inp = row.querySelector("input.rn");
+    const text = (row.textContent + " " + (inp ? inp.value : "")).toLowerCase();
+    row.style.display = (!q || text.includes(q)) ? "" : "none";
+  }
 }
 function addCustomTrade(){
   $("cName").value = ""; $("cOffer").value = ""; $("cRequire").value = ""; $("cRobux").value = "";
