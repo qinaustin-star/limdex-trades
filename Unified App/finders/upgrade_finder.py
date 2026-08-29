@@ -130,12 +130,10 @@ class _Finder:
     """Port of RolimonsUpgradeFinder internals; fields mirror the source."""
 
     def __init__(self, ucfg, rolimons_items, user_inventory,
-                 custom_values, target_values, excluded_ccids=()):
+                 custom_values, target_values):
         self.user_id = None  # inventory already fetched by caller
         self.upgrade_targets = ucfg.get("upgrade_targets", {})
         self.blacklisted_ids = set(ucfg.get("blacklisted_ids", []))
-        self.blacklisted_ccids = set(ucfg.get("blacklisted_ccids", [])) | set(excluded_ccids)
-        self.whitelisted_ccids = set(ucfg.get("whitelisted_ccids", []))
         self.whitelisted_ids = set(ucfg.get("whitelisted_ids", []))
         self.include_unassigned = ucfg.get("include_unassigned_demand", False)
         self.prioritize_rap = ucfg.get("prioritize_rap_over_demand", False)
@@ -505,17 +503,20 @@ def build_rolimons_pool(details, exclude_bundles=True, bundle_ids=None):
     return rolimons_items
 
 
-def scan_inventory(client, user_id, rolimons_items, blacklisted_ccids,
-                   whitelisted_ccids, verbose=False, include_on_hold=False):
+def scan_inventory(client, user_id, rolimons_items, skipped_ccids,
+                   hold_included=None, verbose=False):
     """Source get_user_collectibles (lines 257-342) via the shared paginator.
 
-    include_on_hold=True treats held copies as usable (whitelisted_ccids keep
-    their original per-copy hold-override meaning regardless of the flag).
+    A copy is usable when its CCID is not in skipped_ccids (session upgrade +
+    hard exclusions). On-hold copies are skipped unless their CCID is in
+    hold_included (clock card un-Xed) - the UI X state is the single truth,
+    the old include_on_hold / whitelisted_ccids config toggles are gone.
 
     Returns the eligible inventory list (one entry per usable instance).
     """
-    asset_total_counts = {}
-    asset_hold_counts = {}
+    skipped_ccids = set(skipped_ccids or [])
+    hold_included = set(hold_included or [])
+    asset_counts = {}
 
     for inst in client.iter_tradable_items(user_id):
         target = inst.get("itemTarget") or {}
@@ -534,31 +535,22 @@ def scan_inventory(client, user_id, rolimons_items, blacklisted_ccids,
 
         # iter_tradable_items yields flattened per-copy instances.
         ccid = inst.get("collectibleItemInstanceId")
-        is_on_hold = inst.get("isOnHold", False)
-
-        if ccid and ccid in blacklisted_ccids:
+        if ccid and ccid in skipped_ccids:
             if verbose:
-                print(f"  Skipping item instance (CCID: {ccid}): Blacklisted in config.")
+                print(f"  Skipping item instance (CCID: {ccid}): Excluded this session.")
+            continue
+        if inst.get("isOnHold", False) and not (ccid and ccid in hold_included):
+            if verbose:
+                print(f"  Skipping item instance (CCID: {ccid}): On hold.")
             continue
 
-        asset_total_counts[mapped_asset_id] = asset_total_counts.get(mapped_asset_id, 0) + 1
-
-        if is_on_hold:
-            if (include_on_hold or (ccid and ccid in whitelisted_ccids)):
-                if verbose:
-                    reason = "included by toggle" if include_on_hold else "whitelisted. Ignoring hold."
-                    print(f"  Item {mapped_asset_id} (CCID: {ccid}) is on hold but {reason}")
-            else:
-                asset_hold_counts[mapped_asset_id] = asset_hold_counts.get(mapped_asset_id, 0) + 1
+        asset_counts[mapped_asset_id] = asset_counts.get(mapped_asset_id, 0) + 1
 
     items_found = []
-    for asset_id, total in asset_total_counts.items():
-        held = asset_hold_counts.get(asset_id, 0)
-        usable = total - held
-        if held > 0 and verbose:
-            print(f"  Item {asset_id} ({rolimons_items[asset_id]['name']}): "
-                  f"{total} total, {held} on hold, using {usable}")
-        for _ in range(usable):
+    for asset_id, total in asset_counts.items():
+        if verbose:
+            print(f"  Item {asset_id} ({rolimons_items[asset_id]['name']}): {total} usable")
+        for _ in range(total):
             items_found.append(asset_id)
 
     return sorted(items_found)
@@ -585,16 +577,16 @@ def generate_upgrades(client, ucfg, user_id, excluded_ccids=None, verbose=False,
                      **{int(k): v for k, v in (value_overrides or {}).items()}}
     target_values = load_target_values(data_dir)
 
-    blacklisted_ccids = set(ucfg.get("blacklisted_ccids", [])) | set(excluded_ccids or [])
+    # session upgrade + hard exclusions both skip copies in the scan (hard set
+    # is scan-side ONLY - the sender pool keeps its own separate hard filter)
+    skipped_ccids = set(excluded_ccids or []) | state.session_hard_ccids
     inventory = scan_inventory(
-        client, user_id, rolimons_items,
-        blacklisted_ccids, set(ucfg.get("whitelisted_ccids", [])), verbose,
-        include_on_hold=bool(ucfg.get("include_on_hold", False)),
-    )
+        client, user_id, rolimons_items, skipped_ccids,
+        hold_included=state.session_hold_included, verbose=verbose)
     print(f"Found {len(inventory)} eligible items in inventory.")
 
     finder = _Finder(ucfg, rolimons_items, inventory,
-                     custom_values, target_values, excluded_ccids=excluded_ccids)
+                     custom_values, target_values)
     finder.rebuild_sorted_targets()
     finder.apply_drop_detection_to_targets(ucfg.get("drop_detection", {}))
     # what the filters removed this generation - surfaced by the send-tab export

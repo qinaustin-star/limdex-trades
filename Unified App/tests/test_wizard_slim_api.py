@@ -376,6 +376,7 @@ class TestScopedExclusionToggle(unittest.TestCase):
         from core import state
         state.clear_session_exclusions()
         srv._ctx.clear()
+        srv._last_gate_instances.clear()
 
     def test_scope_hard_and_upgrade_and_ccid_list(self):
         r = self.app.post("/api/gate/exclusion",
@@ -390,6 +391,41 @@ class TestScopedExclusionToggle(unittest.TestCase):
         r = self.app.post("/api/gate/exclusion",
                           json={"ccids": ["a"], "excluded": False, "scope": "upgrade"})
         self.assertEqual(state.session_upgrade_ccids, {"b"})
+
+    def test_hard_toggle_tracks_hold_included_for_held_copies(self):
+        from core import state
+        srv._last_gate_instances.extend([{"ccid": "h1", "is_on_hold": True},
+                                         {"ccid": "n1", "is_on_hold": False}])
+        # un-X a held copy -> explicitly hold-included
+        self.app.post("/api/gate/exclusion", json={"ccid": "h1", "excluded": False})
+        self.assertIn("h1", state.session_hold_included)
+        # re-X -> hold_included revoked
+        self.app.post("/api/gate/exclusion", json={"ccid": "h1", "excluded": True})
+        self.assertNotIn("h1", state.session_hold_included)
+        # un-X a NON-held copy -> never enters hold_included
+        self.app.post("/api/gate/exclusion", json={"ccid": "n1", "excluded": False})
+        self.assertNotIn("n1", state.session_hold_included)
+
+    def test_gate_fetch_pre_Xes_held_copies_unless_hold_included(self):
+        from core import state
+        ctx = _AttrsCtx({})
+        insts = [{"ccid": "h1", "is_on_hold": True},
+                 {"ccid": "n1", "is_on_hold": False}]
+        with mock.patch.object(srv, "_build_context", return_value=ctx.ctx), \
+             mock.patch.object(srv.ccid_gate, "fetch_instances", return_value=insts):
+            r = self.app.get("/api/gate?user_id=1")
+        self.assertEqual(r.status_code, 200)
+        flags = {i["ccid"]: i["hard_excluded"] for i in r.get_json()["instances"]}
+        self.assertTrue(flags["h1"])     # held copy auto-Xed with clock
+        self.assertFalse(flags["n1"])
+        self.assertIn("h1", state.session_hard_ccids)
+        # un-X -> refetch keeps it un-Xed (hold_included remembered)
+        self.app.post("/api/gate/exclusion", json={"ccid": "h1", "excluded": False})
+        with mock.patch.object(srv, "_build_context", return_value=ctx.ctx), \
+             mock.patch.object(srv.ccid_gate, "fetch_instances", return_value=insts):
+            r = self.app.get("/api/gate?user_id=1")
+        flags = {i["ccid"]: i["hard_excluded"] for i in r.get_json()["instances"]}
+        self.assertFalse(flags["h1"])
 
 class _AttrsCtx:
     """_build_context stub whose fake client carries bundle_ids / gen stashes."""

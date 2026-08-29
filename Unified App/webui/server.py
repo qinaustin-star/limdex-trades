@@ -187,6 +187,11 @@ def create_app():
             instances = ccid_gate.fetch_instances(ctx["client"], user_id)
         except Exception as e:
             return jsonify({"error": f"fetch failed: {e}"}), 502
+        # on-hold copies start hard-excluded (clock badge on the card) unless
+        # the user explicitly re-included them by un-Xing earlier this session
+        for inst in instances:
+            if inst["is_on_hold"] and inst["ccid"] not in state.session_hold_included:
+                state.session_hard_ccids.add(inst["ccid"])
         for inst in instances:
             inst["upgrade_excluded"] = inst["ccid"] in state.session_upgrade_ccids
             inst["hard_excluded"] = inst["ccid"] in state.session_hard_ccids
@@ -200,9 +205,17 @@ def create_app():
         scope = body.get("scope", "hard")
         excluded = bool(body["excluded"])
         ccids = body.get("ccids") or [body.get("ccid")]
+        held = {i["ccid"] for i in _last_gate_instances if i.get("is_on_hold")}
         for ccid in ccids:
-            if ccid:
-                state.toggle_session_ccid(scope, ccid, excluded)
+            if not ccid:
+                continue
+            ccid = str(ccid)
+            state.toggle_session_ccid(scope, ccid, excluded)
+            if scope == "hard":
+                if excluded:
+                    state.session_hold_included.discard(ccid)
+                elif ccid in held:
+                    state.session_hold_included.add(ccid)
         return jsonify({"ok": True})
 
     # ---- finders ----

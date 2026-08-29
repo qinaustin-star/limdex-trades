@@ -184,36 +184,30 @@ class TestScanInventory(StableTmpTestCase):
         ]]
         pool = _pool()
         inv = uf.scan_inventory(self.FakeClient(pages), 1234567890, pool,
-                                blacklisted_ccids={"cc3"}, whitelisted_ccids=set())
+                                skipped_ccids={"cc3"})
         # Alpha: 2 total, 1 held -> 1 usable; Gamma: its only copy excluded.
         self.assertEqual(inv, [1])
 
-    def test_whitelisted_hold_ignored(self):
+    def test_hold_included_un_Xes_clock_card(self):
         pages = [[
             {"collectibleItemInstanceId": "cc2", "itemTarget": {"targetId": "1"},
              "itemName": "Alpha", "isOnHold": True},
         ]]
         inv = uf.scan_inventory(self.FakeClient(pages), 1234567890, _pool(),
-                                blacklisted_ccids=set(), whitelisted_ccids={"cc2"})
+                                skipped_ccids=set(), hold_included={"cc2"})
         self.assertEqual(inv, [1])
 
-    def test_include_on_hold_toggle(self):
+    def test_held_skipped_unless_hold_included(self):
         pages = [[
             {"collectibleItemInstanceId": "cc2", "itemTarget": {"targetId": "1"},
              "itemName": "Alpha", "isOnHold": True},
             {"collectibleItemInstanceId": "cc3", "itemTarget": {"targetId": "3"},
              "itemName": "Gamma", "isOnHold": True},
         ]]
-        # toggle off (default): held+unwhitelisted excluded, whitelist override intact
+        # held copies skipped by default (no un-X), one re-included via un-X
         inv = uf.scan_inventory(self.FakeClient(pages), 1234567890, _pool(),
-                                blacklisted_ccids=set(),
-                                whitelisted_ccids={"cc2"})
+                                skipped_ccids=set(), hold_included={"cc2"})
         self.assertEqual(inv, [1])
-        # toggle on: everything usable
-        inv = uf.scan_inventory(self.FakeClient(pages), 1234567890, _pool(),
-                                blacklisted_ccids=set(),
-                                whitelisted_ccids=set(), include_on_hold=True)
-        self.assertEqual(inv, [1, 3])
 
 
 class TestGenerateEndToEnd(StableTmpTestCase):
