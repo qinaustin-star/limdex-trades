@@ -111,6 +111,10 @@ tr.row-excluded td { opacity:.4; }
     .logbox { background:#14151a; border:1px solid var(--border); border-radius:8px;
               font-family:var(--mono); font-size:12px; padding:12px; height:420px;
               overflow-y:auto; white-space:pre-wrap; user-select:text; cursor:text; }
+    .logbox .logline { min-height:1em; }
+    .logbox .logline.hl { background:#3b2f10; outline:1px solid #b8860b; border-radius:3px; }
+    .logbox .livebtn { position:sticky; top:0; float:right; font-size:10.5px; padding:1px 8px; }
+    .cell .thint { font-size:10.5px; color:var(--muted); text-align:right; }
     .status-line { font-family:var(--mono); font-size:12px; color:var(--muted); margin-bottom:10px; user-select:text; }
     /* send-cards view */
     .viewtoggle { display:flex; gap:0; }
@@ -226,7 +230,7 @@ tr.row-excluded td { opacity:.4; }
     <div class="row" style="justify-content:space-between">
       <div class="row" style="margin-bottom:0">
         <button class="btn btn-ok" id="startBtn" onclick="startSend()">Start send</button>
-        <button class="btn btn-warn" onclick="stopSend()">Stop</button>
+        <button id="stopBtn" class="btn btn-warn" onclick="stopSend()">Stop</button>
         <label class="chk"><input type="checkbox" id="dryRun" /> Dry run (no real sends)</label>
         <button class="btn btn-ghost" onclick="exportDrops()">Export drops/excluded</button>
       </div>
@@ -622,17 +626,33 @@ async function startSend(){
   if(!r.ok){ alert((await r.json()).error||"could not start"); return; }
   if(!state.pollTimer) state.pollTimer = setInterval(pollSend, 1000);
 }
-async function stopSend(){ await fetch("/api/send/stop",{method:"POST"}); }
+let logPin = null; // absolute line index pinned by a clickable-error jump (blocks live tail)
+async function stopSend(){
+  await fetch("/api/send/stop",{method:"POST"});
+  $("stopBtn").textContent = "Stopping…";
+}
+async function jumpToLog(i){
+  setSendView("log");
+  const l = await (await fetch(`/api/log?start=${Math.max(0,i-5)}`)).json();
+  const box = $("logBox");
+  logPin = i;
+  box.innerHTML = `<button class="btn btn-x livebtn" onclick="logPin=null">back to live</button>` +
+    l.lines.map((ln,k)=>`<div class="logline${((l.start??0)+k)===i?" hl":""}">${esc(ln)}</div>`).join("");
+  const el = box.querySelector(".logline.hl");
+  if(el) el.scrollIntoView({block:"center"});
+}
 async function pollSend(){
   const s = await (await fetch("/api/send/status")).json();
+  if(!s.running){ const b=$("stopBtn"); if(b.textContent!=="Stop") b.textContent="Stop"; }
   $("sendStatus").textContent =
-    `${s.running?"RUNNING":"stopped"} | sent ${s.trades_sent??0}${s.last_error?" | last error: "+s.last_error:""}`;
+    `${s.running?"RUNNING":"stopped"} | sent ${s.trades_sent??0}${s.summary?` | ${s.summary}`:""}${s.last_error?" | last error: "+s.last_error:""}`;
   if(sendView === "cards") await renderJobs();
-  else {
+  else if(logPin === null){
     const l = await (await fetch("/api/log?n=200")).json();
     const box = $("logBox");
-    box.textContent = l.lines.join("\n");
-    box.scrollTop = box.scrollHeight;
+    const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 50;
+    box.innerHTML = l.lines.map((ln,i)=>`<div class="logline">${esc(ln)}</div>`).join("");
+    if(nearBottom) box.scrollTop = box.scrollHeight;
   }
   if(!s.running && state.pollTimer){ clearInterval(state.pollTimer); state.pollTimer=null; if(sendView==="cards") renderJobs(); }
 }
@@ -648,7 +668,7 @@ async function renderJobs(){
   const done = j.phase === "done";
   $("jobPhase").textContent = done
     ? (j.summary || "Finished")
-    : `${PHASE_TEXT[j.phase]||""} · sent ${j.sent??0} / ${j.cells.length} candidates`;
+    : `${j.summary || PHASE_TEXT[j.phase] || ""} · sent ${j.sent??0} / ${j.cells.length} candidates`;
   const grid = $("cellsGrid");
   if(!j.cells.length && !done && j.phase!=="idle"){
     grid.innerHTML = "";
@@ -656,20 +676,29 @@ async function renderJobs(){
   }
   grid.innerHTML = j.cells.map((c,i)=>{
     const av = (j.avatars||{})[c.user_id];
-    const rows = c.trades.map(t=>`
-      <div class="trow">
+    const all = c.trades;
+    // 5-row window: [current-1 .. current+3], current = active row (else last terminal)
+    let cur = all.findIndex(t=>t.status==="sending"||t.status==="retry");
+    if(cur < 0) for(let k=all.length-1;k>=0;k--){ if(["sent","failed","skipped","dryrun"].includes(all[k].status)){ cur=k; break; } }
+    if(cur < 0) cur = 0;
+    const from = Math.max(0, Math.min(cur-1, all.length-5));
+    const to = Math.min(all.length, from+5);
+    const rows = all.slice(from,to).map(t=>{
+      const clickable = t.log_line != null;
+      return `<div class="trow" ${clickable?`style="cursor:pointer" title="show in log" onclick="jumpToLog(${t.log_line})"`:""}>
         <span class="badge-st st-${t.status}">${ST_LABEL[t.status]||t.status}</span>
         <span>${esc(t.name)}</span>
         <span class="tdesc">${esc(t.desc)}</span>
-        ${t.detail?`<span class="tdet">${esc(t.detail)}</span>`:""}
-      </div>`).join("");
+        ${t.detail?`<span class="tdet" ${clickable?`style="text-decoration:underline dotted" onclick="event.stopPropagation();jumpToLog(${t.log_line})"`:""}>${esc(t.detail)}</span>`:""}
+      </div>`;}).join("");
+    const hint = all.length>5 ? `<div class="thint">${from+1}–${to} of ${all.length}</div>` : "";
     return `<div class="cell ${c.state}">
       <span class="rank">#${i+1}</span>
       <div class="avatar">${av?`<img src="${esc(av)}" alt="">`:""}</div>
       <div class="cbody">
         <div class="uname">${esc(c.username)}</div>
         <div class="uinfo">oldest item: ${Number(c.oldest_days).toFixed(1)} days</div>
-        ${rows}
+        ${rows}${hint}
       </div>
     </div>`;
   }).join("");

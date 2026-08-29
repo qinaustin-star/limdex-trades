@@ -120,6 +120,7 @@ def _build_context(force=False):
             pass
 
     bot = TradeBotService(client, cfg, log_fn=dual_log)
+    bot.log_ref = log_lines  # lets failed rows reference the log line index
     client.log_fn = dual_log  # roblox_api lines join the same stream
     _ctx.clear()
     _ctx.update({"client": client, "cfg": cfg, "bot": bot, "log": log_lines,
@@ -522,8 +523,11 @@ def create_app():
     @app.get("/api/log")
     def log_tail():
         n = request.args.get("n", default=200, type=int)
+        start = request.args.get("start", default=None, type=int)
         lines = _ctx.get("log", [])
-        return jsonify({"lines": lines[-n:]})
+        if start is not None:
+            return jsonify({"lines": lines[start:], "total": len(lines), "start": start})
+        return jsonify({"lines": lines[-n:], "total": len(lines)})
 
     # ---- credential sync (Chrome extension beacon) ----
     @app.get("/api/ping")

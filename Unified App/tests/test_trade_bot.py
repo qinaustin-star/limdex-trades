@@ -145,6 +145,51 @@ class TestTradeBot(_StableTmpTestCase):
         store = state.load_sent_trades()
         self.assertIn("DownTest1", store.get("222", []))
 
+    def test_run_falls_back_to_configured_cap(self):
+        # UI passes max_trades_sent=None -> config cap must apply (was unlimited)
+        _seed_group()
+        owners = OWNERS + [{"user_id": 333, "username": "carl", "days_owned": 6.0,
+                            "last_online_days": 2.0, "uaid": "u-10"}]
+
+        class TwoCopyClient(FakeClient):
+            def iter_tradable_items(self, user_id):
+                yield {"itemTarget": {"targetId": 50}, "collectibleItemInstanceId": "cc-1",
+                       "isOnHold": False}
+                yield {"itemTarget": {"targetId": 50}, "collectibleItemInstanceId": "cc-2",
+                       "isOnHold": False}
+
+        client = TwoCopyClient()
+        svc = TradeBotService(client, {**CFG, "trading_limits": {**CFG["trading_limits"],
+                                                                 "max_trades_sent": 1}},
+                              log_fn=lambda m: None)
+        inv = lambda uid: [{"uaid": "u-9", "ccid": "t-cc-1"}] if uid == 222 \
+            else [{"uaid": "u-10", "ccid": "t-cc-2"}]
+        with mock.patch.object(svc, "_get_raw_item_owners", return_value=owners), \
+             mock.patch.object(client, "fetch_cloud_v2_inventory", side_effect=inv):
+            svc.run(max_trades_sent=None)
+        self.assertEqual(len(client.sent), 1)  # capped by config despite 2 candidates
+
+    def test_run_unlimited_when_config_cap_absent(self):
+        _seed_group()
+        owners = OWNERS + [{"user_id": 333, "username": "carl", "days_owned": 6.0,
+                            "last_online_days": 2.0, "uaid": "u-10"}]
+
+        class TwoCopyClient(FakeClient):
+            def iter_tradable_items(self, user_id):
+                yield {"itemTarget": {"targetId": 50}, "collectibleItemInstanceId": "cc-1",
+                       "isOnHold": False}
+                yield {"itemTarget": {"targetId": 50}, "collectibleItemInstanceId": "cc-2",
+                       "isOnHold": False}
+
+        svc, client = self._svc()  # CFG cap is None -> both candidates processed
+        svc.client = client = TwoCopyClient()
+        inv = lambda uid: [{"uaid": "u-9", "ccid": "t-cc-1"}] if uid == 222 \
+            else [{"uaid": "u-10", "ccid": "t-cc-2"}]
+        with mock.patch.object(svc, "_get_raw_item_owners", return_value=owners), \
+             mock.patch.object(client, "fetch_cloud_v2_inventory", side_effect=inv):
+            svc.run(max_trades_sent=None)
+        self.assertEqual(len(client.sent), 2)
+
     def test_stoppable_sleep_returns_early_when_stopped(self):
         # Regression: Stop was only checked between users, so configured
         # delays + rate-limit retries made the button appear dead.
@@ -413,6 +458,21 @@ class TestDescribeTrade(unittest.TestCase):
         self.assertIn("Ball x2", s)
         self.assertIn("50k", s)
         self.assertIn("+", s)
+
+    def test_describe_trade_overpay_is_direction_aware(self):
+        # upgrade: give 100 for get 100k -> bot pays extra -> -99.9% overpay
+        from types import SimpleNamespace
+        bot = object.__new__(TradeBotService)
+        bot.client = SimpleNamespace(rolimons_item_values={
+            "10": ["Darkheart", "DK", 100, -1],
+            "20": ["Ball", "BL", 0, 50000],
+        })
+        up = bot._describe_trade({"10": {"qty": 1}}, {"20": 2}, direction="up")
+        self.assertIn("overpay", up)
+        self.assertIn("-", up)
+        down = bot._describe_trade({"10": {"qty": 1}}, {"20": 2})
+        self.assertIn("overpay", down)
+        self.assertIn("+", down)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,133 @@
+"""Regression tests for trade send paths in core.roblox_api.
+
+Covers: the 2FA challenge-mismatch re-POST that Roblox may ACCEPT (200 with a
+tradeId) - the root cause of duplicate trades (L fix) - and the 429 classifier
+that must NOT sleep-and-retry on Roblox code 14 (trade cap)."""
+import base64
+import json
+import time
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from core.roblox_api import RobloxClient
+
+TOTP_SECRET = "JBSWY3DPEHPK3PXP"
+
+
+def _challenge_headers(header_id, metadata_id):
+    metadata = base64.b64encode(json.dumps({"challengeId": metadata_id}).encode()).decode()
+    return {"rblx-challenge-type": "twostepverification",
+            "rblx-challenge-id": header_id,
+            "rblx-challenge-metadata": metadata}
+
+
+def _bare_client():
+    c = object.__new__(RobloxClient)
+    c.log_fn = lambda m: None
+    c.opt_secret = TOTP_SECRET
+    c.x_csrf_token = "tok"
+    c.roblox_cookie = "cookie"
+    c.stop_check = None
+    c.roblox_session = mock.MagicMock()
+    c.roblox_session.get.return_value = _resp(200, jbody={"id": 111})  # get_user_id
+    c.your_user_id = 111  # TRADE resend builds senderOffer from this
+    return c
+
+
+def _resp(status, body="", headers=None, jbody=None):
+    return SimpleNamespace(status_code=status, text=body, headers=headers or {},
+                           json=lambda: jbody if jbody is not None else {})
+
+
+class Test2faMismatchRepost(unittest.TestCase):
+    def test_mismatch_repost_200_returns_true(self):
+        """Roblox accepting the challenge-refresh re-POST must count as sent."""
+        c = _bare_client()
+        original = _resp(403, headers=_challenge_headers("hdr-1", "meta-1-different"))
+        accepted = _resp(200, body='{"tradeId": 3963180796476386}',
+                         jbody={"tradeId": 3963180796476386})
+        fake_session = mock.MagicMock()
+        fake_session.post.return_value = accepted
+        with mock.patch.object(c, "get_csrf_token", return_value="fresh"), \
+             mock.patch("core.roblox_api.requests.Session", return_value=fake_session), \
+             mock.patch("core.roblox_api.time.sleep"):
+            result = c.handle_2fa_challenge(original, {}, "bob", trade_type="UpTest1")
+        self.assertTrue(result)
+        fake_session.post.assert_called_once()
+
+    def test_mismatch_repost_403_continues_to_totp(self):
+        """When the re-POST returns a fresh 403 challenge, the TOTP flow runs."""
+        c = _bare_client()
+        original = _resp(403, headers=_challenge_headers("hdr-1", "meta-diff"))
+        fresh = _resp(403, headers=_challenge_headers("fresh", "fresh"))
+        fake_session = mock.MagicMock()
+        # re-POST -> fresh 403; TWOSTEP -> token; CONTINUE -> ok; TRADE resend -> 200
+        fake_session.post.side_effect = [
+            fresh,
+            _resp(200, jbody={"verificationToken": "vt"}),
+            _resp(200, jbody={}),
+            _resp(200, jbody={"tradeId": 42}),
+        ]
+        with mock.patch.object(c, "get_csrf_token", return_value="fresh"), \
+             mock.patch("core.roblox_api.requests.Session", return_value=fake_session), \
+             mock.patch("core.roblox_api.time.sleep"), \
+             mock.patch("core.roblox_api.pyotp.TOTP") as totp:
+            totp.return_value.now.return_value = "123456"
+            result = c.handle_2fa_challenge(original, {}, "bob", trade_type="UpTest1")
+        self.assertTrue(result)
+
+    def test_mismatch_repost_other_status_still_fails(self):
+        c = _bare_client()
+        original = _resp(403, headers=_challenge_headers("hdr-1", "meta-diff"))
+        fake_session = mock.MagicMock()
+        fake_session.post.return_value = _resp(500, body="boom")
+        with mock.patch.object(c, "get_csrf_token", return_value="fresh"), \
+             mock.patch("core.roblox_api.requests.Session", return_value=fake_session), \
+             mock.patch("core.roblox_api.time.sleep"):
+            result = c.handle_2fa_challenge(original, {}, "bob")
+        self.assertFalse(result)
+
+
+class TestClassify429(unittest.TestCase):
+    def test_code_14_returns_trade_limit_without_sleep(self):
+        c = _bare_client()
+        r = _resp(429, jbody={"errors": [{"code": 14, "message": "too many trade requests"}]})
+        with mock.patch("core.roblox_api.time.sleep") as slept:
+            out = c._classify_429(r, "bob", "send")
+        self.assertEqual(out, "TRADE_LIMIT")
+        slept.assert_not_called()
+
+    def test_plain_429_sleeps_stoppably_and_returns_retry(self):
+        c = _bare_client()
+        r = _resp(429, jbody={"errors": [{"code": 8, "message": "slow down"}]})
+        with mock.patch.object(c, "_stoppable_sleep") as slept:
+            out = c._classify_429(r, "bob", "send")
+        self.assertEqual(out, "TOO_MANY_REQUESTS")
+        slept.assert_called_once_with(15)
+
+    def test_unparseable_body_treated_as_plain_429(self):
+        c = _bare_client()
+        r = _resp(429, body="gateway said no")
+        r.json = mock.MagicMock(side_effect=ValueError("not json"))
+        with mock.patch.object(c, "_stoppable_sleep"):
+            self.assertEqual(c._classify_429(r, "bob", "2FA"), "TOO_MANY_REQUESTS")
+
+
+class TestClientStoppableSleep(unittest.TestCase):
+    def test_returns_early_when_stop_requested(self):
+        c = _bare_client()
+        c.stop_check = lambda: True
+        start = time.time()
+        c._stoppable_sleep(30)
+        self.assertLess(time.time() - start, 5)
+
+    def test_sleeps_when_not_stopped(self):
+        c = _bare_client()
+        start = time.time()
+        c._stoppable_sleep(0.3)
+        self.assertGreaterEqual(time.time() - start, 0.25)
+
+
+if __name__ == "__main__":
+    unittest.main()

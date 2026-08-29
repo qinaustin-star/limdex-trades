@@ -30,6 +30,7 @@ class RobloxClient:
     def __init__(self, roblox_cookie, opt_secret=None, cloud_api_key='',
                  rolimons_roli_data='', rolimons_roli_verification=''):
         self.log_fn = print  # injected by webui to dual-write logbox+console
+        self.stop_check = None  # callable -> True when a stop was requested; cuts _stoppable_sleep short
         self.roblox_session = requests.Session()
         self.roblox_cookie = roblox_cookie
         self.roblox_session.cookies['.ROBLOSECURITY'] = roblox_cookie
@@ -163,6 +164,54 @@ class RobloxClient:
         '''Last failure reason for the details fetch, for honest 502 messages.'''
         return getattr(self, "_details_fetch_error", "")
 
+    _BROWSER_UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+                   '(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36')
+
+    def _thumbnail_get(self, url):
+        '''GET a thumbnails.roblox.com batch with a browser UA (Roblox 403s the
+        default python-requests UA). One retry on 403/429. Returns the response
+        or None, logging the body snippet on final failure.'''
+        headers = {'accept': 'application/json', 'User-Agent': self._BROWSER_UA}
+        for attempt in range(2):
+            try:
+                response = self.roblox_session.get(url, headers=headers, timeout=15)
+            except Exception as e:
+                self._log(f"[api] thumbnail fetch error: {e}")
+                return None
+            if response.status_code == 200:
+                return response
+            if response.status_code in (403, 429) and attempt == 0:
+                time.sleep(2)
+                continue
+            self._log(f"[api] thumbnail batch failed: HTTP {response.status_code} - {response.text[:150]}")
+            return None
+        return None
+
+    def _stoppable_sleep(self, seconds):
+        '''Sleep in 0.5s slices so a stop request cuts waits short.'''
+        end = time.time() + seconds
+        while True:
+            remaining = end - time.time()
+            if remaining <= 0:
+                return
+            if self.stop_check and self.stop_check():
+                return
+            time.sleep(min(0.5, remaining))
+
+    def _classify_429(self, response, target_username, context):
+        '''Parse a 429 body: Roblox code 14 (trade cap) must NOT sleep+retry.
+        Returns 'TRADE_LIMIT' or 'TOO_MANY_REQUESTS' (with a stoppable wait).'''
+        try:
+            for error in response.json().get('errors', []):
+                if error.get('code') == 14:
+                    self._log(f"Roblox trade limit reached for {target_username} ({context}).")
+                    return 'TRADE_LIMIT'
+        except Exception:
+            pass
+        self._log(f"Rate limited (429) for {target_username} ({context}). Waiting 15 seconds...")
+        self._stoppable_sleep(15)
+        return 'TOO_MANY_REQUESTS'
+
     def fetch_thumbnails(self, asset_ids):
         '''Batch-fetch card thumbnails (server-side; the API sends no CORS
         headers so this must never move into the browser). Batches of 50,
@@ -172,20 +221,18 @@ class RobloxClient:
         ids = [a for a in asset_ids if a]
         for i in range(0, len(ids), 50):
             batch = ids[i:i + 50]
+            q = ','.join(str(a) for a in batch)
+            response = self._thumbnail_get(
+                f'https://thumbnails.roblox.com/v1/assets?assetIds={q}'
+                f'&size=420x420&format=Png&isCircular=false')
+            if response is None:
+                continue
             try:
-                q = ','.join(str(a) for a in batch)
-                response = self.roblox_session.get(
-                    f'https://thumbnails.roblox.com/v1/assets?assetIds={q}'
-                    f'&size=420x420&format=Png&isCircular=false',
-                    headers={'accept': 'application/json'}, timeout=15)
-                if response.status_code != 200:
-                    self._log(f"[api] thumbnail batch failed: HTTP {response.status_code}")
-                    continue
                 for entry in response.json().get('data', []):
                     if entry.get('state') == 'Completed' and entry.get('imageUrl'):
                         urls[str(entry['targetId'])] = entry['imageUrl']
             except Exception as e:
-                self._log(f"[api] error fetching thumbnail batch: {e}")
+                self._log(f"[api] error parsing thumbnail batch: {e}")
         return urls
 
     def fetch_user_thumbnails(self, user_ids):
@@ -197,20 +244,17 @@ class RobloxClient:
         ids = [u for u in user_ids if u]
         for i in range(0, len(ids), 100):
             batch = ids[i:i + 100]
-            try:
-                q = ','.join(str(u) for u in batch)
-                response = self.roblox_session.get(
-                    f'https://thumbnails.roblox.com/v1/users/avatar-headshot'
-                    f'?userIds={q}&size=150x150&format=Png&isCircular=false',
-                    headers={'accept': 'application/json'}, timeout=15)
-                if response.status_code != 200:
-                    self._log(f"[api] avatar batch failed: HTTP {response.status_code}")
-                    continue
-                for entry in response.json().get('data', []):
-                    if entry.get('state') == 'Completed' and entry.get('imageUrl'):
-                        urls[str(entry['targetId'])] = entry['imageUrl']
-            except Exception as e:
-                self._log(f"[api] error fetching avatar batch: {e}")
+            q = ','.join(str(u) for u in batch)
+            response = self._thumbnail_get(
+                f'https://thumbnails.roblox.com/v1/users/avatar-headshot'
+                f'?userIds={q}&size=150x150&format=Png&isCircular=false')
+            if response is not None:
+                try:
+                    for entry in response.json().get('data', []):
+                        if entry.get('state') == 'Completed' and entry.get('imageUrl'):
+                            urls[str(entry['targetId'])] = entry['imageUrl']
+                except Exception as e:
+                    self._log(f"[api] error parsing avatar batch: {e}")
             if i + 100 < len(ids):
                 time.sleep(0.3)
         return urls
@@ -518,13 +562,12 @@ class RobloxClient:
             return True
 
         if response.status_code == 429:
-            self._log(f"Rate limited (429) for {target_username}. Waiting 15 seconds...")
-            time.sleep(15)
-            return "TOO_MANY_REQUESTS"
+            return self._classify_429(response, target_username, 'send')
 
         if response.status_code in (401, 403):
             # Try 2FA first; if that doesn't apply, fall through to CSRF retry below
-            result = self.handle_2fa_challenge(response, payload, target_username, ccid_labels=ccid_labels)
+            result = self.handle_2fa_challenge(response, payload, target_username,
+                                               ccid_labels=ccid_labels, trade_type=trade_type)
             if result is True:
                 record_sent(user_id_str, trade_type)
                 return True
@@ -555,11 +598,10 @@ class RobloxClient:
             self._log(f"Trade {trade_type} sent to {target_username} (Trade ID: {trade_id})")
             return True
         if response.status_code == 429:
-            self._log(f"Rate limited (429) for {target_username} on retry. Waiting 15 seconds...")
-            time.sleep(15)
-            return "TOO_MANY_REQUESTS"
+            return self._classify_429(response, target_username, 'retry')
         if response.status_code in (401, 403):
-            result = self.handle_2fa_challenge(response, payload, target_username, ccid_labels=ccid_labels)
+            result = self.handle_2fa_challenge(response, payload, target_username,
+                                               ccid_labels=ccid_labels, trade_type=trade_type)
             if result is True:
                 record_sent(user_id_str, trade_type)
                 return True
@@ -625,7 +667,7 @@ class RobloxClient:
 
     # ------------------------------------------------------------------- 2FA
 
-    def handle_2fa_challenge(self, original_response, payload, target_username, ccid_labels=None):
+    def handle_2fa_challenge(self, original_response, payload, target_username, ccid_labels=None, trade_type=None):
         '''Full 2FA challenge flow (parity port of Main.py handle_2fa_challenge).
         Returns True, False, "TOO_MANY_REQUESTS", or "TRADE_LIMIT".'''
         if self.opt_secret is None:
@@ -669,6 +711,12 @@ class RobloxClient:
                 session.cookies['.ROBLOSECURITY'] = self.roblox_cookie
 
                 retry_response = session.post(TRADE_SEND_URL, data=json.dumps(payload), headers=trade_headers)
+                if retry_response.status_code == 200:
+                    # Roblox accepted the re-POST outright - trade was created,
+                    # must not treat as failure (callers record_sent on True).
+                    trade_id = self._extract_trade_id(retry_response)
+                    self._log(f"[2FA] {target_username}: challenge-mismatch re-POST accepted (trade ID {trade_id})")
+                    return True
                 if retry_response.status_code != 403 or 'rblx-challenge-id' not in retry_response.headers:
                     self._log(f"2FA retry failed for {target_username}: {retry_response.status_code} - {retry_response.text}")
                     return False
@@ -731,7 +779,7 @@ class RobloxClient:
                 if elapsed < 30:
                     wait_time = min(5, 30 - elapsed)  # Wait up to 5 seconds, but not past TOTP window
                     self._log(f"Waiting {wait_time:.1f} seconds for fresh TOTP window...")
-                    time.sleep(wait_time)
+                    self._stoppable_sleep(wait_time)
 
                 # Generate new TOTP
                 otp = pyotp.TOTP(self.opt_secret).now()
@@ -796,13 +844,10 @@ class RobloxClient:
 
         if trade_response.status_code == 200:
             trade_id = self._extract_trade_id(trade_response)
-            self._log(f"[2FA] {target_username}: verified (trade ID {trade_id})")
+            self._log(f"Trade {trade_type} sent to {target_username} (Trade ID: {trade_id})")
             return True
         elif trade_response.status_code == 429:
-            self._log(f"Rate limited (429) for {target_username} during 2FA: {trade_response.text}")
-            self._log("Too many trade requests. Waiting 15 seconds before reattempting...")
-            time.sleep(15)
-            return "TOO_MANY_REQUESTS"
+            return self._classify_429(trade_response, target_username, '2FA')
         else:
             try:
                 error_data = trade_response.json()

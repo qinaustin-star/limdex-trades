@@ -56,6 +56,7 @@ class TradeBotService:
         self._stop_event = threading.Event()
         self._status = {"running": False, "started_at": None,
                         "trades_sent": 0, "last_error": None}
+        self.log_ref = None  # injected list of log lines (webui); failed rows point into it
 
         # send-cards UI state (read by jobs_snapshot; mutated only in run())
         self._cells_lock = threading.Lock()
@@ -234,7 +235,7 @@ class TradeBotService:
             offering_items_desc = []
             for asset_id, item_info in config["offering_items"].items():
                 qty = item_info.get("qty", 1)
-                name = item_info.get("name", str(asset_id))
+                name = item_info.get("name") or self._item_name(asset_id)
                 offering_items_desc.append(f"{qty}x {name}" if qty > 1 else name)
             offer_robux = config.get("offering_robux", 0)
             if offer_robux:
@@ -242,9 +243,7 @@ class TradeBotService:
             offering_desc = " + ".join(offering_items_desc)
             required_items_desc = []
             for item_id, qty in required_items.items():
-                item_name = str(item_id)
-                if str(item_id) in self.item_names_cache:
-                    item_name = self.item_names_cache[str(item_id)]
+                item_name = self.item_names_cache.get(str(item_id)) or self._item_name(item_id)
                 required_items_desc.append(
                     f"{qty}x {item_name}" if qty > 1 else item_name)
             req_robux = config.get("required_robux", 0)
@@ -255,7 +254,7 @@ class TradeBotService:
                 "type": config_name,
                 "config_name": config_name,
                 "required_items": required_items,
-                "description": f"{config_name}: {offering_desc} for {required_desc}",
+                "description": f"{offering_desc} for {required_desc}",
             })
         self.print(f"Generated {len(trade_types)} trade types:")
         for t in trade_types:
@@ -497,6 +496,9 @@ class TradeBotService:
                    f"across {len(trade_types)} trade group(s)...")
         stopped = False
         for i, asset_id in enumerate(unique_ids, 1):
+            self._set_phase("searching",
+                            f"Gathering owners {i}/{total} items "
+                            f"({self._item_name(asset_id)})")
             if self._stop_event.is_set():
                 self.print("Stop requested - halting candidate search.")
                 stopped = True
@@ -507,6 +509,7 @@ class TradeBotService:
                 self.print(f"[owners] {self._item_name(asset_id)} "
                            f"({asset_id}): fetch failed ({e})")
         if not stopped:
+            self._set_phase("searching", "Matching combinations...")
             self.print("[owners] Owner gathering complete - matching combinations...")
 
         # Phase 2: intersections run on the warm cache - no network.
@@ -618,8 +621,10 @@ class TradeBotService:
             self._target_inv_cache[user_id] = cached
         return cached
 
-    def _describe_trade(self, offering_items, required_items):
-        """One-line ASCII summary of the give/get sides with values for the log."""
+    def _describe_trade(self, offering_items, required_items, direction='down'):
+        """One-line ASCII summary of the give/get sides with values for the log.
+        Overpay convention: upgrade -> (give-get)/get (bot pays extra to reach the
+        target); downgrade/custom -> (get-give)/give (bot receives extra)."""
         def side(items):
             parts, total, known = [], 0, True
             values = getattr(self.client, 'rolimons_item_values', None) or {}
@@ -644,9 +649,12 @@ class TradeBotService:
         give_s, give_t, give_k = side(offering_items)
         get_s, get_t, get_k = side(required_items)
         out = f"give {give_s}; get {get_s}"
-        if give_k and get_k and give_t > 0:
-            spread = (get_t - give_t) / give_t * 100.0
-            out += f" ({'+' if spread >= 0 else ''}{spread:.1f}% spread)"
+        if give_k and get_k and give_t > 0 and get_t > 0:
+            if direction == 'up':
+                pct = (give_t - get_t) / get_t * 100.0
+            else:
+                pct = (get_t - give_t) / give_t * 100.0
+            out += f" ({'+' if pct >= 0 else ''}{pct:.1f}% overpay)"
         return out
 
     def send_trade(self, target_user_id, target_username, target_uaids, trade_type,
@@ -739,7 +747,7 @@ class TradeBotService:
             state.save_sent_trades(self.sent_trades)
 
         self.print(f"[send] {trade_type} -> {target_username}: "
-                   f"{self._describe_trade(offering_items, trade_type_info['required_items'])}")
+                   f"{self._describe_trade(offering_items, trade_type_info['required_items'], 'up' if str(trade_type).startswith('Up') else 'down')}")
         try:
             prior_len = len(self.sent_trades.get(user_id_str, []))
             result = self.client.execute_trade_send(
@@ -764,6 +772,9 @@ class TradeBotService:
     # ---------- run loop (parity of Main.run minus sharking/sheets) ----------
     def run(self, max_trades_sent=None, dry_run=False):
         self.print("Starting trading bot...")
+        if max_trades_sent is None:
+            # fall back to the configured cap (UI may not pass one explicitly)
+            max_trades_sent = self.default_max_trades
         with self._cells_lock:
             self._cells = []
             self._avatars = {}
@@ -811,8 +822,7 @@ class TradeBotService:
         total_trades = sum(len(v) for v in self.sent_trades.values())
         self.print(f"Loaded {total_trades} previously sent trades across "
                    f"{len(self.sent_trades)} users")
-        if max_trades_sent is not None:
-            self.print(f"Max trades limit set to: {max_trades_sent}")
+        self.print(f"Max trades limit: {max_trades_sent}")
         total_sent_this_run = 0
         consecutive_too_many_requests = 0
 
@@ -870,6 +880,11 @@ class TradeBotService:
                                 if row is not None:
                                     row["status"] = st
                                     row["detail"] = detail
+                                    if st in ("failed", "skipped", "retry"):
+                                        # clickable: point at the most recent log line
+                                        log_ref = self.log_ref
+                                        if log_ref is not None:
+                                            row["log_line"] = max(0, len(log_ref) - 1)
 
                             status_cb("sending")
                             trade_result = self.send_trade(
@@ -896,9 +911,20 @@ class TradeBotService:
                             elif trade_result == "TOO_MANY_REQUESTS":
                                 max_retry_attempts = 10
                                 retry_attempt = 0
+                                stopped_during_retry = False
                                 while trade_result == "TOO_MANY_REQUESTS" and retry_attempt < max_retry_attempts:
+                                    if self._stop_event.is_set():
+                                        stopped_during_retry = True
+                                        status_cb("skipped", "stopped")
+                                        break
                                     retry_attempt += 1
                                     consecutive_too_many_requests += 1
+                                    if consecutive_too_many_requests >= 5:
+                                        status_cb("failed", "persistent rate limiting - run aborted")
+                                        self.print("  Too many consecutive rate limits - aborting run.")
+                                        self._mark_remaining("dim", "Rate limited")
+                                        self._set_phase("done", "Aborted: persistent rate limiting")
+                                        return
                                     wait_time = 15 + (retry_attempt - 1) * 5
                                     status_cb("retry", f"rate-limited - retrying in ~{wait_time}s (attempt {retry_attempt}/10)")
                                     self.print(f"  Waiting {wait_time} seconds before retrying...")
@@ -909,6 +935,8 @@ class TradeBotService:
                                         user_id, username, candidate_info["uaids"],
                                         trade_type_name, trade_types, dry_run=dry_run,
                                         status_cb=status_cb)
+                                if stopped_during_retry:
+                                    break
                                 if trade_result is True:
                                     status_cb("sent")
                                     total_sent_this_run += 1
@@ -921,6 +949,13 @@ class TradeBotService:
                                 elif trade_result == "TOO_MANY_REQUESTS":
                                     status_cb("failed", "gave up after 10 rate-limit retries")
                                     self.print(f"  Giving up on {username} after {max_retry_attempts} rate limit retries")
+                            elif trade_result == "TRADE_LIMIT":
+                                status_cb("failed", "Roblox trade limit reached (code 14)")
+                                self.print(f"\nRoblox trade limit reached for {username}. Stopping run.")
+                                self._mark_remaining("dim", "Trade limit reached")
+                                self._set_phase("done", "Stopped: Roblox trade limit reached")
+                                self.send_discord_webhook(
+                                    "🛑 **Roblox Trade Limit Reached**\nDaily cap hit - run stopping.")
                             if self._stop_event.is_set():
                                 break
                             self._stoppable_sleep(self.delay_between_trade_types)
@@ -963,6 +998,8 @@ class TradeBotService:
         if self._status["running"]:
             raise RuntimeError("bot already running")
         self._stop_event.clear()
+        # let the client's stoppable sleeps bail out early on stop
+        self.client.stop_check = lambda: self._stop_event.is_set()
         self._status.update({"running": True, "started_at": time.time(),
                              "trades_sent": 0, "last_error": None})
 
@@ -981,7 +1018,8 @@ class TradeBotService:
         self._stop_event.set()
 
     def status(self):
-        return dict(self._status)
+        with self._cells_lock:
+            return dict(self._status, phase=self._phase, summary=self._summary)
 
     def log_tail(self, n=50):
         return []
