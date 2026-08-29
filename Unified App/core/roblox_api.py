@@ -484,7 +484,7 @@ class RobloxClient:
     # ------------------------------------------------------------- trade send
 
     def execute_trade_send(self, payload, target_username, user_id_str, trade_type,
-                           record_sent, record_skipped):
+                           record_sent, record_skipped, ccid_labels=None):
         '''POST the trade payload and run the full parity response chain.
 
         record_sent(user_id_str, trade_type) / record_skipped(user_id_str, trade_type)
@@ -499,7 +499,8 @@ class RobloxClient:
         try:
             response = self.roblox_session.post(TRADE_SEND_URL, data=json.dumps(payload), headers=headers)
             return self._handle_response(response, payload, headers, target_username,
-                                         user_id_str, trade_type, record_sent, record_skipped)
+                                         user_id_str, trade_type, record_sent, record_skipped,
+                                         ccid_labels=ccid_labels)
         except Exception as e:
             self._log(f"Trade {trade_type} exception for {target_username}: {e}")
             import traceback
@@ -507,7 +508,8 @@ class RobloxClient:
             return False
 
     def _handle_response(self, response, payload, headers, target_username,
-                         user_id_str, trade_type, record_sent, record_skipped):
+                         user_id_str, trade_type, record_sent, record_skipped,
+                         ccid_labels=None):
         '''Handle a trade POST response, performing one CSRF-refresh retry if needed.'''
         if response.status_code == 200:
             trade_id = self._extract_trade_id(response)
@@ -522,7 +524,7 @@ class RobloxClient:
 
         if response.status_code in (401, 403):
             # Try 2FA first; if that doesn't apply, fall through to CSRF retry below
-            result = self.handle_2fa_challenge(response, payload, target_username)
+            result = self.handle_2fa_challenge(response, payload, target_username, ccid_labels=ccid_labels)
             if result is True:
                 record_sent(user_id_str, trade_type)
                 return True
@@ -535,14 +537,17 @@ class RobloxClient:
             headers['X-CSRF-TOKEN'] = self.x_csrf_token
             retry = self.roblox_session.post(TRADE_SEND_URL, data=json.dumps(payload), headers=headers)
             return self._handle_error_response(retry, payload, target_username,
-                                               user_id_str, trade_type, record_sent, record_skipped)
+                                               user_id_str, trade_type, record_sent,
+                                               record_skipped, ccid_labels=ccid_labels)
 
         # Any other status â€” parse errors, no blind retry
         return self._handle_error_response(response, payload, target_username,
-                                           user_id_str, trade_type, record_sent, record_skipped)
+                                           user_id_str, trade_type, record_sent,
+                                           record_skipped, ccid_labels=ccid_labels)
 
     def _handle_error_response(self, response, payload, target_username,
-                               user_id_str, trade_type, record_sent, record_skipped):
+                               user_id_str, trade_type, record_sent, record_skipped,
+                               ccid_labels=None):
         '''Parse a non-200/429/401/403 response using _parse_trade_errors.'''
         if response.status_code == 200:
             trade_id = self._extract_trade_id(response)
@@ -554,13 +559,13 @@ class RobloxClient:
             time.sleep(15)
             return "TOO_MANY_REQUESTS"
         if response.status_code in (401, 403):
-            result = self.handle_2fa_challenge(response, payload, target_username)
+            result = self.handle_2fa_challenge(response, payload, target_username, ccid_labels=ccid_labels)
             if result is True:
                 record_sent(user_id_str, trade_type)
                 return True
             return result if result in ("TOO_MANY_REQUESTS", "TRADE_LIMIT") else False
 
-        parsed = self._parse_trade_errors(response)
+        parsed = self._parse_trade_errors(response, ccid_labels)
         if parsed == 'PRIVACY':
             self._log(f"  Skipping {target_username}: privacy settings too strict.")
             record_skipped(user_id_str, trade_type)
@@ -578,7 +583,7 @@ class RobloxClient:
         return False
 
     @staticmethod
-    def _parse_trade_errors(response):
+    def _parse_trade_errors(response, ccid_labels=None):
         '''Return a classification string from a Roblox error response, or None.'''
         try:
             errors = response.json().get('errors', [])
@@ -594,13 +599,18 @@ class RobloxClient:
             if code == 14 and 'too many' in msg:
                 return 'TRADE_LIMIT'
             base = err.get('message', 'Unknown error')
+            code_str = f'[code {code}'
+            labels = ccid_labels or {}
             fds = err.get('fieldData')
             if fds:
-                if isinstance(fds, (list, tuple)):
-                    fds = ', '.join(str(x) for x in fds)
-                fds = str(fds)[:150]
-                return f'{base} [invalid instances: {fds}]'
-            return base
+                raw = fds if isinstance(fds, (list, tuple)) else [fds]
+                parts = []
+                for x in raw:
+                    lbl = labels.get(str(x).strip())
+                    parts.append(lbl if lbl else str(x).strip())
+                joined = ', '.join(parts)[:200]
+                return f'{base} {code_str}, invalid instances: {joined}]'
+            return f'{base} {code_str}]'
         except Exception:
             return None
 
@@ -615,7 +625,7 @@ class RobloxClient:
 
     # ------------------------------------------------------------------- 2FA
 
-    def handle_2fa_challenge(self, original_response, payload, target_username):
+    def handle_2fa_challenge(self, original_response, payload, target_username, ccid_labels=None):
         '''Full 2FA challenge flow (parity port of Main.py handle_2fa_challenge).
         Returns True, False, "TOO_MANY_REQUESTS", or "TRADE_LIMIT".'''
         if self.opt_secret is None:
@@ -803,5 +813,9 @@ class RobloxClient:
                             return "TRADE_LIMIT"
             except (json.JSONDecodeError, KeyError):
                 pass
-            self._log(f"2FA failed for {target_username} at TRADE: {trade_response.status_code} - {trade_response.text}")
+            parsed = self._parse_trade_errors(trade_response, ccid_labels)
+            if parsed and parsed not in ("PRIVACY", "ON_HOLD", "TRADE_LIMIT"):
+                self._log(f"[2FA] {target_username}: FAILED at TRADE - {parsed}")
+            else:
+                self._log(f"2FA failed for {target_username} at TRADE: {trade_response.status_code} - {trade_response.text}")
             return False

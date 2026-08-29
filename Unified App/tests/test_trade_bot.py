@@ -48,7 +48,8 @@ class FakeClient:
     def fetch_cloud_v2_inventory(self, uid):
         raise AssertionError("network call in test")
 
-    def execute_trade_send(self, payload, username, uid, ttype, record_sent, record_skipped):
+    def execute_trade_send(self, payload, username, uid, ttype, record_sent, record_skipped,
+                            ccid_labels=None):
         self.sent.append((username, ttype))
         record_sent(uid, ttype)
         return True
@@ -360,21 +361,58 @@ class TestTwoPhaseCandidateSearch(unittest.TestCase):
 
 
 class TestFieldDataSurfacing(unittest.TestCase):
-    def test_field_data_appended_to_classification(self):
+    def test_field_data_resolves_ccid_labels_with_code(self):
         resp = mock.Mock()
         resp.json.return_value = {"errors": [{
             "code": 6,
             "message": "One or more items in the trade are invalid",
-            "fieldData": ["ua-1", "ub-2"],
+            "fieldData": ["c1", " unknown-cc"],
         }]}
-        parsed = RobloxClient._parse_trade_errors(resp)
-        self.assertTrue(parsed.endswith("[invalid instances: ua-1, ub-2]"))
+        parsed = RobloxClient._parse_trade_errors(
+            resp, {"c1": "Darkheart (your offer)"})
+        self.assertTrue(parsed.endswith("[code 6, invalid instances: "
+                                        "Darkheart (your offer), unknown-cc]"))
         self.assertTrue(parsed.startswith("One or more items"))
 
-    def test_no_field_data_unchanged(self):
+    def test_no_field_data_shows_code(self):
         resp = mock.Mock()
         resp.json.return_value = {"errors": [{"code": 6, "message": "boom"}]}
-        self.assertEqual(RobloxClient._parse_trade_errors(resp), "boom")
+        self.assertEqual(RobloxClient._parse_trade_errors(resp), "boom [code 6]")
+
+
+class TestQueueDupQuantities(unittest.TestCase):
+    def test_duplicate_combo_ids_become_quantities(self):
+        from webui.server import _queue_to_groups
+        groups = _queue_to_groups([
+            {"group_name": "d", "path": "downgrade",
+             "payload": {"anchor_asset_id": 9, "item_ids": [101, 101]}},
+            {"group_name": "u", "path": "upgrade",
+             "payload": {"give_ids": [5, 5], "get_id": 7}},
+            {"group_name": "c", "path": "custom",
+             "payload": {"offer": {"5": 1}, "require": [303, 303], "offer_robux": 0}},
+        ])
+        gs = {g["name"]: g for g in groups}
+        self.assertEqual(gs["d"]["offer"], {"9": 1})
+        self.assertEqual(gs["d"]["require"], {"101": 2})
+        self.assertEqual(gs["u"]["offer"], {"5": 2})
+        self.assertEqual(gs["u"]["require"], {"7": 1})
+        self.assertEqual(gs["c"]["offer"], {"5": 1})
+        self.assertEqual(gs["c"]["require"], {"303": 2})
+
+
+class TestDescribeTrade(unittest.TestCase):
+    def test_describe_trade_names_qty_values_spread(self):
+        from types import SimpleNamespace
+        bot = object.__new__(TradeBotService)
+        bot.client = SimpleNamespace(rolimons_item_values={
+            "10": ["Darkheart", "DK", 100, -1],
+            "20": ["Ball", "BL", 0, 50000],
+        })
+        s = bot._describe_trade({"10": {"qty": 1}}, {"20": 2})
+        self.assertIn("Darkheart x1", s)
+        self.assertIn("Ball x2", s)
+        self.assertIn("50k", s)
+        self.assertIn("+", s)
 
 
 if __name__ == "__main__":

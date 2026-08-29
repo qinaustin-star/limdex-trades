@@ -33,7 +33,7 @@ class TestParseTradeErrors(unittest.TestCase):
 
     def test_unknown_message_passthrough(self):
         r = FakeResponse({'errors': [{'code': 99, 'message': 'Something Else'}]})
-        self.assertEqual(RobloxClient._parse_trade_errors(r), 'Something Else')
+        self.assertEqual(RobloxClient._parse_trade_errors(r), 'Something Else [code 99]')
 
     def test_no_errors(self):
         self.assertIsNone(RobloxClient._parse_trade_errors(FakeResponse({})))

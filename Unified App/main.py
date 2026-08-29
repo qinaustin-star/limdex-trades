@@ -14,16 +14,18 @@ from webui.server import create_app
 
 
 def _redirect_output_to_log():
-    """Windowed exe has no console - mirror stdout/stderr into data\\app.log
-    so print() diagnostics (API errors, tracebacks) stay readable."""
-    if not getattr(sys, "frozen", False):
-        return
+    """Mirror stdout/stderr into app.log NEXT TO THE APP (exe dir or source root).
+    Overwrites every launch ('w') so it always reflects the latest run."""
     try:
-        from core.config import data_dir
-        log_path = os.path.join(data_dir(), "app.log")
-        log_file = open(log_path, "a", buffering=1, encoding="utf-8", errors="replace")
+        if getattr(sys, "frozen", False):
+            base = os.path.dirname(sys.executable)
+        else:
+            base = os.path.dirname(os.path.abspath(__file__))
+        log_path = os.path.join(base, "app.log")
+        log_file = open(log_path, "w", buffering=1, encoding="utf-8", errors="replace")
         sys.stdout = log_file
         sys.stderr = log_file
+        print(f"=== Run started {time.strftime('%Y-%m-%d %H:%M:%S')} ===")
     except Exception:
         pass  # never block startup over logging
 

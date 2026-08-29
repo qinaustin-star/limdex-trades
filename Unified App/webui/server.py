@@ -7,6 +7,7 @@ Route groups mirror the wizard steps:
 import os
 import time
 import threading
+from collections import Counter
 
 from flask import Flask, jsonify, request, render_template, Response
 
@@ -18,6 +19,56 @@ from core.naming import down_name
 from executor.trade_bot import TradeBotService
 
 _lock = threading.Lock()
+
+
+def _queue_to_groups(entries):
+    """Bridge wizard queue -> executor trade groups (name|offer|require schema).
+
+    downgrade: offer = the anchor copy, require = the received combo pieces.
+    upgrade:   offer = given items (+ robux), require = the upgraded-to item.
+    custom:    payload carries offer/require/offer_robux directly (popup-built).
+    Duplicate combo ids are folded into quantities via Counter.
+    """
+    groups = []
+    for e in entries or []:
+        if not isinstance(e, dict):
+            continue
+        name = str(e.get("group_name") or "trade")
+        p = e.get("payload")
+        path = e.get("path")
+        try:
+            if path == "downgrade":
+                anchor = str(int(p["anchor_asset_id"]))
+                groups.append({
+                    "name": name,
+                    "offer": {anchor: 1},
+                    "require": {str(int(i)): n for i, n in Counter(p["item_ids"]).items()},
+                    "offer_robux": 0,
+                    "require_robux": 0,
+                })
+            elif path == "upgrade":
+                groups.append({
+                    "name": name,
+                    "offer": {str(int(i)): n for i, n in Counter(p["give_ids"]).items()},
+                    "require": {str(int(p["get_id"])): 1},
+                    "offer_robux": int(p.get("robux_added") or 0),
+                    "require_robux": 0,
+                })
+            elif path == "custom":
+                def _qty_map(side):
+                    if isinstance(side, dict):
+                        return {str(int(k)): int(v) for k, v in side.items()}
+                    return {str(int(i)): n for i, n in Counter(side).items()}
+                groups.append({
+                    "name": name,
+                    "offer": _qty_map(p["offer"]),
+                    "require": _qty_map(p["require"]),
+                    "offer_robux": int(p.get("offer_robux") or 0),
+                    "require_robux": 0,
+                })
+        except (KeyError, TypeError, ValueError):
+            print(f"[send] skipping malformed queue entry '{name}'")
+    return groups
 _ctx = {}  # {"client": RobloxClient, "cfg": dict, "bot": TradeBotService}
 _last_gate_instances = []  # last /api/gate fetch, for resolving ccids -> names in the export
 
@@ -404,53 +455,6 @@ def create_app():
         return jsonify({"ok": True})
 
     # ---- send control ----
-    def _queue_to_groups(entries):
-        """Bridge wizard queue -> executor trade groups (name|offer|require schema).
-
-        downgrade: offer = the anchor copy, require = the received combo pieces.
-        upgrade:   offer = given items (+ robux), require = the upgraded-to item.
-        custom:    payload carries offer/require/offer_robux directly (popup-built).
-        """
-        groups = []
-        for e in entries or []:
-            if not isinstance(e, dict):
-                continue
-            name = str(e.get("group_name") or "trade")
-            p = e.get("payload")
-            path = e.get("path")
-            try:
-                if path == "downgrade":
-                    anchor = str(int(p["anchor_asset_id"]))
-                    groups.append({
-                        "name": name,
-                        "offer": {anchor: 1},
-                        "require": {str(int(i)): 1 for i in p["item_ids"]},
-                        "offer_robux": 0,
-                        "require_robux": 0,
-                    })
-                elif path == "upgrade":
-                    groups.append({
-                        "name": name,
-                        "offer": {str(int(i)): 1 for i in p["give_ids"]},
-                        "require": {str(int(p["get_id"])): 1},
-                        "offer_robux": int(p.get("robux_added") or 0),
-                        "require_robux": 0,
-                    })
-                elif path == "custom":
-                    def _qty_map(side):
-                        if isinstance(side, dict):
-                            return {str(int(k)): int(v) for k, v in side.items()}
-                        return {str(int(i)): 1 for i in side}
-                    groups.append({
-                        "name": name,
-                        "offer": _qty_map(p["offer"]),
-                        "require": _qty_map(p["require"]),
-                        "offer_robux": int(p.get("offer_robux") or 0),
-                        "require_robux": 0,
-                    })
-            except (KeyError, TypeError, ValueError):
-                print(f"[send] skipping malformed queue entry '{name}'")
-        return groups
 
     @app.post("/api/send/start")
     def send_start():

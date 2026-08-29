@@ -618,6 +618,37 @@ class TradeBotService:
             self._target_inv_cache[user_id] = cached
         return cached
 
+    def _describe_trade(self, offering_items, required_items):
+        """One-line ASCII summary of the give/get sides with values for the log."""
+        def side(items):
+            parts, total, known = [], 0, True
+            values = getattr(self.client, 'rolimons_item_values', None) or {}
+            for asset_id, info in items.items():
+                qty = info.get("qty", 1) if isinstance(info, dict) else int(info)
+                entry = values.get(str(asset_id))
+                val = None
+                if isinstance(entry, (list, tuple)) and len(entry) > 3:
+                    raw = entry[3] if entry[3] != -1 else entry[2]
+                    if isinstance(raw, (int, float)) and raw >= 0:
+                        val = int(raw)
+                name = self._item_name(asset_id)
+                if val is None:
+                    known = False
+                    parts.append(f"{name} x{qty}")
+                else:
+                    total += val * qty
+                    disp = f"{val // 1000}k" if val >= 1000 else str(val)
+                    parts.append(f"{name} x{qty} [{disp}]")
+            return ", ".join(parts), total, known
+
+        give_s, give_t, give_k = side(offering_items)
+        get_s, get_t, get_k = side(required_items)
+        out = f"give {give_s}; get {get_s}"
+        if give_k and get_k and give_t > 0:
+            spread = (get_t - give_t) / give_t * 100.0
+            out += f" ({'+' if spread >= 0 else ''}{spread:.1f}% spread)"
+        return out
+
     def send_trade(self, target_user_id, target_username, target_uaids, trade_type,
                    trade_types, dry_run=False, status_cb=None):
         user_id_str = str(target_user_id)
@@ -667,6 +698,9 @@ class TradeBotService:
             target_ccids.append(ccid)
 
         offer_ccids = []
+        ccid_labels = {}
+        for ua_, cc_ in zip(target_uaids, target_ccids):
+            ccid_labels[cc_] = f"uaid {ua_} (from {target_username})"
         for asset_id, item_info in offering_items.items():
             required_qty = item_info.get("qty", 0)
             picked = self._pick_ccids(asset_id, required_qty)
@@ -676,6 +710,8 @@ class TradeBotService:
                 if status_cb: status_cb("skipped", f"insufficient copies of {name}")
                 return False
             offer_ccids.extend(picked)
+            for c in picked:
+                ccid_labels[c] = f"{self._item_name(asset_id)} (your offer)"
         if not offer_ccids:
             self.print("No CCIDs for your items.")
             if status_cb: status_cb("skipped", "no CCIDs for your items")
@@ -702,11 +738,14 @@ class TradeBotService:
             self.sent_trades.setdefault(str(u), []).append(f"{t}:SKIPPED")
             state.save_sent_trades(self.sent_trades)
 
+        self.print(f"[send] {trade_type} -> {target_username}: "
+                   f"{self._describe_trade(offering_items, trade_type_info['required_items'])}")
         try:
             prior_len = len(self.sent_trades.get(user_id_str, []))
             result = self.client.execute_trade_send(
                 payload, target_username, user_id_str, trade_type,
-                record_sent=record_sent, record_skipped=record_skipped)
+                record_sent=record_sent, record_skipped=record_skipped,
+                ccid_labels=ccid_labels)
             if result is not True and status_cb:
                 # False covers hard failures AND privacy/on-hold skips; the
                 # SKIPPED marker the client records tells them apart.
