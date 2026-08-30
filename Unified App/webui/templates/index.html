@@ -51,6 +51,8 @@
     .cimg img.on { display:block; }
     .ph { font-size:34px; color:var(--muted); }
     .cbadge { position:absolute; top:6px; left:6px; font-size:15px; line-height:1; filter:drop-shadow(0 1px 2px rgba(0,0,0,.7)); pointer-events:none; }
+    .cbadge.hold { left:auto; right:6px; color:var(--hold); }
+    .card.allheld { opacity:.5; }
     .ckmark { position:absolute; bottom:6px; right:6px; width:20px; height:20px; border-radius:50%; background:var(--accent); display:flex; align-items:center; justify-content:center; opacity:0; transform:scale(.6); transition:opacity .15s, transform .15s; pointer-events:none; }
     .ckmark svg { width:11px; height:11px; }
     .card.excluded .ckmark { opacity:1; transform:scale(1); }
@@ -410,9 +412,11 @@ function renderCards(){
   $("downCards").innerHTML = [...groups.entries()].map(([asset,copies])=>{
     const first = copies[0];
     const sel = copies.some(c=>c.selected);
-    const badge = copies.length>1 ? `<div class="cbadge" title="${copies.length} copies">&#215;${copies.length}</div>` : "";
+    const held = copies.filter(c=>c.is_on_hold).length;
+    const badge = (copies.length>1 ? `<div class="cbadge" title="${copies.length} copies">&#215;${copies.length}</div>` : "") +
+      (held ? `<div class="cbadge hold" title="${held} of ${copies.length} copies on hold">&#128336;${copies.length>1?` ${held}/${copies.length}`:""}</div>` : "");
     return `
-    <div class="card ${sel?'selected':''}" data-asset="${esc(asset)}" onclick="toggleSel('${esc(asset)}',this)">
+    <div class="card ${sel?'selected':''} ${held===copies.length?'allheld':''}" data-asset="${esc(asset)}" onclick="toggleSel('${esc(asset)}',this)">
       <div class="cimg">
         ${first.image_url?`<img alt="" src="${esc(first.image_url)}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:''}
         <div class="ph">&#127913;</div>
@@ -454,7 +458,7 @@ function closeTargets(){
 function renderInv(){
   $("invBody").innerHTML = state.inv.map((i)=>{
     return `<tr class="${i.upgrade_excluded?'row-excluded':''}">
-      <td>${esc(i.name)}</td><td>${i.serial_number ?? "-"}</td><td>${fmt(i.rap)}</td><td>${fmt(i.value)}</td>
+      <td>${esc(i.name)}${i.is_on_hold?' <span class="badge-hold" title="On hold">&#128336;</span>':''}</td><td>${i.serial_number ?? "-"}</td><td>${fmt(i.rap)}</td><td>${fmt(i.value)}</td>
       <td><input class="val" type="text" data-asset="${esc(String(i.asset_id))}" value="${esc(i.value_typed)}"
         ${i.upgrade_excluded?"disabled":""} oninput="overrideSync(this)"></td>
       <td><button class="btn btn-warn xbtn" title="${i.upgrade_excluded?'include again in upgrades':'exclude item from upgrades (all copies)'}"
