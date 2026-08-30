@@ -14,6 +14,7 @@ import threading
 import time
 import traceback
 from collections import defaultdict
+from datetime import datetime
 
 from core import state
 from core.naming import parse_trade_group
@@ -32,6 +33,8 @@ class TradeBotService:
         self.start_time_delay_minutes = d.get("start_time_delay_minutes", 0)
         self.delay_between_trade_types = d.get("between_trade_types_seconds", 1)
         self.delay_between_users = d.get("between_users_seconds", 5)
+        self.poll_hold_status = bool(d.get("poll_hold_status", True))
+        self.disable_startup_warnings = bool(d.get("disable_startup_warnings", False))
         f = cfg["filters"]
         self.owned_min_days = f.get("owned_since_min_days", 2)
         self.owned_max_days = f.get("owned_since_max_days", 900)
@@ -42,6 +45,8 @@ class TradeBotService:
         self.item_names_cache = self._load_names_cache()
         self.user_ccids = {}
         self.ccid_on_hold_blacklist = set()
+        self._own_ccids = set()   # str ccids we own (2a parking filter)
+        self._ccid_asset = {}     # str ccid -> asset id (park log naming)
         self.owners_memory_cache = {}
         self.your_user_id = None
         self.sent_trades = {}
@@ -64,8 +69,63 @@ class TradeBotService:
         self._avatars = {}        # str(user_id) -> headshot url
         self._avatar_upto = 0     # users covered by fetched avatar chunks
         self._chips = {}          # trade type name -> search chip text
-        self._phase = "idle"      # idle|setup|searching|ready|sending|done
+        self._phase = "idle"      # idle|setup|searching|waiting|ready|sending|done
         self._summary = ""
+        self._modal = None        # pending UI warning popup (see _open_modal)
+        self._report = []         # per-group run report (built at phase=done)
+
+    # ---------- startup warning popup (Auto delay + still-held) ----------
+    def _open_modal(self, kind, hold_wait_min=None, cap_wait_min=None):
+        """Open (or update) the warning modal. No-op when warnings are
+        disabled - run() auto-resolves those cases without asking."""
+        if self.disable_startup_warnings:
+            return
+        with self._cells_lock:
+            m = self._modal
+            if m and m.get("kind") == kind:
+                if hold_wait_min is not None:
+                    m["hold_wait_min"] = hold_wait_min
+                if cap_wait_min is not None:
+                    m["cap_wait_min"] = cap_wait_min
+                return
+            if m:
+                return  # never clobber an unanswered popup
+            self._modal = {"kind": kind, "hold_wait_min": hold_wait_min,
+                           "cap_wait_min": cap_wait_min,
+                           "can_wait": self.poll_hold_status,
+                           "event": threading.Event(), "answer": None}
+
+    def _modal_open(self):
+        with self._cells_lock:
+            return self._modal is not None
+
+    def resolve_modal(self, answer):
+        """UI answered the popup (proceed|wait|cancel). The modal stays open
+        internally until the bot thread consumes the answer via
+        _await_modal_answer (resolves the user-answered-during-candidates
+        race); the snapshot hides answered modals. False when nothing pending."""
+        with self._cells_lock:
+            m = self._modal
+            if not m or m.get("answer"):
+                return False
+            m["answer"] = str(answer or "cancel")
+            m["event"].set()
+        return True
+
+    def _await_modal_answer(self):
+        """Block until the UI answers the open modal. Stop requests resolve to
+        'cancel' so the button never appears dead."""
+        with self._cells_lock:
+            m = self._modal
+        if not m:
+            return "proceed"
+        while not m["event"].wait(0.5):
+            if self._stop_event.is_set():
+                self.resolve_modal("cancel")
+                return "cancel"
+        with self._cells_lock:
+            self._modal = None
+            return m.get("answer") or "cancel"
 
     # ---------- send-cards snapshot ----------
     def _avatar_prefetch(self, ordered_ids):
@@ -88,21 +148,50 @@ class TradeBotService:
 
     def jobs_snapshot(self):
         with self._cells_lock:
-            return {
+            snap = {
                 "phase": self._phase,
                 "summary": self._summary,
                 "sent": self._status.get("trades_sent", 0),
                 "avatars": dict(self._avatars),
                 "chips": dict(self._chips),
+                "report": [dict(r) for r in self._report],
                 "cells": [dict(c, trades=[dict(t) for t in c["trades"]])
                           for c in self._cells],
             }
+            m = self._modal
+            if m and not m.get("answer"):
+                snap["modal"] = {"kind": m["kind"],
+                                 "hold_wait_min": m["hold_wait_min"],
+                                 "cap_wait_min": m["cap_wait_min"],
+                                 "can_wait": m["can_wait"]}
+            return snap
 
     def _set_phase(self, phase, summary=None):
         with self._cells_lock:
             self._phase = phase
             if summary is not None:
                 self._summary = summary
+        if phase == "done":
+            self._build_report()
+
+    # ---------- run report (feature 3) ----------
+    def _build_report(self):
+        agg, order = {}, []
+        with self._cells_lock:
+            for c in self._cells:
+                for t in c["trades"]:
+                    g = t["name"]
+                    if g not in agg:
+                        agg[g] = {"group": g, "sent": 0, "failed": 0, "skipped": 0}
+                        order.append(g)
+                    st = t["status"]
+                    if st in ("sent", "dryrun"):
+                        agg[g]["sent"] += 1
+                    elif st == "failed":
+                        agg[g]["failed"] += 1
+                    elif st == "skipped":
+                        agg[g]["skipped"] += 1
+            self._report = [agg[g] for g in order]
 
     def _build_cells(self, global_user_priority, all_candidates):
         # priority comes back as an ordered [(user_id, data), ...] list
@@ -149,6 +238,178 @@ class TradeBotService:
         end = time.time() + sec
         while time.time() < end and not self._stop_event.is_set():
             time.sleep(min(0.5, max(0.0, end - time.time())))
+
+    # ---------- Auto startup delay (feature 2b) ----------
+    SEND_SECONDS = 1.0     # ponytail: fixed per-POST estimate; the delays are pure sleeps
+    ROBLOX_24H_CAP = 100   # fixed platform cap, not a setting
+    HOLD_LIFETIME = 48 * 3600   # Roblox holds last exactly 2 days
+    WARN_THRESHOLD_MIN = 480    # popup threshold: 8 hours
+
+    def _start_delay_auto(self):
+        return str(self.start_time_delay_minutes).strip().lower() == "auto"
+
+    @staticmethod
+    def _fmt_duration(sec):
+        sec = int(sec)
+        if sec >= 3600:
+            return f"{sec // 3600}h {(sec % 3600) // 60}m"
+        return f"{sec // 60}m {sec % 60}s"
+
+    def _sleep_with_progress(self, sec, label):
+        end = time.time() + sec
+        while True:
+            remaining = end - time.time()
+            if remaining <= 0 or self._stop_event.is_set():
+                return
+            self._set_phase("waiting",
+                            f"{label} - {self._fmt_duration(remaining)} remaining")
+            self._stoppable_sleep(min(10.0, remaining))
+
+    def _predict_hold_wait(self, offered_ids):
+        """Auto mode hold wait: held copies of offered items clear at
+        received+48h; wait the furthest one plus a 5-minute grace.
+        Returns wait seconds (0 = nothing blocking, None = unknown)."""
+        try:
+            rows = self.client.fetch_own_collectibles(self.your_user_id)
+        except Exception as e:
+            self.print(f"[hold-wait] collectibles fetch failed: {e}")
+            return None
+        if rows and all("isOnHold" not in r for r in rows):
+            self.print("[hold-wait] collectibles response lacks isOnHold - skipping hold wait")
+            return None
+        now = time.time()
+        worst, held_count = None, 0
+        for r in rows:
+            try:
+                asset_id = int(r.get("assetId"))
+            except (TypeError, ValueError):
+                continue
+            if asset_id not in offered_ids or not r.get("isOnHold"):
+                continue
+            held_count += 1
+            clear_at = self._received_time(r) + self.HOLD_LIFETIME
+            if worst is None or clear_at > worst:
+                worst = clear_at
+        if not held_count:
+            return 0.0
+        wait = max(0.0, worst + 300.0 - now)
+        self.print(f"[hold-wait] {held_count} held copy(ies) in queued offers - "
+                   f"waiting ~{self._fmt_duration(wait)} for the furthest hold")
+        return wait
+
+    @staticmethod
+    def _received_time(entry):
+        """'updated' field: ISO 8601 string or epoch seconds. Unknown -> now."""
+        raw = entry.get("updated")
+        if isinstance(raw, (int, float)):
+            return float(raw)
+        if isinstance(raw, str):
+            try:
+                return datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                pass
+        return time.time()
+
+    def _held_offer_assets(self, offered_ids):
+        """Ground-truth single check: asset ids with a held copy among the
+        offered items (None = re-check failed, treated as clear)."""
+        held = set()
+        try:
+            for raw in self.client.iter_tradable_items(self.your_user_id):
+                if not raw.get("isOnHold"):
+                    continue
+                target = raw.get("itemTarget") or {}
+                try:
+                    aid = int(target.get("targetId"))
+                except (TypeError, ValueError):
+                    continue
+                if aid in offered_ids:
+                    held.add(aid)
+        except Exception as e:
+            self.print(f"[hold-wait] re-check failed ({e}) - treating holds as cleared")
+            return None
+        return held
+
+    def _resolve_still_held(self, offered_ids):
+        """At the predicted hold end: ONE check (+5 min grace already applied).
+        Still held -> popup. poll_hold_status ON adds Wait-it-out (one cheap
+        check per 5-minute sleep, no tight polling). Returns proceed|cancel."""
+        held = self._held_offer_assets(offered_ids)
+        if not held:
+            return "proceed"
+        names = ", ".join(self._item_name(a) for a in sorted(held))
+        self.print(f"[hold-wait] still on hold at predicted time: {names}")
+        while True:
+            if self.disable_startup_warnings:
+                answer = "wait" if self.poll_hold_status else "proceed"
+            else:
+                self._open_modal("still_held")
+                answer = self._await_modal_answer()
+            if answer == "cancel":
+                return "cancel"
+            if answer == "proceed":
+                return "proceed"
+            self._stoppable_sleep(300)  # wait-it-out: re-check every 5 min
+            held = self._held_offer_assets(offered_ids)
+            if not held:
+                return "proceed"
+
+    def _calc_cap_wait(self, planned, now):
+        """Earliest-start seconds so no rolling 24h window exceeds Roblox's
+        100-trade cap, from trade_log.json (pruned at read)."""
+        if not planned or planned < 1:
+            return 0.0
+        times = sorted(e["time"] for e in state.load_trade_log())
+        if planned > self.ROBLOX_24H_CAP:
+            self.print(f"[cap] planned {planned} sends exceeds Roblox's 24h cap of "
+                       f"{self.ROBLOX_24H_CAP} - the run will stop at the limit.")
+            planned = self.ROBLOX_24H_CAP
+        # schedule offsets from the built cells (user/type send order)
+        offs, t, prev_cell = [], 0.0, None
+        with self._cells_lock:
+            for c in self._cells:
+                for _ in c["trades"]:
+                    if prev_cell is not None:
+                        t += ((self.delay_between_users if prev_cell != c["user_id"]
+                               else self.delay_between_trade_types) + self.SEND_SECONDS)
+                    offs.append(t)
+                    prev_cell = c["user_id"]
+        offs = offs[:planned]
+        times_desc = list(reversed(times))
+        wait = 0.0
+        for i, off in enumerate(offs):
+            allowed = (self.ROBLOX_24H_CAP - 1) - i  # log entries allowed in window at send i
+            if allowed < 0:
+                break
+            if allowed < len(times_desc):
+                need = times_desc[allowed] + 1.0 + 86400.0 - (now + off)
+                wait = max(wait, need)
+        return max(0.0, wait)
+
+    # ---------- 2a: park our copies named in failed trades ----------
+    def park_copies(self, ccids, reason):
+        """RobloxClient park_cb: park OUR copies from a failed trade.
+        ON_HOLD -> session hold set (skipped by _pick_ccids); anything else
+        invalid -> hard session exclusion too. Partner-side instances are
+        never parked (they are not in our inventory)."""
+        parked = []
+        for ccid in ccids:
+            if ccid not in self._own_ccids:
+                continue
+            if reason == "ON_HOLD":
+                self.ccid_on_hold_blacklist.add(ccid)
+            else:
+                state.toggle_session_ccid("hard", ccid, True)
+                self.ccid_on_hold_blacklist.add(ccid)
+            parked.append(ccid)
+        if parked:
+            label = "on hold" if reason == "ON_HOLD" else "invalid"
+            names = ", ".join(self._ccid_name(c) for c in parked)
+            self.print(f"Parking copy(ies) of {names} for this session ({label})")
+
+    def _ccid_name(self, ccid):
+        asset_id = self._ccid_asset.get(ccid)
+        return self._item_name(asset_id) if asset_id is not None else ccid
 
     # ---------- parity helpers restored from Main.py ----------
     _NAMES_CACHE_FILE = os.path.join("item caches", "item_names_cache.json")
@@ -266,6 +527,8 @@ class TradeBotService:
         """Build user_ccids {asset_id: [{ccid,...}]} + hold blacklist from tradableItems."""
         self.user_ccids = {}
         self.ccid_on_hold_blacklist = set()
+        self._own_ccids = set()
+        self._ccid_asset = {}
         for raw in self.client.iter_tradable_items(self.your_user_id):
             target = raw.get("itemTarget") or {}
             # Main.py parity: keys must be INT (groups use int asset ids).
@@ -276,8 +539,11 @@ class TradeBotService:
             ccid = raw.get("collectibleItemInstanceId")
             if asset_id is None or not ccid:
                 continue
+            ccid = str(ccid)
             if raw.get("isOnHold"):
-                self.ccid_on_hold_blacklist.add(str(ccid))
+                self.ccid_on_hold_blacklist.add(ccid)
+            self._own_ccids.add(ccid)
+            self._ccid_asset[ccid] = asset_id
             self.user_ccids.setdefault(asset_id, []).append({"ccid": ccid})
         self.print(f"Fetched inventory: {sum(len(v) for v in self.user_ccids.values())} instances")
 
@@ -741,6 +1007,10 @@ class TradeBotService:
         def record_sent(u, t):
             self.sent_trades.setdefault(str(u), []).append(t)
             state.save_sent_trades(self.sent_trades)
+            # 24h-cap log: every successful send, written immediately
+            # (dry-runs never reach this; NOT sent_trades.json)
+            state.append_trade_log({"time": time.time(), "user": str(u),
+                                    "group": parse_trade_group(t)[0]})
 
         def record_skipped(u, t):
             self.sent_trades.setdefault(str(u), []).append(f"{t}:SKIPPED")
@@ -781,6 +1051,7 @@ class TradeBotService:
             self._avatar_upto = 0
             self._chips = {}
             self._summary = ""
+            self._report = []
         self._set_phase("setup")
         self.send_discord_webhook("🚀 **Trade Bot Started**\nInitializing run...")
 
@@ -819,6 +1090,16 @@ class TradeBotService:
 
         trade_groups = set(parse_trade_group(t["type"])[0] for t in trade_types)
         self.print(f"Found {len(trade_groups)} unique trade group(s): {', '.join(sorted(trade_groups))}")
+
+        # Auto startup (2b): hold estimate BEFORE the candidate search so the
+        # warning popup can appear seconds after Start was clicked.
+        auto = self._start_delay_auto() and not dry_run
+        offered_ids = set()
+        for g in self.load_local_groups().values():
+            offered_ids |= set(g["offering_items"].keys())
+        hold_wait = (self._predict_hold_wait(offered_ids) or 0.0) if auto and offered_ids else 0.0
+        if auto and hold_wait > self.WARN_THRESHOLD_MIN:
+            self._open_modal("startup", hold_wait_min=hold_wait / 60.0)
         total_trades = sum(len(v) for v in self.sent_trades.values())
         self.print(f"Loaded {total_trades} previously sent trades across "
                    f"{len(self.sent_trades)} users")
@@ -836,7 +1117,46 @@ class TradeBotService:
                 self._avatar_prefetch(ordered_ids)  # first chunk (<=100), rest roll in later
             self.send_discord_webhook(f"✅ **Candidates Found**\nFound {total_candidates} users to process.")
 
-            if self.start_time_delay_minutes > 0:
+            cap_wait = 0.0
+            if auto:
+                # 24h-cap wait: computed now that cells (send order) are known
+                with self._cells_lock:
+                    planned = sum(len(c["trades"]) for c in self._cells)
+                if max_trades_sent is not None:
+                    planned = min(planned, max_trades_sent)
+                cap_wait = self._calc_cap_wait(planned, time.time())
+                if cap_wait > self.WARN_THRESHOLD_MIN:
+                    self._open_modal("startup", hold_wait_min=hold_wait / 60.0,
+                                     cap_wait_min=cap_wait / 60.0)
+                if cap_wait > 0 or hold_wait > 0:
+                    self.print(f"[auto] startup waits - hold: {self._fmt_duration(hold_wait)}, "
+                               f"24h cap: {self._fmt_duration(cap_wait)}")
+                # resolve the startup popup (blocks only when one is open)
+                if self._modal_open():
+                    answer = self._await_modal_answer()
+                elif self.disable_startup_warnings:
+                    answer = "wait" if self.poll_hold_status else "proceed"
+                else:
+                    answer = "wait"
+                if answer == "cancel":
+                    self._mark_remaining("stopped", "Cancelled")
+                    self._set_phase("done", "Cancelled at startup warning")
+                    return
+                if answer == "proceed":
+                    hold_wait = cap_wait = 0.0
+                if hold_wait > 0:
+                    self._sleep_with_progress(hold_wait, "Waiting for holds to clear")
+                    res = self._resolve_still_held(offered_ids)
+                    if res == "cancel":
+                        self._mark_remaining("stopped", "Cancelled")
+                        self._set_phase("done", "Cancelled at startup warning")
+                        return
+                remaining_cap = cap_wait - hold_wait
+                if remaining_cap > 0:
+                    self._sleep_with_progress(remaining_cap,
+                                              "Waiting for 24h trade cap window")
+            elif isinstance(self.start_time_delay_minutes, (int, float)) and \
+                    self.start_time_delay_minutes > 0:
                 elapsed_minutes = (time.time() - self.script_start_time) / 60
                 remaining_delay = max(0, self.start_time_delay_minutes * 60 / 60 - elapsed_minutes)
                 if remaining_delay > 0:

@@ -48,6 +48,9 @@ class FakeClient:
     def fetch_cloud_v2_inventory(self, uid):
         raise AssertionError("network call in test")
 
+    def fetch_own_collectibles(self, uid):
+        return []
+
     def execute_trade_send(self, payload, username, uid, ttype, record_sent, record_skipped,
                             ccid_labels=None):
         self.sent.append((username, ttype))

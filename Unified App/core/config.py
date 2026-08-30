@@ -20,6 +20,8 @@ _DEFAULTS = {
         "start_time_delay_minutes": 0,
         "between_trade_types_seconds": 1,
         "between_users_seconds": 5,
+        "poll_hold_status": True,
+        "disable_startup_warnings": False,
     },
     "filters": {
         "owned_since_min_days": 2,

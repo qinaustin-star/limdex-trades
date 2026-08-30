@@ -19,6 +19,8 @@ from .config import data_dir
 
 SENT_TRADES_FILE = "sent_trades.json"
 TRADE_GROUPS_FILE = "trade_groups.json"
+TRADE_LOG_FILE = "trade_log.json"
+TRADE_LOG_WINDOW = 24 * 3600  # Roblox 24h rolling trade cap window
 
 _SCHEMA_VERSION = 1
 
@@ -88,6 +90,32 @@ def _write_atomic(path, payload):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2)
     os.replace(tmp, path)
+
+
+# ---------------------------------------------------------------------------
+# trade_log.json - {"schema_version":1,"entries":[{time,user,group}]}
+# One entry per SUCCESSFUL send, appended immediately at send time. Pruned
+# ONLY at read time: entries older than the 24h window are dropped from the
+# result and the file is rewritten without them. Never bulk-deleted on write.
+# ---------------------------------------------------------------------------
+
+def load_trade_log(path=None):
+    path = path or store_path(TRADE_LOG_FILE)
+    doc = _read_versioned(path, "entries", [])
+    entries = [e for e in doc["entries"]
+               if isinstance(e, dict) and isinstance(e.get("time"), (int, float))]
+    cutoff = time.time() - TRADE_LOG_WINDOW
+    fresh = [e for e in entries if e["time"] >= cutoff]
+    if len(fresh) < len(entries):
+        _write_atomic(path, {"schema_version": _SCHEMA_VERSION, "entries": fresh})
+    return fresh
+
+
+def append_trade_log(entry, path=None):
+    path = path or store_path(TRADE_LOG_FILE)
+    entries = load_trade_log(path)  # read-time prune happens here
+    entries.append(entry)
+    _write_atomic(path, {"schema_version": _SCHEMA_VERSION, "entries": entries})
 
 
 # ---------------------------------------------------------------------------

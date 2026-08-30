@@ -233,7 +233,7 @@ tr.row-excluded td { opacity:.4; }
       <div class="row" style="margin-bottom:0">
         <button class="btn btn-ok" id="startBtn" onclick="startSend()">Start send</button>
         <button id="stopBtn" class="btn btn-warn" onclick="stopSend()">Stop</button>
-        <label class="chk"><input type="checkbox" id="dryRun" /> Dry run (no real sends)</label>
+        <button class="btn btn-ghost" onclick="clearSentTrades()" title="Empty sent_trades.json (stale trade set)">Delete sent history</button>
         <button class="btn btn-ghost" onclick="exportDrops()">Export drops/excluded</button>
       </div>
       <div class="viewtoggle">
@@ -243,6 +243,7 @@ tr.row-excluded td { opacity:.4; }
     </div>
     <div id="cardsView">
       <div class="status-line" id="jobPhase">Press Start send &mdash; candidate cards appear here.</div>
+      <div class="chips" id="runReport" style="display:none"></div>
       <div class="chips" id="jobChips"></div>
       <div class="cells-grid" id="cellsGrid"></div>
     </div>
@@ -290,6 +291,19 @@ tr.row-excluded td { opacity:.4; }
     <div class="row" style="justify-content:flex-end;margin:0">
       <button class="btn btn-ghost" onclick="$('customModal').classList.remove('open')">Cancel</button>
       <button class="btn btn-primary" onclick="saveCustomTrade()">Add trade</button>
+    </div>
+  </div>
+</div>
+
+<!-- startup / still-held warning popup -->
+<div class="modal-back" id="warnModal">
+  <div class="modal">
+    <h3 id="warnTitle">Startup warning</h3>
+    <div class="field" id="warnBody" style="color:var(--muted);font-size:13px;line-height:1.6"></div>
+    <div class="row" style="justify-content:flex-end;margin:0">
+      <button class="btn btn-ok" onclick="answerWarning('proceed')">Start anyway</button>
+      <button class="btn btn-ghost" id="warnWaitBtn" onclick="answerWarning('wait')">Wait it out</button>
+      <button class="btn btn-warn" onclick="answerWarning('cancel')">Cancel</button>
     </div>
   </div>
 </div>
@@ -647,9 +661,17 @@ const ST_LABEL = {queued:"Queued", sending:"Sending…", retry:"Retrying", sent:
                   dryrun:"[DRY] would send", skipped:"Skipped", failed:"Failed", dim:"—"};
 async function startSend(){
   const r = await fetch("/api/send/start",{method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({dry_run:$("dryRun").checked})});
+    body:JSON.stringify({})});
   if(!r.ok){ alert((await r.json()).error||"could not start"); return; }
   if(!state.pollTimer) state.pollTimer = setInterval(pollSend, 1000);
+}
+async function clearSentTrades(){
+  if(!confirm("Delete sent_trades.json? Clears the trade history used for session dedup.")) return;
+  try{
+    const r = await fetch("/api/sent-trades/clear",{method:"POST"});
+    if(!r.ok){ alert((await r.json()).error||"delete failed"); return; }
+    $("sendStatus").textContent = "sent_trades.json cleared ✓";
+  }catch(e){ alert("Delete failed: "+e); }
 }
 let logPin = null; // absolute line index pinned by a clickable-error jump (blocks live tail)
 async function stopSend(){
@@ -673,6 +695,7 @@ async function pollSend(){
     `${s.running?"RUNNING":"stopped"} | sent ${s.trades_sent??0}${s.summary?` | ${s.summary}`:""}${s.last_error?" | last error: "+s.last_error:""}`;
   if(sendView === "cards") await renderJobs();
   else if(logPin === null){
+    try{ renderWarning(await (await fetch("/api/send/jobs")).json()); }catch(e){}
     const l = await (await fetch("/api/log?n=200")).json();
     const box = $("logBox");
     const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 50;
@@ -688,9 +711,15 @@ const PHASE_TEXT = {setup:"Fetching inventory & resolving item names…",
 async function renderJobs(){
   let j;
   try { j = await (await fetch("/api/send/jobs")).json(); } catch(e){ return; }
+  renderWarning(j);
   const chips = Object.entries(j.chips||{});
   $("jobChips").innerHTML = chips.map(([k,v])=>`<span class="chip">${esc(k)} · ${esc(v)}</span>`).join("");
   const done = j.phase === "done";
+  const rep = j.report || [];
+  if(done && rep.length){
+    $("runReport").style.display = "";
+    $("runReport").innerHTML = rep.map(r=>`<span class="chip">${esc(r.group)} · ✓${r.sent} · ✗${r.failed} · ↷${r.skipped}</span>`).join("");
+  } else { $("runReport").style.display = "none"; $("runReport").innerHTML = ""; }
   $("jobPhase").textContent = done
     ? (j.summary || "Finished")
     : `${j.summary || PHASE_TEXT[j.phase] || ""} · sent ${j.sent??0} / ${j.cells.length} candidates`;
@@ -729,6 +758,35 @@ async function renderJobs(){
   }).join("");
 }
 
+/* ---- warning popup (Auto startup wait / still-held) ---- */
+let warnShown = false;
+function fmtWait(min){
+  if(min == null) return "calculating…";
+  const m = Math.round(min);
+  return m >= 60 ? `${Math.floor(m/60)}h ${m%60}m` : `${m}m`;
+}
+function renderWarning(j){
+  const m = j && j.modal;
+  if(m){
+    if(m.kind === "startup"){
+      $("warnTitle").textContent = "Long startup wait";
+      $("warnBody").innerHTML =
+        `Hold wait: ${m.hold_wait_min == null ? "none" : fmtWait(m.hold_wait_min)}<br>` +
+        `24h trade cap wait: ${fmtWait(m.cap_wait_min)}<br><br>` +
+        `Final wait is the larger of the two.`;
+    } else {
+      $("warnTitle").textContent = "Items still on hold";
+      $("warnBody").innerHTML = "Held copies are still on hold at the predicted clear time.";
+    }
+    $("warnWaitBtn").style.display = m.can_wait ? "" : "none";
+  }
+  if(!!m !== warnShown){ $("warnModal").classList.toggle("open", !!m); warnShown = !!m; }
+}
+async function answerWarning(a){
+  try{ await fetch("/api/send/hold-warning",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({answer:a})}); }catch(e){}
+}
+
 /* ---- utils ---- */
 function esc(s){ return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function fmt(n){ return (n===null||n===undefined||n===-1||n==="-1") ? "-" : Number(n).toLocaleString(); }
@@ -750,7 +808,7 @@ const SET_GROUPS = [
   ["Drop detection", ["drop_detection.enabled","drop_detection.drop_whitelist","drop_detection.max_value_threshold","drop_detection.price_ranges"]],
   ["Downgrade", ["finders.combo.blacklisted_ids","finders.combo.whitelisted_ids","finders.combo.max_item_value","finders.combo.exclude_bundles","finders.combo.include_unassigned_demand"]],
   ["Upgrade", ["finders.upgrade.robux","finders.upgrade.robux_group_amount","finders.upgrade.robux_tolerance_pct","finders.upgrade.upgrade_targets","finders.upgrade.blacklisted_ids","finders.upgrade.whitelisted_ids","finders.upgrade.include_unassigned_demand","finders.upgrade.exclude_bundles","finders.upgrade.max_target_value","finders.upgrade.prioritize_rap_over_demand","finders.upgrade.max_item_percentage"]],
-  ["Sender", ["trading_limits.only_one_trade_per_tradegroup","trading_limits.max_trades_sent","delays.start_time_delay_minutes","delays.between_trade_types_seconds","delays.between_users_seconds","filters.owned_since_min_days","filters.owned_since_max_days","filters.last_online_max_days"]]
+  ["Sender", ["trading_limits.only_one_trade_per_tradegroup","trading_limits.max_trades_sent","delays.start_time_delay_minutes","delays.between_trade_types_seconds","delays.between_users_seconds","delays.poll_hold_status","delays.disable_startup_warnings","filters.owned_since_min_days","filters.owned_since_max_days","filters.last_online_max_days"]]
 ];
 const SET_LABELS = {
   "app.user_id":"Roblox USERID",
@@ -784,9 +842,11 @@ const SET_LABELS = {
   "finders.upgrade.max_item_percentage":"Max single item % of trade",
   "trading_limits.only_one_trade_per_tradegroup":"One trade per group",
   "trading_limits.max_trades_sent":"Max trades sent per run",
-  "delays.start_time_delay_minutes":"Start delay (minutes)",
+  "delays.start_time_delay_minutes":"Start delay (minutes, or Auto)",
   "delays.between_trade_types_seconds":"Delay between trade types (s)",
   "delays.between_users_seconds":"Delay between users (s)",
+  "delays.poll_hold_status":"Re-check holds every 5 min after predicted end",
+  "delays.disable_startup_warnings":"Disable startup warnings (auto-resolve)",
   "filters.owned_since_min_days":"Owned at least (days)",
   "filters.owned_since_max_days":"Owned at most (days)",
   "filters.last_online_max_days":"Last online within (days)"
@@ -866,7 +926,14 @@ async function saveSettings(){
     else if(el.dataset.kind==="array") v = el.value.split("\n").map(s=>s.trim()).filter(Boolean).map(s=>/^-?\d+$/.test(s)?Number(s):s);
     else {
       const raw = el.value.trim();
-      if(el.dataset.wasnum==="1"){ if(raw==="") return; v = Number(raw); }
+      if(el.dataset.wasnum==="1"){
+        if(raw==="") return;
+        if(el.dataset.path==="delays.start_time_delay_minutes" && /^auto$/i.test(raw)) v = "Auto";
+        else {
+          v = Number(raw);
+          if(!isFinite(v)){ alert(el.dataset.path+": \""+raw+"\" must be a number"+(el.dataset.path==="delays.start_time_delay_minutes"?" or 'Auto'":"")); return; }
+        }
+      }
       else if(el.dataset.wasnull==="1")
         v = raw==="" ? null : (/^-?\d+$/.test(raw) ? Number(raw) : el.value);
       else v = el.value;

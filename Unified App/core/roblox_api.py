@@ -56,6 +56,9 @@ class RobloxClient:
         self.rolimons_item_values = None  # merged assets+bundles from v3 itemdetails
         self.bundle_ids = set()  # ids that live under 'bundles' in the v3 payload (the flat merge loses this)
         self.x_csrf_token = self.get_csrf_token()
+        # 2a: executor hook - called with [ccid, ...] + parsed reason when a
+        # trade fails because of on-hold/invalid instances (ours to park).
+        self.park_cb = None
 
     # ------------------------------------------------------------------ auth
 
@@ -420,6 +423,31 @@ class RobloxClient:
 
         return all_items
 
+    def fetch_own_collectibles(self, user_id):
+        '''Collectibles with per-copy received time ("updated") + isOnHold,
+        paginated. Used by the Auto startup delay to predict when held copies
+        clear (received + 48h). Returns a raw entry list ([] on failure).'''
+        out = []
+        cursor = None
+        while True:
+            url = (f'https://inventory.roblox.com/v1/users/{user_id}'
+                   f'/assets/collectibles?limit=100')
+            if cursor:
+                url += f'&cursor={cursor}'
+            try:
+                response = self.roblox_session.get(url, headers={'accept': 'application/json'})
+            except Exception as e:
+                self._log(f"[hold-wait] collectibles fetch error: {e}")
+                return out
+            if response.status_code != 200:
+                self._log(f"[hold-wait] collectibles fetch failed: HTTP {response.status_code}")
+                return out
+            data = response.json()
+            out.extend(data.get('data', []))
+            cursor = data.get('nextPageCursor')
+            if not cursor:
+                return out
+
     def resolve_item_names(self, asset_ids, item_names_cache):
         '''Resolve names for asset ids using the parity chain:
         local cache -> Rolimons v3 index 0 -> catalog batch POST (100/batch, 3 retries).
@@ -608,6 +636,7 @@ class RobloxClient:
             return result if result in ("TOO_MANY_REQUESTS", "TRADE_LIMIT") else False
 
         parsed = self._parse_trade_errors(response, ccid_labels)
+        self._maybe_park(response, parsed)
         if parsed == 'PRIVACY':
             self._log(f"  Skipping {target_username}: privacy settings too strict.")
             record_skipped(user_id_str, trade_type)
@@ -623,6 +652,25 @@ class RobloxClient:
         else:
                 self._log(f"[api] Trade {trade_type} failed for {target_username}: HTTP {response.status_code} {response.text[:150]}")
         return False
+
+    def _maybe_park(self, response, parsed):
+        '''2a: surface the failed trade's fieldData ccids to the executor so it
+        can park OUR copies (ON_HOLD -> hold set, invalid -> hard exclusion).
+        PRIVACY/TRADE_LIMIT carry no actionable instances of ours.'''
+        if not self.park_cb or parsed in (None, "PRIVACY", "TRADE_LIMIT"):
+            return
+        try:
+            errors = response.json().get('errors', [])
+            fds = errors[0].get('fieldData') if errors else None
+        except Exception:
+            return
+        if not fds:
+            return
+        raw = fds if isinstance(fds, (list, tuple)) else [fds]
+        try:
+            self.park_cb([str(x).strip() for x in raw if str(x).strip()], parsed)
+        except Exception as e:
+            self._log(f"[park] park callback failed: {e}")
 
     @staticmethod
     def _parse_trade_errors(response, ccid_labels=None):
@@ -859,6 +907,7 @@ class RobloxClient:
             except (json.JSONDecodeError, KeyError):
                 pass
             parsed = self._parse_trade_errors(trade_response, ccid_labels)
+            self._maybe_park(trade_response, parsed)
             if parsed and parsed not in ("PRIVACY", "ON_HOLD", "TRADE_LIMIT"):
                 self._log(f"[2FA] {target_username}: FAILED at TRADE - {parsed}")
             else:

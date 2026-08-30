@@ -122,6 +122,9 @@ def _build_context(force=False):
     bot = TradeBotService(client, cfg, log_fn=dual_log)
     bot.log_ref = log_lines  # lets failed rows reference the log line index
     client.log_fn = dual_log  # roblox_api lines join the same stream
+    park = getattr(bot, "park_copies", None)
+    if park is not None:
+        client.park_cb = park  # 2a: park our ccids from failed trades
     _ctx.clear()
     _ctx.update({"client": client, "cfg": cfg, "bot": bot, "log": log_lines,
                  "sig": sig, "_warned_swap": False})
@@ -510,6 +513,21 @@ def create_app():
     @app.post("/api/send/stop")
     def send_stop():
         _build_context()["bot"].stop()
+        return jsonify({"ok": True})
+
+    @app.post("/api/send/hold-warning")
+    def send_hold_warning():
+        body = request.get_json(force=True) or {}
+        ok = _build_context()["bot"].resolve_modal(body.get("answer"))
+        return jsonify({"ok": ok})
+
+    @app.post("/api/sent-trades/clear")
+    def sent_trades_clear():
+        ctx = _build_context()
+        if ctx["bot"].status().get("running"):
+            return jsonify({"error": "cannot clear while a send is running"}), 409
+        state.save_sent_trades({})
+        ctx["log"].append("[send] sent_trades.json cleared")
         return jsonify({"ok": True})
 
     @app.get("/api/send/status")
