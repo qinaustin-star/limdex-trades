@@ -201,7 +201,7 @@ tr.row-excluded td { opacity:.4; }
     <div class="nav">
       <button class="btn btn-ghost" onclick="show(1)">Back</button>
       <button class="btn btn-ghost" onclick="loadInventory({force:true}).then(renderInv)">Refresh</button>
-      <button class="btn btn-ok" style="margin-left:auto" onclick="runUpgrade()">Generate upgrades</button>
+      <button class="btn btn-ok" id="upgradeBtn" style="margin-left:auto" onclick="runUpgrade()">Generate upgrades</button>
       <button class="btn btn-ghost" onclick="show(3)">Next</button>
     </div>
     <div class="hint" id="upgradeNote"></div>
@@ -274,7 +274,7 @@ tr.row-excluded td { opacity:.4; }
     <div class="field"><span>4-item combo total (blank = skip)</span><input type="text" id="t4" onkeydown="return numOnly(event)" /></div>
     <div class="row" style="justify-content:flex-end;margin:0">
       <button class="btn btn-ghost" onclick="closeTargets()">Cancel</button>
-      <button class="btn btn-primary" onclick="runCombo()">Generate combos</button>
+      <button class="btn btn-primary" id="comboGenBtn" onclick="runCombo()">Generate combos</button>
     </div>
   </div>
 </div>
@@ -489,42 +489,63 @@ async function exclItem(idx){
   renderInv();
 }
 
+let genBusy = false; // one generation at a time (double-click guard, not a rate-limit need)
+function setGenBusy(b){
+  for(const id of ["comboGenBtn","upgradeBtn"]){
+    const el = $(id); if(el) el.disabled = b;
+  }
+}
 async function runCombo(){
   if(pendingAsset === null){ alert("Click an item first"); return; }
+  if(genBusy) return;
   const anchor = pendingAsset;
+  const anchorName = (state.inv.find(i=>String(i.asset_id)===String(anchor))||{}).name || "item";
   const targets = {2:$("t2").value,3:$("t3").value,4:$("t4").value};
   for(const v of Object.values(targets)){
     if(v.trim()!=="" && !/^\d+$/.test(v.trim())){ alert("Combo totals must be numbers"); return; }
   }
-  const r = await fetch("/api/combo/generate",{method:"POST",
-    headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({anchor_asset_id:anchor, targets})});
-  if(!r.ok){ alert((await r.json()).error||"generation failed"); return; }
-  const made = (await r.json()).results.map(x=>({path:"downgrade", base_id:x.base_id, group_name:x.group_name,
-    payload:{anchor_asset_id:x.base_id, item_ids:x.item_ids, size:x.size, total_value:x.total_value}, detail:
-    `Give: ${x.base_name} (${fmt(x.anchor_value)}) | Get: ${countNames(x.item_names)} (${fmt(x.total_value)}) | Overpay: ${pctStr(x.overpay_pct)} | AvgDemand: ${fmt(x.avg_demand)} | RAP: ${fmt(x.give_rap)}`}));
-  state.results = state.results.filter(x=>!(x.path==="downgrade" && String(x.base_id)===String(anchor))).concat(made);
-  noteCombo(state.results.filter(x=>x.path==="downgrade").length);
   pendingAsset = null;
   clearTargets();
-  $("targetModal").classList.remove("open");
+  $("targetModal").classList.remove("open");  // close instantly; generation runs below
+  genBusy = true; setGenBusy(true);
+  $("comboNote").textContent = `Generating combos for ${anchorName}...`;
+  try{
+    const r = await fetch("/api/combo/generate",{method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({anchor_asset_id:anchor, targets})});
+    if(!r.ok){ alert((await r.json()).error||"generation failed"); $("comboNote").textContent = ""; return; }
+    const made = (await r.json()).results.map(x=>({path:"downgrade", base_id:x.base_id, group_name:x.group_name,
+      payload:{anchor_asset_id:x.base_id, item_ids:x.item_ids, size:x.size, total_value:x.total_value}, detail:
+      `Give: ${x.base_name} (${fmt(x.anchor_value)}) | Get: ${countNames(x.item_names)} (${fmt(x.total_value)}) | Overpay: ${pctStr(x.overpay_pct)} | AvgDemand: ${fmt(x.avg_demand)} | RAP: ${fmt(x.give_rap)}`}));
+    state.results = state.results.filter(x=>!(x.path==="downgrade" && String(x.base_id)===String(anchor))).concat(made);
+    const n = state.results.filter(x=>x.path==="downgrade").length;
+    $("comboNote").textContent = `✓ ${made.length} combo trade${made.length>1?"s":""} ready`;
+    setTimeout(()=>{ $("comboNote").textContent = n ? `Generated ${n} downgrade trade${n>1?"s":""}.` : "No combos for these values."; }, 4000);
+    if($("v3").classList.contains("active")) renderReview();
+  } finally { genBusy = false; setGenBusy(false); }
 }
 async function runUpgrade(){
+  if(genBusy) return;
   const uid = state.userId;
   const overrides = {};
   for(const i of state.inv){
     const v = String(i.value_typed).trim();
     if(v!=="" && !i.upgrade_excluded) overrides[String(i.asset_id)] = Number(v);
   }
-  const r = await fetch("/api/upgrade/generate",{method:"POST",
-    headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({user_id:Number(uid), value_overrides:overrides})});
-  if(!r.ok){ alert((await r.json()).error||"generation failed"); return; }
-  const made = (await r.json()).results.map(x=>({path:"upgrade", group_name:x.group_name,
-    payload:{get_id:x.get_id, give_ids:x.give_ids, robux_added:x.robux_added|0}, detail:
-    `Give: ${countNames(x.give_names)}${(x.robux_added|0)>0?`, Robux ${x.robux_added|0}`:""} (${fmt(x.give_value)}) | Get: ${x.get_name} (${fmt(x.get_value)}) | Overpay: ${(x.overpay_pct*100).toFixed(2)}% | AvgDemand: ${fmt(x.avg_demand)} | RAP: ${fmt(x.give_rap)}`}));
-  state.results = state.results.filter(x=>x.path!=="upgrade").concat(made);
-  noteUpgrade(made.length);
+  genBusy = true; setGenBusy(true);
+  $("upgradeNote").textContent = "Generating upgrades...";
+  try{
+    const r = await fetch("/api/upgrade/generate",{method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({user_id:Number(uid), value_overrides:overrides})});
+    if(!r.ok){ alert((await r.json()).error||"generation failed"); $("upgradeNote").textContent = ""; return; }
+    const made = (await r.json()).results.map(x=>({path:"upgrade", group_name:x.group_name,
+      payload:{get_id:x.get_id, give_ids:x.give_ids, robux_added:x.robux_added|0}, detail:
+      `Give: ${countNames(x.give_names)}${(x.robux_added|0)>0?`, Robux ${x.robux_added|0}`:""} (${fmt(x.give_value)}) | Get: ${x.get_name} (${fmt(x.get_value)}) | Overpay: ${(x.overpay_pct*100).toFixed(2)}% | AvgDemand: ${fmt(x.avg_demand)} | RAP: ${fmt(x.give_rap)}`}));
+    state.results = state.results.filter(x=>x.path!=="upgrade").concat(made);
+    noteUpgrade(made.length);
+    if($("v3").classList.contains("active")) renderReview();
+  } finally { genBusy = false; setGenBusy(false); }
 }
 
 /* ---- review ---- */

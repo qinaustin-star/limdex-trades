@@ -48,7 +48,7 @@ def main():
     app = create_app()
     server = threading.Thread(
         target=lambda: app.run(host="127.0.0.1", port=port,
-                               debug=False, use_reloader=False),
+                               debug=False, use_reloader=False, threaded=True),
         daemon=True)
     server.start()
     time.sleep(1)  # give Flask a moment before the window opens
