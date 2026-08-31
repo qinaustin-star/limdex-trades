@@ -427,6 +427,77 @@ class TestScopedExclusionToggle(unittest.TestCase):
         flags = {i["ccid"]: i["hard_excluded"] for i in r.get_json()["instances"]}
         self.assertFalse(flags["h1"])
 
+    def test_upgrade_toggle_tracks_hold_included_for_held_copies(self):
+        from core import state
+        srv._last_gate_instances.extend([{"ccid": "h1", "is_on_hold": True},
+                                         {"ccid": "n1", "is_on_hold": False}])
+        # un-X a held copy for upgrades -> upgrade hold-included
+        self.app.post("/api/gate/exclusion",
+                      json={"ccid": "h1", "excluded": False, "scope": "upgrade"})
+        self.assertIn("h1", state.session_upgrade_hold_included)
+        # re-X -> revoked
+        self.app.post("/api/gate/exclusion",
+                      json={"ccid": "h1", "excluded": True, "scope": "upgrade"})
+        self.assertNotIn("h1", state.session_upgrade_hold_included)
+        # un-X a NON-held copy -> never enters the upgrade hold set
+        self.app.post("/api/gate/exclusion",
+                      json={"ccid": "n1", "excluded": False, "scope": "upgrade"})
+        self.assertNotIn("n1", state.session_upgrade_hold_included)
+        # hard and upgrade include sets stay independent
+        self.assertNotIn("h1", state.session_hold_included)
+
+    def test_upgrade_fetch_pre_Xes_held_copies_unless_reincluded(self):
+        from core import state
+        ctx = _AttrsCtx({})
+        insts = [{"ccid": "h1", "is_on_hold": True},
+                 {"ccid": "n1", "is_on_hold": False}]
+        with mock.patch.object(srv, "_build_context", return_value=ctx.ctx), \
+             mock.patch.object(srv.ccid_gate, "fetch_instances", return_value=insts):
+            r = self.app.get("/api/gate?user_id=1")
+        self.assertEqual(r.status_code, 200)
+        flags = {i["ccid"]: i["upgrade_excluded"] for i in r.get_json()["instances"]}
+        self.assertTrue(flags["h1"])     # held copy starts Xed for upgrades
+        self.assertFalse(flags["n1"])
+        self.assertEqual(state.session_upgrade_ccids, set())   # not a manual X
+        # un-X -> refetch keeps it un-Xed for upgrades
+        self.app.post("/api/gate/exclusion",
+                      json={"ccid": "h1", "excluded": False, "scope": "upgrade"})
+        with mock.patch.object(srv, "_build_context", return_value=ctx.ctx), \
+             mock.patch.object(srv.ccid_gate, "fetch_instances", return_value=insts):
+            r = self.app.get("/api/gate?user_id=1")
+        flags = {i["ccid"]: i["upgrade_excluded"] for i in r.get_json()["instances"]}
+        self.assertFalse(flags["h1"])
+        # re-X -> back to excluded
+        self.app.post("/api/gate/exclusion",
+                      json={"ccid": "h1", "excluded": True, "scope": "upgrade"})
+        with mock.patch.object(srv, "_build_context", return_value=ctx.ctx), \
+             mock.patch.object(srv.ccid_gate, "fetch_instances", return_value=insts):
+            r = self.app.get("/api/gate?user_id=1")
+        flags = {i["ccid"]: i["upgrade_excluded"] for i in r.get_json()["instances"]}
+        self.assertTrue(flags["h1"])
+
+    def test_upgrade_generate_excludes_held_unless_reincluded(self):
+        from core import state
+        srv._last_gate_instances.extend([{"ccid": "h1", "is_on_hold": True},
+                                         {"ccid": "n1", "is_on_hold": False}])
+        ctx = _AttrsCtx({})
+        seen = {}
+
+        def spy(client, ucfg, user_id, excluded_ccids=None, value_overrides=None):
+            seen["excluded"] = set(excluded_ccids or [])
+            return []
+
+        with mock.patch.object(srv, "_build_context", return_value=ctx.ctx), \
+             mock.patch.object(srv.upgrade_finder, "generate_upgrades",
+                               side_effect=spy):
+            self.app.post("/api/upgrade/generate", json={"user_id": 1})
+            self.assertEqual(seen["excluded"], {"h1"})   # held copy dropped
+            # un-X for upgrades -> generation includes it again
+            self.app.post("/api/gate/exclusion",
+                          json={"ccid": "h1", "excluded": False, "scope": "upgrade"})
+            self.app.post("/api/upgrade/generate", json={"user_id": 1})
+            self.assertEqual(seen["excluded"], set())
+
 class _AttrsCtx:
     """_build_context stub whose fake client carries bundle_ids / gen stashes."""
     def __init__(self, details, combo=None, upgrade=None, dd=None,

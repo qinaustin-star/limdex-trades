@@ -90,10 +90,10 @@ class TestHoldWait(_StableTmpTestCase):
             {"assetId": 50, "isOnHold": True, "updated": _iso_ago(1 * 3600)},   # 47h left
             {"assetId": 50, "isOnHold": True, "updated": _iso_ago(40 * 3600)},  # 8h left
             {"assetId": 99, "isOnHold": True, "updated": _iso_ago(1 * 3600)},   # not offered
-            {"assetId": 50, "isOnHold": False, "updated": _iso_ago(0)},
         ])
         wait = svc._predict_hold_wait({50})
-        # clear = received(1h ago) + 48h + 5min grace -> the copy that clears LAST
+        # both copies of the only offered item are held -> blocking; clear =
+        # received(1h ago) + 48h + 5min grace -> the copy that clears LAST
         self.assertAlmostEqual(wait, 47 * 3600 + 300, delta=15)
 
     def test_nothing_relevant_held_is_zero(self):
@@ -102,6 +102,27 @@ class TestHoldWait(_StableTmpTestCase):
             {"assetId": 99, "isOnHold": True, "updated": _iso_ago(10)},
         ])
         self.assertEqual(svc._predict_hold_wait({50}), 0.0)
+
+    def test_free_copies_cover_need_no_wait(self):
+        # one copy held, but a free copy covers the qty-1 trade -> start now
+        _seed_group()  # offer {"50": 1}
+        svc = self._svc([
+            {"assetId": 50, "isOnHold": True, "updated": _iso_ago(1 * 3600)},
+            {"assetId": 50, "isOnHold": False, "updated": _iso_ago(0)},
+        ])
+        self.assertEqual(svc._predict_hold_wait({50}), 0.0)
+
+    def test_partial_free_coverage_waits_for_blocked_copy(self):
+        # trade needs qty 2, only 1 free copy -> the held copy is blocking
+        state.save_trade_groups([{
+            "name": "DownQty2", "offer": {"50": 2}, "require": {"60": 1},
+            "offer_robux": 0, "require_robux": 0}])
+        svc = self._svc([
+            {"assetId": 50, "isOnHold": True, "updated": _iso_ago(1 * 3600)},
+            {"assetId": 50, "isOnHold": False, "updated": _iso_ago(0)},
+        ])
+        wait = svc._predict_hold_wait({50})
+        self.assertAlmostEqual(wait, 47 * 3600 + 300, delta=15)
 
     def test_missing_isonhold_field_skips_wait(self):
         svc = self._svc([{"assetId": 50, "updated": _iso_ago(10)}])
@@ -114,13 +135,6 @@ class TestHoldWait(_StableTmpTestCase):
         self.assertAlmostEqual(TradeBotService._received_time(
             {"updated": _iso_ago(60)}), now - 60, delta=5)
         self.assertAlmostEqual(TradeBotService._received_time({}), now, delta=2)
-
-    def test_still_held_check_uses_tradable_items(self):
-        client = FakeClient()
-        svc = TradeBotService(client, CFG, log_fn=lambda m: None)
-        svc.your_user_id = 111
-        held = svc._held_offer_assets({50})
-        self.assertEqual(held, {50})  # FakeClient yields cc-2 on hold for asset 50
 
 
 class TestCapWait(_StableTmpTestCase):
@@ -220,11 +234,11 @@ class TestWarningModal(_StableTmpTestCase):
 
     def test_await_returns_answer_and_stop_cancels(self):
         svc = self._svc()
-        svc._open_modal("still_held")
+        svc._open_modal("startup")
         svc.resolve_modal("cancel")
         self.assertEqual(svc._await_modal_answer(), "cancel")
         svc._stop_event.set()
-        svc._open_modal("still_held")
+        svc._open_modal("startup")
         self.assertEqual(svc._await_modal_answer(), "cancel")
         self.addCleanup(svc._stop_event.clear)
 
@@ -236,51 +250,9 @@ class TestWarningModal(_StableTmpTestCase):
     def test_no_clobber_of_unanswered_modal(self):
         svc = self._svc()
         svc._open_modal("startup", hold_wait_min=600)
-        svc._open_modal("still_held")
+        svc._open_modal("startup", cap_wait_min=100)
         snap = svc.jobs_snapshot()
         self.assertEqual(snap["modal"]["kind"], "startup")
-
-
-class TestStillHeldFlow(_StableTmpTestCase):
-    def _svc(self, **overrides):
-        cfg = {**CFG_AUTO, "delays": {**CFG_AUTO["delays"], **overrides}}
-        return TradeBotService(FakeClient(), cfg, log_fn=lambda m: None)
-
-    def test_poll_off_modal_has_only_proceed_cancel(self):
-        svc = self._svc(poll_hold_status=False)
-        with mock.patch.object(svc, "_held_offer_assets", return_value={50}), \
-             mock.patch.object(svc, "_await_modal_answer", return_value="proceed"):
-            self.assertEqual(svc._resolve_still_held({50}), "proceed")
-        self.assertTrue(svc._modal_open())  # modal path was taken
-        self.assertFalse(svc.jobs_snapshot()["modal"]["can_wait"])
-        svc.resolve_modal("cancel")
-
-    def test_wait_it_out_rechecks_every_5min_until_clear(self):
-        svc = self._svc()
-        seq = iter([{50}, {50}, set()])
-        with mock.patch.object(svc, "_held_offer_assets", side_effect=lambda i: next(seq)), \
-             mock.patch.object(svc, "_stoppable_sleep") as slept, \
-             mock.patch.object(svc, "_await_modal_answer", side_effect=["wait", "wait"]):
-            self.assertEqual(svc._resolve_still_held({50}), "proceed")
-        slept.assert_has_calls([mock.call(300), mock.call(300)])
-        svc.resolve_modal("cancel")
-
-    def test_disabled_poll_on_awaits_silently(self):
-        svc = self._svc(disable_startup_warnings=True)
-        seq = iter([{50}, set()])
-        with mock.patch.object(svc, "_held_offer_assets", side_effect=lambda i: next(seq)), \
-             mock.patch.object(svc, "_stoppable_sleep") as slept:
-            self.assertEqual(svc._resolve_still_held({50}), "proceed")
-        slept.assert_called_once_with(300)
-        self.assertFalse(svc._modal_open())
-
-    def test_disabled_poll_off_proceeds_without_check_loop(self):
-        svc = self._svc(disable_startup_warnings=True, poll_hold_status=False)
-        with mock.patch.object(svc, "_held_offer_assets", return_value={50}) as held, \
-             mock.patch.object(svc, "_stoppable_sleep") as slept:
-            self.assertEqual(svc._resolve_still_held({50}), "proceed")
-        held.assert_called_once()  # single check, no loop
-        slept.assert_not_called()
 
 
 class TestRunAutoFlow(_StableTmpTestCase):

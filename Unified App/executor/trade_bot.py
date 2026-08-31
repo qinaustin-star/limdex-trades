@@ -33,7 +33,6 @@ class TradeBotService:
         self.start_time_delay_minutes = d.get("start_time_delay_minutes", 0)
         self.delay_between_trade_types = d.get("between_trade_types_seconds", 1)
         self.delay_between_users = d.get("between_users_seconds", 5)
-        self.poll_hold_status = bool(d.get("poll_hold_status", True))
         self.disable_startup_warnings = bool(d.get("disable_startup_warnings", False))
         f = cfg["filters"]
         self.owned_min_days = f.get("owned_since_min_days", 2)
@@ -74,7 +73,7 @@ class TradeBotService:
         self._modal = None        # pending UI warning popup (see _open_modal)
         self._report = []         # per-group run report (built at phase=done)
 
-    # ---------- startup warning popup (Auto delay + still-held) ----------
+    # ---------- startup warning popup (8h hold/cap warnings) ----------
     def _open_modal(self, kind, hold_wait_min=None, cap_wait_min=None):
         """Open (or update) the warning modal. No-op when warnings are
         disabled - run() auto-resolves those cases without asking."""
@@ -92,7 +91,7 @@ class TradeBotService:
                 return  # never clobber an unanswered popup
             self._modal = {"kind": kind, "hold_wait_min": hold_wait_min,
                            "cap_wait_min": cap_wait_min,
-                           "can_wait": self.poll_hold_status,
+                           "can_wait": True,
                            "event": threading.Event(), "answer": None}
 
     def _modal_open(self):
@@ -266,8 +265,10 @@ class TradeBotService:
             self._stoppable_sleep(min(10.0, remaining))
 
     def _predict_hold_wait(self, offered_ids):
-        """Auto mode hold wait: held copies of offered items clear at
-        received+48h; wait the furthest one plus a 5-minute grace.
+        """Auto mode hold wait, requirement-aware: an asset only blocks when
+        its FREE (non-held) copies cannot cover the qty the largest single
+        trade needs. Blocking assets wait for their furthest held copy
+        (received+48h) plus a 5-minute grace.
         Returns wait seconds (0 = nothing blocking, None = unknown)."""
         try:
             rows = self.client.fetch_own_collectibles(self.your_user_id)
@@ -277,23 +278,43 @@ class TradeBotService:
         if rows and all("isOnHold" not in r for r in rows):
             self.print("[hold-wait] collectibles response lacks isOnHold - skipping hold wait")
             return None
+        needed = {}
+        for g in self.load_local_groups().values():
+            for aid, info in g["offering_items"].items():
+                try:
+                    q = int(info.get("qty", 1))
+                except (TypeError, ValueError):
+                    q = 1
+                needed[aid] = max(needed.get(aid, 0), q)
         now = time.time()
-        worst, held_count = None, 0
+        totals, helds, asset_worst = {}, {}, {}
         for r in rows:
             try:
                 asset_id = int(r.get("assetId"))
             except (TypeError, ValueError):
                 continue
-            if asset_id not in offered_ids or not r.get("isOnHold"):
+            if asset_id not in offered_ids:
                 continue
-            held_count += 1
+            totals[asset_id] = totals.get(asset_id, 0) + 1
+            if not r.get("isOnHold"):
+                continue
+            helds[asset_id] = helds.get(asset_id, 0) + 1
             clear_at = self._received_time(r) + self.HOLD_LIFETIME
-            if worst is None or clear_at > worst:
-                worst = clear_at
-        if not held_count:
+            if clear_at > asset_worst.get(asset_id, 0.0):
+                asset_worst[asset_id] = clear_at
+        worst, blocking = None, 0
+        for aid, held_count in helds.items():
+            free = totals.get(aid, 0) - held_count
+            if free >= needed.get(aid, 1):
+                continue  # free copies already cover the largest single trade
+            blocking += held_count
+            if worst is None or asset_worst[aid] > worst:
+                worst = asset_worst[aid]
+        if not blocking:
             return 0.0
         wait = max(0.0, worst + 300.0 - now)
-        self.print(f"[hold-wait] {held_count} held copy(ies) in queued offers - "
+        self.print(f"[hold-wait] {blocking} blocking held cop"
+                   f"{'y' if blocking == 1 else 'ies'} (free copies cover the rest) - "
                    f"waiting ~{self._fmt_duration(wait)} for the furthest hold")
         return wait
 
@@ -310,49 +331,21 @@ class TradeBotService:
                 pass
         return time.time()
 
-    def _held_offer_assets(self, offered_ids):
-        """Ground-truth single check: asset ids with a held copy among the
-        offered items (None = re-check failed, treated as clear)."""
-        held = set()
+    def _sync_hold_blacklist(self):
+        """Ground truth at send start: rebuild the hold blacklist from one
+        fresh tradableItems pass. Holds that cleared during startup waits
+        unblock their copies; still-held stay excluded. Copies parked later
+        by failed sends persist (this runs once, before the first send)."""
+        fresh = set()
         try:
             for raw in self.client.iter_tradable_items(self.your_user_id):
-                if not raw.get("isOnHold"):
-                    continue
-                target = raw.get("itemTarget") or {}
-                try:
-                    aid = int(target.get("targetId"))
-                except (TypeError, ValueError):
-                    continue
-                if aid in offered_ids:
-                    held.add(aid)
+                if raw.get("isOnHold") and raw.get("collectibleItemInstanceId"):
+                    fresh.add(str(raw["collectibleItemInstanceId"]))
         except Exception as e:
-            self.print(f"[hold-wait] re-check failed ({e}) - treating holds as cleared")
-            return None
-        return held
-
-    def _resolve_still_held(self, offered_ids):
-        """At the predicted hold end: ONE check (+5 min grace already applied).
-        Still held -> popup. poll_hold_status ON adds Wait-it-out (one cheap
-        check per 5-minute sleep, no tight polling). Returns proceed|cancel."""
-        held = self._held_offer_assets(offered_ids)
-        if not held:
-            return "proceed"
-        names = ", ".join(self._item_name(a) for a in sorted(held))
-        self.print(f"[hold-wait] still on hold at predicted time: {names}")
-        while True:
-            if self.disable_startup_warnings:
-                answer = "wait" if self.poll_hold_status else "proceed"
-            else:
-                self._open_modal("still_held")
-                answer = self._await_modal_answer()
-            if answer == "cancel":
-                return "cancel"
-            if answer == "proceed":
-                return "proceed"
-            self._stoppable_sleep(300)  # wait-it-out: re-check every 5 min
-            held = self._held_offer_assets(offered_ids)
-            if not held:
-                return "proceed"
+            self.print(f"[hold-sync] re-check failed ({e}) - keeping current hold set")
+            return
+        self.ccid_on_hold_blacklist = fresh
+        self.print(f"[hold-sync] {len(fresh)} copy(ies) on hold at send start")
 
     def _calc_cap_wait(self, planned, now):
         """Earliest-start seconds so no rolling 24h window exceeds Roblox's
@@ -1131,11 +1124,10 @@ class TradeBotService:
                 if cap_wait > 0 or hold_wait > 0:
                     self.print(f"[auto] startup waits - hold: {self._fmt_duration(hold_wait)}, "
                                f"24h cap: {self._fmt_duration(cap_wait)}")
-                # resolve the startup popup (blocks only when one is open)
+                # resolve the startup popup (blocks only when one is open);
+                # warnings disabled = silently wait it out
                 if self._modal_open():
                     answer = self._await_modal_answer()
-                elif self.disable_startup_warnings:
-                    answer = "wait" if self.poll_hold_status else "proceed"
                 else:
                     answer = "wait"
                 if answer == "cancel":
@@ -1146,11 +1138,6 @@ class TradeBotService:
                     hold_wait = cap_wait = 0.0
                 if hold_wait > 0:
                     self._sleep_with_progress(hold_wait, "Waiting for holds to clear")
-                    res = self._resolve_still_held(offered_ids)
-                    if res == "cancel":
-                        self._mark_remaining("stopped", "Cancelled")
-                        self._set_phase("done", "Cancelled at startup warning")
-                        return
                 remaining_cap = cap_wait - hold_wait
                 if remaining_cap > 0:
                     self._sleep_with_progress(remaining_cap,
@@ -1164,6 +1151,7 @@ class TradeBotService:
                     time.sleep(remaining_delay * 60)
 
             self.print(f"Owner gathering complete - {total_candidates} candidates queued. Beginning trade sends...")
+            self._sync_hold_blacklist()
             for i, (user_id, user_data) in enumerate(global_user_priority, 1):
                 if self._stop_event.is_set():
                     self.print("Stop requested - halting run.")

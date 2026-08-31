@@ -197,7 +197,12 @@ def create_app():
             if inst["is_on_hold"] and inst["ccid"] not in state.session_hold_included:
                 state.session_hard_ccids.add(inst["ccid"])
         for inst in instances:
-            inst["upgrade_excluded"] = inst["ccid"] in state.session_upgrade_ccids
+            # held copies start excluded from UPGRADE generation too, unless
+            # explicitly re-included by un-Xing earlier this session
+            inst["upgrade_excluded"] = (
+                inst["ccid"] in state.session_upgrade_ccids
+                or (inst["is_on_hold"]
+                    and inst["ccid"] not in state.session_upgrade_hold_included))
             inst["hard_excluded"] = inst["ccid"] in state.session_hard_ccids
         _last_gate_instances.clear()
         _last_gate_instances.extend(instances)
@@ -220,6 +225,11 @@ def create_app():
                     state.session_hold_included.discard(ccid)
                 elif ccid in held:
                     state.session_hold_included.add(ccid)
+            elif scope == "upgrade":
+                if excluded:
+                    state.session_upgrade_hold_included.discard(ccid)
+                elif ccid in held:
+                    state.session_upgrade_hold_included.add(ccid)
         return jsonify({"ok": True})
 
     # ---- finders ----
@@ -336,7 +346,10 @@ def create_app():
         # drop detection is a shared top-level block now (legacy finder-level kept as fallback)
         ucfg["drop_detection"] = (ctx["cfg"].get("drop_detection")
                                   or ucfg.get("drop_detection") or {})
-        excluded = set(state.session_upgrade_ccids)
+        # explicit upgrade exclusions PLUS held copies not explicitly re-included
+        held = {i["ccid"] for i in _last_gate_instances if i.get("is_on_hold")}
+        excluded = (set(state.session_upgrade_ccids)
+                    | (held - state.session_upgrade_hold_included))
         results = upgrade_finder.generate_upgrades(
             ctx["client"], ucfg, user_id, excluded_ccids=excluded,
             value_overrides=body.get("value_overrides"))

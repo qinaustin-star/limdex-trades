@@ -151,16 +151,18 @@ def save_queue(entries):
 
 # ---------------------------------------------------------------------------
 # session exclusions - in-memory ONLY (die with the process, never persisted).
-# Three independent sets:
+# Four independent sets:
 #   session_upgrade_ccids - copies excluded from UPGRADE generation
 #   session_hard_ccids    - copies hard-blacklisted from being OFFERED at all
 #   session_hold_included - on-hold copies explicitly re-included by un-Xing
+#   session_upgrade_hold_included - held copies re-included for UPGRADES only
 # (replaces the old persisted exclusions.json store)
 # ---------------------------------------------------------------------------
 
 session_upgrade_ccids: set = set()
 session_hard_ccids: set = set()
 session_hold_included: set = set()
+session_upgrade_hold_included: set = set()
 
 
 def toggle_session_ccid(scope, ccid, excluded):
@@ -177,3 +179,4 @@ def clear_session_exclusions():
     session_upgrade_ccids.clear()
     session_hard_ccids.clear()
     session_hold_included.clear()
+    session_upgrade_hold_included.clear()

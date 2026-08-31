@@ -126,11 +126,12 @@ class RobloxClient:
     def fetch_rolimons_item_details(self):
         '''Fetch all item details from Rolimons API (v3). Returns the merged
         {asset_id: [name, acronym, rap, value, ...]} dict, or {} on failure.
-        Successful fetches are cached 5 min (gate + combo share one request);
-        on failure a cache younger than 15 min is served instead of {}.'''
+        The first successful fetch is cached for the whole session (gate +
+        combo share one request); refresh by restarting or re-entering
+        credentials (which rebuilds the client).'''
         now = time.time()
         cached = getattr(self, "_details_cache", None)
-        if cached and now - cached[0] < 300:
+        if cached:
             return cached[1]
         self._log("Fetching item details from Rolimons...")
         try:
@@ -158,9 +159,6 @@ class RobloxClient:
         except Exception as e:
             self._details_fetch_error = f"Rolimons fetch error: {e}"
             self._log(f"[api] Error fetching Rolimons item details: {e}")
-        if cached and now - cached[0] < 900:
-            self._log("[api] serving stale rolimons details cache after failed refresh")
-            return cached[1]
         return {}
 
     def get_rolimons_fetch_error(self):

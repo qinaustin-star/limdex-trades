@@ -87,6 +87,13 @@ class TestTradeBot(_StableTmpTestCase):
         self.assertEqual(svc._pick_ccids(50, 1), ["cc-1"])  # cc-2 on hold
         self.assertIsNone(svc._pick_ccids(50, 2))           # only 1 available
 
+    def test_sync_hold_blacklist_replaces_stale_entries(self):
+        svc, _ = self._svc()
+        svc.fetch_own_inventory()
+        svc.ccid_on_hold_blacklist.add("cc-9")  # stale: hold cleared earlier
+        svc._sync_hold_blacklist()
+        self.assertEqual(svc.ccid_on_hold_blacklist, {"cc-2"})
+
     def test_inventory_keys_are_int_even_when_api_returns_strings(self):
         # Regression: v2 API sends targetId as STRING; groups use INT keys.
         # Main.py:381 parity - without the int() conversion every real send
