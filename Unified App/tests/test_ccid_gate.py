@@ -1,5 +1,7 @@
 """Tests for gate.ccid_gate (fake client, no network)."""
 
+import json
+import os
 import shutil
 import tempfile
 import unittest
@@ -93,6 +95,40 @@ class TestFetchInstances(StableTmpTestCase):
 
         # thumbnails requested once per instance; ids passed through as-is
         self.assertEqual(client.requested_ids, ["101", "102", 103])
+
+    def _seed_images_cache(self, data):
+        path = state.store_path(ccid_gate._IMAGES_CACHE_FILE)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            json.dump(data, f)
+
+    def test_image_cache_skips_cached_and_persists(self):
+        client = _FakeClient(_RAW, _DETAILS, thumbs={"101": "https://x/f.png"})
+        ccid_gate.fetch_instances(client, user_id=1)
+        with open(state.store_path(ccid_gate._IMAGES_CACHE_FILE)) as f:
+            self.assertEqual(json.load(f), {"101": "https://x/f.png"})
+        # second run: 101 served from cache, only the uncached ids fetched
+        client2 = _FakeClient(_RAW, _DETAILS, thumbs={})
+        inst2 = ccid_gate.fetch_instances(client2, user_id=1)
+        self.assertEqual(client2.requested_ids, ["102", 103])
+        self.assertEqual(inst2[0]["image_url"], "https://x/f.png")
+
+    def test_image_cache_fetches_only_missing(self):
+        self._seed_images_cache({"101": "https://x/f.png"})
+        client = _FakeClient(_RAW, _DETAILS, thumbs={"102": "https://x/c.png"})
+        inst = ccid_gate.fetch_instances(client, user_id=1)
+        self.assertEqual(client.requested_ids, ["102", 103])
+        self.assertEqual(inst[0]["image_url"], "https://x/f.png")
+        self.assertEqual(inst[1]["image_url"], "https://x/c.png")
+
+    def test_corrupt_image_cache_starts_empty(self):
+        path = state.store_path(ccid_gate._IMAGES_CACHE_FILE)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write("{not json")
+        client = _FakeClient(_RAW, _DETAILS, thumbs={"101": "https://x/f.png"})
+        inst = ccid_gate.fetch_instances(client, user_id=1)
+        self.assertEqual(inst[0]["image_url"], "https://x/f.png")
 
 
 class TestSessionExclusions(StableTmpTestCase):

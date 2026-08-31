@@ -7,7 +7,34 @@ blacklists + drop detection only) - they feed upgrade generation (upgrade set)
 and the offering pool of the sender (hard set).
 """
 
+import json
+import os
+
 from core import state
+
+_IMAGES_CACHE_FILE = os.path.join("item caches", "item_images_cache.json")
+
+
+def _load_images_cache():
+    """Persistent {str(asset_id): thumbnail_url} (item_names_cache parity:
+    corrupt/missing file silently starts empty)."""
+    try:
+        with open(state.store_path(_IMAGES_CACHE_FILE), "r",
+                  encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def _save_images_cache(cache):
+    try:
+        path = state.store_path(_IMAGES_CACHE_FILE)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(cache, f, indent=2)
+    except OSError:
+        pass
 
 
 def fetch_instances(client, user_id):
@@ -50,10 +77,23 @@ def fetch_instances(client, user_id):
         })
 
     # Thumbnails server-side (thumbnails API sends no CORS headers, so the
-    # browser can never fetch these itself - CCID-Copier pattern).
-    thumbs = client.fetch_thumbnails([i["asset_id"] for i in instances])
+    # browser can never fetch these itself - CCID-Copier pattern). Cached
+    # persistently in item_images_cache.json: only ids missing from the
+    # cache are requested; misses stay absent so they retry next fetch.
+    cache = _load_images_cache()
+    missing, seen = [], set()
+    for i in instances:
+        aid = i["asset_id"]
+        if aid is None or aid in seen:
+            continue
+        seen.add(aid)
+        if str(aid) not in cache:
+            missing.append(aid)
+    if missing:
+        cache.update(client.fetch_thumbnails(missing))
+        _save_images_cache(cache)
     for inst in instances:
-        inst["image_url"] = thumbs.get(str(inst["asset_id"]), "")
+        inst["image_url"] = cache.get(str(inst["asset_id"]), "")
     return instances
 
 
