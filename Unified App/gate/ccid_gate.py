@@ -81,6 +81,9 @@ def fetch_instances(client, user_id):
     # persistently in item_images_cache.json: only ids missing from the
     # cache are requested; misses stay absent so they retry next fetch.
     cache = _load_images_cache()
+    log = getattr(client, "_log", None)
+    if log:
+        log(f"[ImageCache] cache: {len(cache)} item images")
     missing, seen = [], set()
     for i in instances:
         aid = i["asset_id"]
@@ -90,8 +93,11 @@ def fetch_instances(client, user_id):
         if str(aid) not in cache:
             missing.append(aid)
     if missing:
-        cache.update(client.fetch_thumbnails(missing))
+        fetched = client.fetch_thumbnails(missing) or {}
+        cache.update(fetched)
         _save_images_cache(cache)
+        if log:
+            log(f"[ImageCache] fetched {len(fetched)}/{len(missing)} new thumbnails")
     for inst in instances:
         inst["image_url"] = cache.get(str(inst["asset_id"]), "")
     return instances

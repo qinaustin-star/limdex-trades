@@ -188,7 +188,12 @@ def create_app():
             return jsonify({"error": "user_id must be an integer"}), 400
         try:
             ctx = _build_context()
+            t0 = time.perf_counter()
             instances = ccid_gate.fetch_instances(ctx["client"], user_id)
+            log = getattr(ctx["client"], "_log", None)
+            if log:
+                log(f"[Gate] {len(instances)} instances in "
+                    f"{(time.perf_counter() - t0) * 1000:.0f}ms")
         except Exception as e:
             return jsonify({"error": f"fetch failed: {e}"}), 502
         # on-hold copies start hard-excluded (clock badge on the card) unless
