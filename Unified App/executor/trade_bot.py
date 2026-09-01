@@ -1105,7 +1105,7 @@ class TradeBotService:
             global_user_priority = self.get_global_user_priority(all_candidates)
             total_candidates = len(global_user_priority)
             self._build_cells(global_user_priority, all_candidates)
-            ordered_ids = [str(u) for u in global_user_priority]
+            ordered_ids = [str(u) for u, _ in global_user_priority]
             if ordered_ids:
                 self._avatar_prefetch(ordered_ids)  # first chunk (<=100), rest roll in later
             self.send_discord_webhook(f"✅ **Candidates Found**\nFound {total_candidates} users to process.")

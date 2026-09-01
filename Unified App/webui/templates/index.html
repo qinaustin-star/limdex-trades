@@ -245,7 +245,6 @@ tr.row-excluded td { opacity:.4; }
     <div id="cardsView">
       <div class="status-line" id="jobPhase">Press Start send &mdash; candidate cards appear here.</div>
       <div class="chips" id="runReport" style="display:none"></div>
-      <div class="chips" id="jobChips"></div>
       <div class="cells-grid" id="cellsGrid"></div>
     </div>
     <div class="logbox" id="logBox" style="display:none"></div>
@@ -716,8 +715,6 @@ async function renderJobs(){
   let j;
   try { j = await (await fetch("/api/send/jobs")).json(); } catch(e){ return; }
   renderWarning(j);
-  const chips = Object.entries(j.chips||{});
-  $("jobChips").innerHTML = chips.map(([k,v])=>`<span class="chip">${esc(k)} · ${esc(v)}</span>`).join("");
   const done = j.phase === "done";
   const rep = j.report || [];
   if(done && rep.length){
@@ -732,7 +729,7 @@ async function renderJobs(){
     grid.innerHTML = "";
     return;
   }
-  grid.innerHTML = j.cells.map((c,i)=>{
+  const cards = j.cells.map((c,i)=>{
     const av = (j.avatars||{})[c.user_id];
     const all = c.trades;
     // 5-row window: [current-1 .. current+3], current = active row (else last terminal)
@@ -760,6 +757,12 @@ async function renderJobs(){
       </div>
     </div>`;
   }).join("");
+  // 5-cell window: [previous, current, next 3] - current = the "active" cell
+  const activeIndex = j.cells.findIndex(c=>c.state==="active");
+  let from = 0, to = Math.min(cards.length, 5);
+  if(activeIndex >= 0){ from = Math.max(0, activeIndex-1); to = Math.min(cards.length, from+5); }
+  grid.innerHTML = cards.slice(from,to).join("")
+    + (cards.length>5 ? `<div class="thint" style="grid-column:1/-1">${from+1}–${to} of ${cards.length} users</div>` : "");
 }
 
 /* ---- warning popup (Auto startup wait / still-held) ---- */
