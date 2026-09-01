@@ -333,20 +333,20 @@ function show(n){
 }
 
 /* ---- instance fetch shared by inventory + send strip ---- */
-async function fetchInstances(){
+async function fetchInstances(quiet){
   const uid = state.userId;
-  if(!uid){ alert("User id unknown yet - let the extension sync once (or set it in config), then try again."); return null; }
+  if(!uid){ if(!quiet) alert("User id unknown yet - let the extension sync once (or set it in config), then try again."); return null; }
   let r, data;
   try {
     r = await fetch(`/api/gate?user_id=${uid}`);
     data = await r.json();
   } catch(e){
-    alert(`Fetch failed: ${e}`);
+    if(!quiet) alert(`Fetch failed: ${e}`);
     return null;
   }
-  if(!r.ok){ alert(data.error || `Fetch HTTP ${r.status}`); return null; }
+  if(!r.ok){ if(!quiet) alert(data.error || `Fetch HTTP ${r.status}`); return null; }
   const list = data.instances || [];
-  if(!list.length){
+  if(!list.length && !quiet){
     alert("No tradable instances returned. Your cookie may be invalid/expired or this account owns no tradeable items.");
   }
   return list;
@@ -379,8 +379,9 @@ async function toggleHard(ccid, cardEl){
 }
 
 /* ---- send-step strip (session hard blacklist) ---- */
-async function loadGate(){
-  const list = await fetchInstances();
+async function loadGate(force=false, quiet=false){
+  if(state.gate.length && !force){ renderGrid("sendStrip"); return; }
+  const list = await fetchInstances(quiet);
   if(list===null) return;
   state.gate = list;
   renderGrid("sendStrip");
@@ -400,7 +401,7 @@ async function loadInventory(opts){
     if(!quiet) alert("User id unknown yet - let the extension sync once (or set it in config), then try again.");
     return;
   }
-  const list = await fetchInstances();
+  const list = await fetchInstances(quiet);
   if(list===null) return;
   const prev = new Map(state.inv.map(i=>[String(i.asset_id), i]));
   const prevVal = new Map(state.inv.map(i=>[String(i.asset_id), i.value_typed||""]));
@@ -793,13 +794,19 @@ async function answerWarning(a){
 /* ---- utils ---- */
 function esc(s){ return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function fmt(n){ return (n===null||n===undefined||n===-1||n==="-1") ? "-" : Number(n).toLocaleString(); }
-/* prefill user id from config (kept fresh by the credential-sync extension) */
+/* prefill user id from config (kept fresh by the credential-sync extension);
+   wait up to 10s for the extension to sync it, then prewarm both grids so
+   tab opens render instantly instead of waiting on a live /api/gate call */
 (async () => {
-  try {
-    const c = await (await fetch("/api/config")).json();
-    state.userId = String((c.app && c.app.user_id) || "");
-  } catch(e) {}
+  for (let t = 0; t < 20 && !state.userId; t++) {
+    await new Promise(r => setTimeout(r, 500));
+    try {
+      const c = await (await fetch("/api/config")).json();
+      state.userId = String((c.app && c.app.user_id) || "");
+    } catch(e) {}
+  }
   loadInventory({quiet:true}).then(renderCards);
+  loadGate(false, true);
 })();
 renderSteps(1);
 
