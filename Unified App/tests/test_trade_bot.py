@@ -179,6 +179,53 @@ class TestTradeBot(_StableTmpTestCase):
             svc.run(max_trades_sent=None)
         self.assertEqual(len(client.sent), 1)  # capped by config despite 2 candidates
 
+    def test_run_file_based_cap_counts_history(self):
+        # toggle on: sent_trades.json history counts toward max_trades_sent
+        _seed_group()
+        state.save_sent_trades({"999": ["x", "y", "z"]})  # 3 historical, other user (dedup must not mask cap)
+
+        class TwoCopyClient(FakeClient):
+            def iter_tradable_items(self, user_id):
+                yield {"itemTarget": {"targetId": 50}, "collectibleItemInstanceId": "cc-1",
+                       "isOnHold": False}
+                yield {"itemTarget": {"targetId": 50}, "collectibleItemInstanceId": "cc-2",
+                       "isOnHold": False}
+
+        owners = OWNERS + [{"user_id": 333, "username": "carl", "days_owned": 6.0,
+                            "last_online_days": 2.0, "uaid": "u-10"}]
+        cfg = {**CFG, "trading_limits": {**CFG["trading_limits"], "max_trades_from_file": True}}
+        client = TwoCopyClient()
+        svc = TradeBotService(client, cfg, log_fn=lambda m: None)
+        inv = lambda uid: [{"uaid": "u-9", "ccid": "t-cc-1"}] if uid == 222 \
+            else [{"uaid": "u-10", "ccid": "t-cc-2"}]
+        with mock.patch.object(svc, "_get_raw_item_owners", return_value=owners), \
+             mock.patch.object(client, "fetch_cloud_v2_inventory", side_effect=inv):
+            svc.run(max_trades_sent=3)
+        self.assertEqual(client.sent, [])  # 3 historical + 0 this run >= 3 -> zero sends
+
+    def test_run_file_based_cap_off_ignores_history(self):
+        # toggle off (default): same history does NOT count toward the cap
+        _seed_group()
+        state.save_sent_trades({"999": ["x", "y", "z"]})
+
+        class TwoCopyClient(FakeClient):
+            def iter_tradable_items(self, user_id):
+                yield {"itemTarget": {"targetId": 50}, "collectibleItemInstanceId": "cc-1",
+                       "isOnHold": False}
+                yield {"itemTarget": {"targetId": 50}, "collectibleItemInstanceId": "cc-2",
+                       "isOnHold": False}
+
+        owners = OWNERS + [{"user_id": 333, "username": "carl", "days_owned": 6.0,
+                            "last_online_days": 2.0, "uaid": "u-10"}]
+        client = TwoCopyClient()
+        svc = TradeBotService(client, CFG, log_fn=lambda m: None)
+        inv = lambda uid: [{"uaid": "u-9", "ccid": "t-cc-1"}] if uid == 222 \
+            else [{"uaid": "u-10", "ccid": "t-cc-2"}]
+        with mock.patch.object(svc, "_get_raw_item_owners", return_value=owners), \
+             mock.patch.object(client, "fetch_cloud_v2_inventory", side_effect=inv):
+            svc.run(max_trades_sent=3)
+        self.assertEqual(len(client.sent), 2)  # cap counts only this run
+
     def test_run_unlimited_when_config_cap_absent(self):
         _seed_group()
         owners = OWNERS + [{"user_id": 333, "username": "carl", "days_owned": 6.0,

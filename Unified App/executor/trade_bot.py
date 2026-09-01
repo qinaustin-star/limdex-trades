@@ -29,6 +29,7 @@ class TradeBotService:
         tl = cfg["trading_limits"]
         self.only_one_trade_per_tradegroup = bool(tl.get("only_one_trade_per_tradegroup", True))
         self.default_max_trades = tl.get("max_trades_sent")
+        self.max_trades_from_file = bool(tl.get("max_trades_from_file", False))
         d = cfg["delays"]
         self.start_time_delay_minutes = d.get("start_time_delay_minutes", 0)
         self.delay_between_trade_types = d.get("between_trade_types_seconds", 1)
@@ -1096,6 +1097,9 @@ class TradeBotService:
         total_trades = sum(len(v) for v in self.sent_trades.values())
         self.print(f"Loaded {total_trades} previously sent trades across "
                    f"{len(self.sent_trades)} users")
+        sent_base = total_trades if self.max_trades_from_file else 0
+        if sent_base:
+            self.print(f"File-based cap enabled: {total_trades} historical trades count toward the limit")
         self.print(f"Max trades limit: {max_trades_sent}")
         total_sent_this_run = 0
         consecutive_too_many_requests = 0
@@ -1116,7 +1120,7 @@ class TradeBotService:
                 with self._cells_lock:
                     planned = sum(len(c["trades"]) for c in self._cells)
                 if max_trades_sent is not None:
-                    planned = min(planned, max_trades_sent)
+                    planned = min(planned, max(0, max_trades_sent - sent_base))
                 cap_wait = self._calc_cap_wait(planned, time.time())
                 if cap_wait > self.WARN_THRESHOLD_MIN:
                     self._open_modal("startup", hold_wait_min=hold_wait / 60.0,
@@ -1174,6 +1178,13 @@ class TradeBotService:
                     for trade_type_name in available_trade_types:
                         if self._stop_event.is_set():
                             break
+                        if max_trades_sent is not None and total_sent_this_run + sent_base >= max_trades_sent:
+                            self._mark_remaining("dim", "Cap reached")
+                            self._set_phase("done", f"Cap reached ({sent_base + total_sent_this_run}/{max_trades_sent})")
+                            self.send_discord_webhook(
+                                f"🛑 **Trade Cap Reached**\nSent {sent_base + total_sent_this_run} trades "
+                                f"(limit: {max_trades_sent}). Bot stopping.")
+                            return
                         if self.only_one_trade_per_tradegroup:
                             current_group, _ = parse_trade_group(trade_type_name)
                             if current_group in sent_groups_this_user:
@@ -1205,12 +1216,12 @@ class TradeBotService:
                                 total_sent_this_run += 1
                                 self._status["trades_sent"] = total_sent_this_run
                                 consecutive_too_many_requests = 0
-                                if max_trades_sent is not None and total_sent_this_run >= max_trades_sent:
+                                if max_trades_sent is not None and total_sent_this_run + sent_base >= max_trades_sent:
                                     self.print(f"\nReached max trades limit ({max_trades_sent}). Stopping trade bot.")
                                     self._mark_remaining("dim", "Cap reached")
-                                    self._set_phase("done", f"Cap reached ({max_trades_sent} sent)")
+                                    self._set_phase("done", f"Cap reached ({sent_base + total_sent_this_run}/{max_trades_sent})")
                                     self.send_discord_webhook(
-                                        f"🛑 **Trade Cap Reached**\nSent {total_sent_this_run} trades "
+                                        f"🛑 **Trade Cap Reached**\nSent {sent_base + total_sent_this_run} trades "
                                         f"(limit: {max_trades_sent}). Bot stopping.")
                                     return
                                 if self.only_one_trade_per_tradegroup:
@@ -1249,10 +1260,10 @@ class TradeBotService:
                                     status_cb("sent")
                                     total_sent_this_run += 1
                                     consecutive_too_many_requests = 0
-                                    if max_trades_sent is not None and total_sent_this_run >= max_trades_sent:
+                                    if max_trades_sent is not None and total_sent_this_run + sent_base >= max_trades_sent:
                                         self.print(f"\nReached max trades limit ({max_trades_sent}). Stopping trade bot.")
                                         self._mark_remaining("dim", "Cap reached")
-                                        self._set_phase("done", f"Cap reached ({max_trades_sent} sent)")
+                                        self._set_phase("done", f"Cap reached ({sent_base + total_sent_this_run}/{max_trades_sent})")
                                         return
                                 elif trade_result == "TOO_MANY_REQUESTS":
                                     status_cb("failed", "gave up after 10 rate-limit retries")

@@ -15,7 +15,8 @@ _SCHEMA_VERSION = 1
 _DEFAULTS = {
     "credentials": {"roblox_cookie": "", "opt_secret": "", "roblox_cloud_api_key": ""},
     "rolimons": {"roli_data": "", "roli_verification": ""},
-    "trading_limits": {"only_one_trade_per_tradegroup": True, "max_trades_sent": 80},
+    "trading_limits": {"only_one_trade_per_tradegroup": True, "max_trades_sent": 80,
+                       "max_trades_from_file": False},
     "delays": {
         "start_time_delay_minutes": 0,
         "between_trade_types_seconds": 1,
