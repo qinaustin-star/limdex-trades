@@ -511,7 +511,7 @@ function renderInv(){
       <td>${esc(i.name)}${i.is_on_hold?' <span class="badge-hold" title="On hold">&#128336;</span>':''}</td><td>${i.serial_number ?? "-"}</td><td>${fmt(i.rap)}</td><td>${fmt(i.value)}</td>
       <td><input class="val" type="text" data-asset="${esc(String(i.asset_id))}" value="${esc(i.value_typed)}"
         ${i.upgrade_excluded?"disabled":""} oninput="overrideSync(this)"></td>
-      <td><button class="btn btn-warn xbtn" title="${i.upgrade_excluded?'include again in upgrades':'exclude item from upgrades (all copies)'}"
+      <td><button class="btn btn-warn xbtn" title="${i.upgrade_excluded?'include this copy again in upgrades':'exclude this copy from upgrades'}"
         onclick="exclItem(${i.idx})">${i.upgrade_excluded?'&#8630;':'&#10005;'}</button></td></tr>`;
   }).join("") || '<p class="hint">No items.</p>';
 }
@@ -527,15 +527,12 @@ function overrideSync(inputEl){
 async function exclItem(idx){
   const target = state.inv.find(c=>c.idx===idx);
   if(!target || !target.ccid){ return; }
-  const asset = String(target.asset_id);
-  const copies = state.inv.filter(c=>String(c.asset_id)===asset);
   const excluded = !target.upgrade_excluded;
-  const ccids = copies.map(c=>c.ccid).filter(Boolean);
   try {
     await fetch("/api/gate/exclusion",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({ccids,excluded,scope:"upgrade"})});
+      body:JSON.stringify({ccids:[target.ccid],excluded,scope:"upgrade"})});
   } catch(e){ return; }
-  for(const c of copies) c.upgrade_excluded = excluded;
+  target.upgrade_excluded = excluded;
   renderInv();
 }
 
