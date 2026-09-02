@@ -50,8 +50,9 @@
     .cimg img { width:80%; height:80%; object-fit:contain; display:none; }
     .cimg img.on { display:block; }
     .ph { font-size:34px; color:var(--muted); }
-    .cbadge { position:absolute; top:6px; left:6px; font-size:15px; line-height:1; filter:drop-shadow(0 1px 2px rgba(0,0,0,.7)); pointer-events:none; }
-    .cbadge.hold { left:auto; right:6px; color:var(--hold); }
+    .cbadge { position:absolute; top:6px; left:6px; font-size:15px; line-height:1; font-family:inherit; filter:drop-shadow(0 1px 2px rgba(0,0,0,.7)); pointer-events:none; }
+    .iclock { width:11px; height:11px; margin-left:2px; vertical-align:-1px; }
+    .iclock circle, .iclock path { stroke:#fff; stroke-width:2.2; fill:none; stroke-linecap:round; }
     .card.allheld { opacity:.5; }
     .ckmark { position:absolute; bottom:6px; right:6px; width:20px; height:20px; border-radius:50%; background:var(--accent); display:flex; align-items:center; justify-content:center; opacity:0; transform:scale(.6); transition:opacity .15s, transform .15s; pointer-events:none; }
     .ckmark svg { width:11px; height:11px; }
@@ -174,7 +175,10 @@ tr.row-excluded td { opacity:.4; }
 <header>
   <h1>Unified App</h1>
   <div class="steps" id="steps"></div>
-  <button class="btn btn-ghost" style="margin-left:auto" onclick="openSettings()" title="Edit config">&#9881; Settings</button>
+  <span class="hint" id="genCount" style="margin-left:auto"></span>
+  <button class="btn btn-ghost" onclick="openSaveModal()" title="Save current item values"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg> Save</button>
+  <button class="btn btn-ghost" onclick="openLoadModal()" title="Load a saved setup"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg> Load</button>
+  <button class="btn btn-ghost" onclick="openSettings()" title="Edit config">&#9881; Settings</button>
 </header>
 <main>
   <!-- STEP 1: downgrade -->
@@ -261,6 +265,34 @@ tr.row-excluded td { opacity:.4; }
     <div class="nav">
       <button class="btn btn-ghost" onclick="closeSettings()">Close</button>
       <button class="btn btn-ok" onclick="saveSettings()">Save settings</button>
+    </div>
+  </div>
+</div>
+
+<!-- setup save popup -->
+<div class="modal-back" id="saveOverlay">
+  <div class="modal">
+    <h3 id="saveModalTitle">Save setup</h3>
+    <div class="field"><span>Name</span><input type="text" id="saveNameInput" onkeydown="if(event.key==='Enter')confirmSaveModal()" /></div>
+    <div class="hint" id="saveMsg"></div>
+    <div class="row" style="justify-content:flex-end;margin:0">
+      <button class="btn btn-ghost" onclick="closeSaveModal()">Cancel</button>
+      <button class="btn btn-ok" id="saveModalOk" onclick="confirmSaveModal()">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- setup load popup -->
+<div class="modal-back" id="loadOverlay">
+  <div class="modal">
+    <h3>Load setup</h3>
+    <div class="field"><span>Save file</span><select id="saveSel" style="width:100%"></select></div>
+    <div class="hint" id="loadMsg"></div>
+    <div class="row" style="justify-content:flex-end;margin:0">
+      <button class="btn btn-ghost" onclick="renameSave()">Rename</button>
+      <button class="btn btn-ghost" onclick="deleteSave()">Delete</button>
+      <button class="btn btn-ghost" style="margin-left:auto" onclick="closeLoadModal()">Close</button>
+      <button class="btn btn-ok" onclick="applySave()">Load</button>
     </div>
   </div>
 </div>
@@ -429,8 +461,7 @@ function renderCards(){
     const first = copies[0];
     const sel = copies.some(c=>c.selected);
     const held = copies.filter(c=>c.is_on_hold).length;
-    const badge = (copies.length>1 ? `<div class="cbadge" title="${copies.length} copies">&#215;${copies.length}</div>` : "") +
-      (held ? `<div class="cbadge hold" title="${held} of ${copies.length} copies on hold">&#128336;${copies.length>1?` ${held}/${copies.length}`:""}</div>` : "");
+    const badge = `<div class="cbadge" title="${copies.length} ${copies.length===1?"copy":"copies"}${held?`, ${held} on hold`:""}">&#215;${copies.length}${held?'<svg class="iclock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>':""}</div>`;
     return `
     <div class="card ${sel?'selected':''} ${held===copies.length?'allheld':''}" data-asset="${esc(asset)}" onclick="toggleSel('${esc(asset)}',this)">
       <div class="cimg">
@@ -455,6 +486,7 @@ function toggleSel(asset, el){
   if(!selected){
     state.results = state.results.filter(r=>!(r.path==="downgrade" && String(r.base_id)===asset));
     noteCombo(state.results.filter(r=>r.path==="downgrade").length);
+    updateGenCount();
   }
   renderCards();
   if(selected){ pendingAsset = asset; $("targetModal").classList.add("open"); }
@@ -546,6 +578,7 @@ async function runCombo(){
     $("comboNote").textContent = !made.length ? "No combos for these values."
       : n>made.length ? `✓ ${made.length} new combo trade${s} — ${n} total ready to review.`
       : `✓ ${made.length} combo trade${s} ready.`;
+    updateGenCount();
     if($("v3").classList.contains("active")) renderReview();
   } finally { genBusy = false; setGenBusy(false); }
 }
@@ -569,6 +602,7 @@ async function runUpgrade(){
       `Give: ${countNames(x.give_names)}${(x.robux_added|0)>0?`, Robux ${x.robux_added|0}`:""} (${fmt(x.give_value)}) | Get: ${x.get_name} (${fmt(x.get_value)}) | Overpay: ${(x.overpay_pct*100).toFixed(2)}% | AvgDemand: ${fmt(x.avg_demand)} | RAP: ${fmt(x.give_rap)}`}));
     state.results = state.results.filter(x=>x.path!=="upgrade").concat(made);
     noteUpgrade(made.length);
+    updateGenCount();
     if($("v3").classList.contains("active")) renderReview();
   } finally { genBusy = false; setGenBusy(false); }
 }
@@ -588,6 +622,7 @@ function countNames(names){
 }
 function pctStr(p){ return (p===null||p===undefined) ? "-" : (p*100).toFixed(2)+"%"; }
 function renderReview(){
+  updateGenCount();
   $("reviewList").innerHTML = state.results.map((t,i)=>`
     <div class="trade-row">
       <span class="tline">${i+1}.</span>
@@ -613,6 +648,7 @@ function addCustomTrade(){
 }
 function clearTrades(){
   state.results = [];
+  updateGenCount();
   pendingAsset = null;
   $("targetModal").classList.remove("open");
   for(const c of state.inv) c.selected = false;
@@ -849,6 +885,90 @@ function fmt(n){ return (n===null||n===undefined||n===-1||n==="-1") ? "-" : Numb
   loadGate(false, true);
 })();
 renderSteps(1);
+
+/* ---- setup save/load (data\saves) ---- */
+function updateGenCount(){
+  const n = state.results.length;
+  $("genCount").textContent = n ? `${n} trade${n===1?"":"s"} generated` : "";
+}
+let saveMode = "save", renameSrc = null;
+function openSaveModal(mode, src){
+  saveMode = mode || "save"; renameSrc = src || null;
+  $("saveModalTitle").textContent = saveMode === "rename" ? "Rename save" : "Save setup";
+  $("saveModalOk").textContent = saveMode === "rename" ? "Rename" : "Save";
+  $("saveNameInput").value = src || "";
+  $("saveMsg").textContent = "";
+  $("saveOverlay").classList.add("open");
+  $("saveNameInput").focus();
+}
+function closeSaveModal(){ $("saveOverlay").classList.remove("open"); }
+async function confirmSaveModal(){
+  const name = $("saveNameInput").value.trim();
+  if(!name){ $("saveMsg").textContent = "Enter a name."; return; }
+  try {
+    let r;
+    if(saveMode === "rename"){
+      r = await fetch("/api/saves/rename",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({from:renameSrc, to:name})});
+    } else {
+      const assets = {};
+      for(const i of state.inv) assets[String(i.asset_id)] = i.value_typed || "";
+      r = await fetch("/api/saves",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({name, data:{version:1, created:Date.now(), assets, generated:state.results.length}})});
+    }
+    if(!r.ok){ $("saveMsg").textContent = `Failed (HTTP ${r.status}).`; return; }
+  } catch(e){ $("saveMsg").textContent = "Failed: "+e; return; }
+  closeSaveModal();
+  if(saveMode === "rename") openLoadModal();
+}
+async function openLoadModal(){
+  $("loadMsg").textContent = "";
+  let saves = [];
+  try {
+    const r = await fetch("/api/saves");
+    saves = (await r.json()).saves || [];
+  } catch(e){ $("loadMsg").textContent = "Load failed: "+e; }
+  $("saveSel").innerHTML = saves.map(s=>
+    `<option value="${esc(s.name)}">${esc(s.name)}${s.generated?` (${s.generated} trade${s.generated===1?"":"s"})`:""}</option>`).join("")
+    || "<option value=''>No saves yet</option>";
+  $("loadOverlay").classList.add("open");
+}
+function closeLoadModal(){ $("loadOverlay").classList.remove("open"); }
+function renameSave(){ const n = $("saveSel").value; if(n) openSaveModal("rename", n); }
+async function deleteSave(){
+  const name = $("saveSel").value;
+  if(!name || !confirm(`Delete save "${name}"?`)) return;
+  try { await fetch(`/api/saves/${encodeURIComponent(name)}`,{method:"DELETE"}); } catch(e){ return; }
+  openLoadModal();
+}
+async function applySave(){
+  const name = $("saveSel").value;
+  if(!name) return;
+  let data;
+  try {
+    const r = await fetch(`/api/saves/${encodeURIComponent(name)}`);
+    if(!r.ok){ $("loadMsg").textContent = `Load failed (HTTP ${r.status}).`; return; }
+    data = await r.json();
+  } catch(e){ $("loadMsg").textContent = "Load failed: "+e; return; }
+  const assets = data.assets || {};
+  const cur = new Set(state.inv.map(i=>String(i.asset_id)));
+  const ids = Object.keys(assets);
+  const missing = ids.filter(a=>!cur.has(a));
+  if(missing.length && !confirm(`${missing.length} of ${ids.length} items from this save are no longer in your inventory. Apply the rest anyway?`)){
+    if(confirm(`Delete save "${name}" instead?`)){
+      try { await fetch(`/api/saves/${encodeURIComponent(name)}`,{method:"DELETE"}); } catch(e){}
+      openLoadModal();
+    }
+    return;
+  }
+  const byId = new Map(state.inv.map(i=>[String(i.asset_id), i]));
+  for(const [a,v] of Object.entries(assets)){
+    const it = byId.get(a);
+    if(it) it.value_typed = v;
+  }
+  closeLoadModal();
+  renderInv(); renderCards();
+}
 
 /* ---- settings editor ---- */
 const SET_GROUPS = [

@@ -4,7 +4,9 @@ Route groups mirror the wizard steps:
   config | gate (CCID exclusion) | combo/upgrade generation |
   trade-group CRUD | queue CRUD | send control + log tail.
 """
+import json
 import os
+import re
 import time
 import threading
 from collections import Counter
@@ -129,6 +131,11 @@ def _build_context(force=False):
     _ctx.update({"client": client, "cfg": cfg, "bot": bot, "log": log_lines,
                  "sig": sig, "_warned_swap": False})
     return _ctx
+
+
+def _safe_name(name):
+    """Sanitize a user-typed save name into a safe file stem."""
+    return re.sub(r"[^\w\- ]+", "", str(name)).strip()[:60]
 
 
 def create_app():
@@ -546,6 +553,69 @@ def create_app():
             return jsonify({"error": "cannot clear while a send is running"}), 409
         state.save_sent_trades({})
         ctx["log"].append("[send] sent_trades.json cleared")
+        return jsonify({"ok": True})
+
+    # ---- setup save files (data\saves) ----
+    @app.get("/api/saves")
+    def saves_list():
+        d = state.store_path("saves")
+        out = []
+        try:
+            for f in sorted(os.listdir(d)):
+                if not f.endswith(".json"):
+                    continue
+                try:
+                    with open(os.path.join(d, f), "r", encoding="utf-8") as fh:
+                        gen = json.load(fh).get("generated", 0)
+                except (OSError, ValueError):
+                    gen = 0
+                out.append({"name": f[:-5], "generated": gen})
+        except OSError:
+            pass
+        return jsonify({"saves": out})
+
+    @app.get("/api/saves/<name>")
+    def saves_get(name):
+        path = state.store_path(os.path.join("saves", _safe_name(name) + ".json"))
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                return jsonify(json.load(f))
+        except (OSError, ValueError):
+            return jsonify({"error": "save not found"}), 404
+
+    @app.post("/api/saves")
+    def saves_write():
+        body = request.get_json(force=True, silent=True) or {}
+        name = _safe_name(body.get("name", ""))
+        data = body.get("data")
+        if not name or not isinstance(data, dict):
+            return jsonify({"error": "name and data required"}), 400
+        d = state.store_path("saves")
+        os.makedirs(d, exist_ok=True)
+        data.setdefault("version", 1)
+        with open(os.path.join(d, name + ".json"), "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+        return jsonify({"ok": True})
+
+    @app.post("/api/saves/rename")
+    def saves_rename():
+        body = request.get_json(force=True, silent=True) or {}
+        src, dst = _safe_name(body.get("from", "")), _safe_name(body.get("to", ""))
+        if not src or not dst:
+            return jsonify({"error": "from/to required"}), 400
+        d = state.store_path("saves")
+        try:
+            os.replace(os.path.join(d, src + ".json"), os.path.join(d, dst + ".json"))
+        except OSError as e:
+            return jsonify({"error": str(e)}), 400
+        return jsonify({"ok": True})
+
+    @app.delete("/api/saves/<name>")
+    def saves_delete(name):
+        try:
+            os.remove(state.store_path(os.path.join("saves", _safe_name(name) + ".json")))
+        except OSError as e:
+            return jsonify({"error": str(e)}), 400
         return jsonify({"ok": True})
 
     @app.get("/api/send/status")
