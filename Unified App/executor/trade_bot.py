@@ -7,6 +7,7 @@ Structural diffs only (per plan):
 - background-thread wrapper (start/stop/status/log_tail) for the WebUI
 - dry_run flag short-circuits real sends for QA
 """
+import hashlib
 import json
 import os
 import re
@@ -498,6 +499,21 @@ class TradeBotService:
             }
         return configs
 
+    @staticmethod
+    def _trade_sig(config):
+        """Content fingerprint of a trade group (name-independent): offer and
+        require items+qty plus robux, first 10 hex chars of sha256. Identical
+        content -> identical sig regardless of naming or item order."""
+        canon = json.dumps({
+            "o": sorted([str(a), int(i.get("qty", 1))]
+                        for a, i in config["offering_items"].items()),
+            "r": sorted([str(i), int(q)]
+                        for i, q in config["required_items"].items()),
+            "robux": [int(config.get("offering_robux", 0) or 0),
+                      int(config.get("required_robux", 0) or 0)],
+        }, sort_keys=True)
+        return hashlib.sha256(canon.encode("utf-8")).hexdigest()[:10]
+
     def generate_trade_types(self):
         """Parity of Main.generate_trade_types over local groups."""
         trade_types = []
@@ -526,6 +542,7 @@ class TradeBotService:
                 "type": config_name,
                 "config_name": config_name,
                 "required_items": required_items,
+                "sig": self._trade_sig(config),
                 "description": f"{offering_desc} for {required_desc}",
             })
         self.print(f"Generated {len(trade_types)} trade types:")
@@ -936,27 +953,31 @@ class TradeBotService:
 
     def send_trade(self, target_user_id, target_username, target_uaids, trade_type,
                    trade_types, dry_run=False, status_cb=None):
-        user_id_str = str(target_user_id)
-        if self.only_one_trade_per_tradegroup:
-            current_group, _ = parse_trade_group(trade_type)
-            prior = self.sent_trades.get(user_id_str, [])
-            for prev in prior:
-                prev_group, _ = parse_trade_group(prev)
-                if prev_group == current_group:
-                    self.print(f"Already sent a trade in group {current_group} to {target_username}")
-                    if status_cb: status_cb("skipped", f"already sent a trade in group {current_group}")
-                    return False
-        if user_id_str in self.sent_trades and (
-                trade_type in self.sent_trades[user_id_str]
-                or f"{trade_type}:SKIPPED" in self.sent_trades[user_id_str]):
-            self.print(f"Already sent or skipped trade {trade_type} to {target_username}")
-            if status_cb: status_cb("skipped", "already sent or skipped earlier")
-            return False
-
         trade_type_info = next((t for t in trade_types if t["type"] == trade_type), None)
         if not trade_type_info:
             self.print(f"Trade type {trade_type} not found")
             if status_cb: status_cb("failed", "trade type not found")
+            return False
+        sig = trade_type_info.get("sig")
+        user_id_str = str(target_user_id)
+        prior = self.sent_trades.get(user_id_str, [])
+        if self.only_one_trade_per_tradegroup:
+            current_group, _ = parse_trade_group(trade_type)
+            for prev in prior:
+                # dict entries carry their group; legacy strings parse it out
+                prev_group = (prev.get("g") if isinstance(prev, dict)
+                              else parse_trade_group(prev)[0])
+                if prev_group == current_group:
+                    self.print(f"Already sent a trade in group {current_group} to {target_username}")
+                    if status_cb: status_cb("skipped", f"already sent a trade in group {current_group}")
+                    return False
+        # exact dedup by fingerprint (sent or skipped both count); legacy
+        # string entries match by full trade-type name
+        if any((e.get("f") == sig) if isinstance(e, dict)
+               else (e == trade_type or e == f"{trade_type}:SKIPPED")
+               for e in prior):
+            self.print(f"Already sent or skipped trade {trade_type} to {target_username}")
+            if status_cb: status_cb("skipped", "already sent or skipped earlier")
             return False
         config = self.load_local_groups()[trade_type_info["config_name"]]
         offering_items = config["offering_items"]
@@ -1015,8 +1036,12 @@ class TradeBotService:
             },
         }
 
+        # history entry: {f: fingerprint, g: group label, k: sent/skipped, t: ts}
+        hist_entry = {"f": sig, "g": parse_trade_group(trade_type)[0],
+                      "t": time.time()}
+
         def record_sent(u, t):
-            self.sent_trades.setdefault(str(u), []).append(t)
+            self.sent_trades.setdefault(str(u), []).append({**hist_entry, "k": "sent"})
             state.save_sent_trades(self.sent_trades)
             # 24h-cap log: every successful send, written immediately
             # (dry-runs never reach this; NOT sent_trades.json)
@@ -1024,7 +1049,7 @@ class TradeBotService:
                                     "group": parse_trade_group(t)[0]})
 
         def record_skipped(u, t):
-            self.sent_trades.setdefault(str(u), []).append(f"{t}:SKIPPED")
+            self.sent_trades.setdefault(str(u), []).append({**hist_entry, "k": "skipped"})
             state.save_sent_trades(self.sent_trades)
 
         self.print(f"[send] {trade_type} -> {target_username}: "
@@ -1039,7 +1064,12 @@ class TradeBotService:
                 # False covers hard failures AND privacy/on-hold skips; the
                 # SKIPPED marker the client records tells them apart.
                 history = self.sent_trades.get(user_id_str, [])
-                if len(history) > prior_len and f"{trade_type}:SKIPPED" in history:
+                was_skipped = any(
+                    (e.get("f") == sig and e.get("k") == "skipped")
+                    if isinstance(e, dict)
+                    else e == f"{trade_type}:SKIPPED"
+                    for e in history)
+                if len(history) > prior_len and was_skipped:
                     status_cb("skipped", "recipient privacy or on-hold item")
                 else:
                     status_cb("failed", "trade rejected (see log)")
@@ -1121,6 +1151,22 @@ class TradeBotService:
 
         trade_groups = set(parse_trade_group(t["type"])[0] for t in trade_types)
         self.print(f"Found {len(trade_groups)} unique trade group(s): {', '.join(sorted(trade_groups))}")
+        # fingerprint prune: drop entries whose sig no longer matches a current
+        # group (edited or deleted); legacy string entries prune by group name
+        sigs = set(t["sig"] for t in trade_types)
+        pruned = 0
+        for uid in list(self.sent_trades):
+            kept = [e for e in self.sent_trades[uid]
+                    if (isinstance(e, dict) and e.get("f") in sigs)
+                    or (not isinstance(e, dict) and parse_trade_group(e)[0] in trade_groups)]
+            pruned += len(self.sent_trades[uid]) - len(kept)
+            if kept:
+                self.sent_trades[uid] = kept
+            else:
+                del self.sent_trades[uid]
+        if pruned:
+            state.save_sent_trades(self.sent_trades)
+            self.print(f"Pruned {pruned} history entries for edited/deleted groups")
 
         # Auto startup (2b): hold estimate BEFORE the candidate search so the
         # warning popup can appear seconds after Start was clicked.
@@ -1396,7 +1442,10 @@ class TradeBotService:
 
     def status(self):
         with self._cells_lock:
-            return dict(self._status, phase=self._phase, summary=self._summary)
+            out = dict(self._status, phase=self._phase, summary=self._summary)
+        out["trades_24h"] = len(state.load_trade_log())
+        out["cap_24h"] = self.ROBLOX_24H_CAP
+        return out
 
     def log_tail(self, n=50):
         return []

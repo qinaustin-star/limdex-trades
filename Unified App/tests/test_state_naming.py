@@ -54,7 +54,7 @@ class TestSentTrades(_StableTmpTestCase):
         calls = {"n": 0}
 
         def flaky_open(path, mode="r", *a, **k):
-            if str(path).endswith(state.SENT_TRADES_FILE) and "w" in mode:
+            if str(path).endswith(state.SENT_TRADES_FILE + ".tmp") and "w" in mode:
                 calls["n"] += 1
                 if calls["n"] < 3:
                     raise PermissionError("locked")
@@ -65,6 +65,16 @@ class TestSentTrades(_StableTmpTestCase):
             self.assertTrue(state.save_sent_trades({"1": ["x"]}))
             self.assertEqual(calls["n"], 3)
             self.assertEqual(sleeper.call_count, 2)
+
+    def test_corrupt_main_recovers_from_backup(self):
+        # .bak holds the last GOOD state, so it exists after the 2nd save
+        state.save_sent_trades({"1": ["a"]})
+        state.save_sent_trades({"1": ["a", "b"]})
+        path = state.store_path(state.SENT_TRADES_FILE)
+        with open(path, "w") as f:
+            f.write("{not json")
+        with mock.patch("builtins.print"):
+            self.assertEqual(state.load_sent_trades(), {"1": ["a", "b"]})
 
 
 class TestVersionedStores(_StableTmpTestCase):

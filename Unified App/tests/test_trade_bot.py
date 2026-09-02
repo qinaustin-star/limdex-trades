@@ -153,7 +153,8 @@ class TestTradeBot(_StableTmpTestCase):
             svc.run(max_trades_sent=1)
         self.assertEqual(len(client.sent), 1)
         store = state.load_sent_trades()
-        self.assertIn("DownTest1", store.get("222", []))
+        self.assertTrue(any(e.get("g") == "DownTest" and e.get("k") == "sent"
+                            for e in store.get("222", [])))
 
     def test_run_falls_back_to_configured_cap(self):
         # UI passes max_trades_sent=None -> config cap must apply (was unlimited)
@@ -217,7 +218,7 @@ class TestTradeBot(_StableTmpTestCase):
     def test_run_file_based_cap_counts_history(self):
         # toggle on: sent_trades.json history counts toward max_trades_sent
         _seed_group()
-        state.save_sent_trades({"999": ["x", "y", "z"]})  # 3 historical, other user (dedup must not mask cap)
+        state.save_sent_trades({"999": ["DownTest1", "DownTest1", "DownTest1"]})  # 3 historical, other user (dedup must not mask cap)
 
         class TwoCopyClient(FakeClient):
             def iter_tradable_items(self, user_id):
@@ -241,7 +242,7 @@ class TestTradeBot(_StableTmpTestCase):
     def test_run_file_based_cap_off_ignores_history(self):
         # toggle off (default): same history does NOT count toward the cap
         _seed_group()
-        state.save_sent_trades({"999": ["x", "y", "z"]})
+        state.save_sent_trades({"999": ["DownTest1", "DownTest1", "DownTest1"]})
 
         class TwoCopyClient(FakeClient):
             def iter_tradable_items(self, user_id):
@@ -260,6 +261,44 @@ class TestTradeBot(_StableTmpTestCase):
              mock.patch.object(client, "fetch_cloud_v2_inventory", side_effect=inv):
             svc.run(max_trades_sent=3)
         self.assertEqual(len(client.sent), 2)  # cap counts only this run
+
+    def test_fingerprint_dedup_skips_matching_sig(self):
+        _seed_group()
+        svc, client = self._svc()
+        tt = svc.generate_trade_types()
+        sig = tt[0]["sig"]
+        svc.sent_trades = {"222": [{"f": sig, "g": "DownTest", "k": "sent", "t": 0.0}]}
+        svc.only_one_trade_per_tradegroup = False
+        cb = []
+        ok = svc.send_trade(222, "bob", {}, "DownTest1", tt,
+                            dry_run=True, status_cb=lambda k, d="": cb.append((k, d)))
+        self.assertFalse(ok)
+        self.assertEqual(cb, [("skipped", "already sent or skipped earlier")])
+
+    def test_fingerprint_dedup_edited_group_resends(self):
+        # an edited group gets a NEW fingerprint -> history no longer matches
+        _seed_group()
+        svc, client = self._svc()
+        tt = svc.generate_trade_types()
+        svc.sent_trades = {"222": [{"f": "ffffffffff"[:9] + ("0" if tt[0]["sig"][-1] != "0" else "1"),
+                                    "g": "DownTest", "k": "sent", "t": 0.0}]}
+        svc.only_one_trade_per_tradegroup = False
+        self.assertTrue(svc.send_trade(222, "bob", {}, "DownTest1", tt, dry_run=True))
+
+    def test_run_prunes_history_for_edited_or_deleted_groups(self):
+        _seed_group()
+        svc, client = self._svc()
+        sig = svc.generate_trade_types()[0]["sig"]
+        stale = sig[:-1] + ("0" if sig[-1] != "0" else "1")
+        state.save_sent_trades({
+            "222": [{"f": sig, "g": "DownTest", "k": "sent", "t": 0.0},
+                    {"f": stale, "g": "Gone", "k": "sent", "t": 0.0}],
+            "333": ["OldGroup"]})
+        with mock.patch.object(svc, "_get_raw_item_owners", return_value=[]):
+            svc.run(max_trades_sent=5)
+        store = state.load_sent_trades()
+        self.assertEqual(list(store.keys()), ["222"])
+        self.assertEqual(len(store["222"]), 1)
 
     def test_run_unlimited_when_config_cap_absent(self):
         _seed_group()

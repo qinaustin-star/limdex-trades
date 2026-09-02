@@ -701,9 +701,11 @@ async function jumpToLog(i){
 }
 async function pollSend(){
   const s = await (await fetch("/api/send/status")).json();
+  $("startBtn").disabled = !!s.running;
+  $("stopBtn").disabled = !s.running;
   if(!s.running){ const b=$("stopBtn"); if(b.textContent!=="Stop") b.textContent="Stop"; }
   $("sendStatus").textContent =
-    `${s.running?"RUNNING":"stopped"} | sent ${s.trades_sent??0}${s.summary?` | ${s.summary}`:""}${s.last_error?" | last error: "+s.last_error:""}`;
+    `${s.running?"RUNNING":"stopped"} | sent ${s.trades_sent??0} | 24h: ${s.trades_24h??0}/${s.cap_24h??100}${s.summary?` | ${s.summary}`:""}${s.last_error?" | last error: "+s.last_error:""}`;
   if(sendView === "cards") await renderJobs();
   else if(logPin === null){
     try{ renderWarning(await (await fetch("/api/send/jobs")).json()); }catch(e){}

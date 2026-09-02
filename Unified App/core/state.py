@@ -46,6 +46,18 @@ def load_sent_trades(path=None):
             return {}
         return data
     except json.JSONDecodeError as e:
+        bak = path + ".bak"
+        if os.path.exists(bak):
+            try:
+                with open(bak, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                if isinstance(data, dict):
+                    print(f"Warning: sent_trades.json corrupted ({e}); "
+                          f"recovered {sum(len(v) for v in data.values())} "
+                          f"entries from backup")
+                    return data
+            except (OSError, json.JSONDecodeError) as e2:
+                print(f"Warning: sent_trades.json.bak also unreadable ({e2})")
         print(f"Warning: could not parse sent_trades.json ({e}), starting fresh")
         return {}
 
@@ -54,8 +66,17 @@ def save_sent_trades(sent_trades, path=None):
     path = path or store_path(SENT_TRADES_FILE)
     for attempt in range(3):
         try:
-            with open(path, "w", encoding="utf-8") as f:
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(sent_trades, f, indent=2)
+            os.replace(tmp, path)
+            # .bak = byte-copy of the last successfully saved state, so a
+            # later external corruption of the main file is recoverable
+            try:
+                with open(path + ".bak", "w", encoding="utf-8") as f:
+                    f.write(json.dumps(sent_trades, indent=2))
+            except OSError:
+                pass
             total = sum(len(v) for v in sent_trades.values())
             print(f"Successfully saved {total} trades across {len(sent_trades)} users")
             return True
