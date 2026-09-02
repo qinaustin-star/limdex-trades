@@ -519,6 +519,13 @@ async function runCombo(){
   for(const v of Object.values(targets)){
     if(v.trim()!=="" && !/^\d+$/.test(v.trim())){ alert("Combo totals must be numbers"); return; }
   }
+  const num = k => { const v = targets[k].trim(); return v === "" ? null : Number(v); };
+  const n2 = num(2), n3 = num(3), n4 = num(4);
+  const odd = [];
+  if(n2 !== null && n3 !== null && n2 > n3) odd.push(`2-item total (${n2}) > 3-item total (${n3})`);
+  if(n2 !== null && n4 !== null && n2 > n4) odd.push(`2-item total (${n2}) > 4-item total (${n4})`);
+  if(n3 !== null && n4 !== null && n3 > n4) odd.push(`3-item total (${n3}) > 4-item total (${n4})`);
+  if(odd.length && !confirm("Odd combo targets:\n" + odd.join("\n") + "\n\nGenerate anyway?")) return;
   pendingAsset = null;
   clearTargets();
   $("targetModal").classList.remove("open");  // close instantly; generation runs below
