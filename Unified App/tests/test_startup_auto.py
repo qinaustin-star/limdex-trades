@@ -169,6 +169,17 @@ class TestCapWait(_StableTmpTestCase):
             svc._cells = self._cells(150)
             svc._calc_cap_wait(150, time.time())  # must not raise
 
+    def test_cap_fit_picks_largest_count_within_deadline(self):
+        svc = self._svc()
+        now = time.time()
+        for _ in range(99):
+            state.append_trade_log({"time": now - 100, "user": "x", "group": "g"})
+        with mock.patch.object(svc, "_cells_lock", threading.Lock()):
+            svc._cells = self._cells(5)
+            self.assertEqual(svc._cap_fit(5, 0.0), 1)    # only the first send fits now
+            self.assertEqual(svc._cap_fit(5, 86300), 5)  # full plan fits after the day wait
+            self.assertEqual(svc._cap_fit(0, 0.0), 0)
+
 
 class TestTradeLog(_StableTmpTestCase):
     def test_read_time_prune_drops_only_stale(self):
@@ -254,6 +265,17 @@ class TestWarningModal(_StableTmpTestCase):
         snap = svc.jobs_snapshot()
         self.assertEqual(snap["modal"]["kind"], "startup")
 
+    def test_snapshot_carries_cap_fit(self):
+        svc = self._svc()
+        svc._open_modal("startup", hold_wait_min=600, cap_fit=25)
+        self.assertEqual(svc.jobs_snapshot()["modal"]["cap_fit"], 25)
+
+    def test_cap_fit_attaches_to_open_modal(self):
+        svc = self._svc()
+        svc._open_modal("startup", hold_wait_min=600)
+        svc._open_modal("startup", cap_fit=7)
+        self.assertEqual(svc.jobs_snapshot()["modal"]["cap_fit"], 7)
+
 
 class TestRunAutoFlow(_StableTmpTestCase):
     def _svc(self):
@@ -316,6 +338,32 @@ class TestRunAutoFlow(_StableTmpTestCase):
             t.join(timeout=5)
         self.assertFalse(t.is_alive())
         slept.assert_not_called()
+        self.assertEqual(len(client.sent), 1)
+
+    def test_cap_fit_answer_starts_after_holds_with_reduced_cap(self):
+        _seed_group()
+        svc, client = self._svc()
+        svc.cfg["trading_limits"]["max_trades_sent"] = None  # start unlimited
+        inv = lambda uid: [{"uaid": "u-9", "ccid": "t-cc-1"}]
+        with mock.patch.object(svc, "_predict_hold_wait", return_value=1000 * 60.0), \
+             mock.patch.object(svc, "_get_raw_item_owners", return_value=OWNERS), \
+             mock.patch.object(client, "fetch_cloud_v2_inventory", side_effect=inv), \
+             mock.patch.object(svc, "_sleep_with_progress") as slept, \
+             mock.patch.object(svc, "_calc_cap_wait", return_value=0.0):
+            t = threading.Thread(target=svc.run, daemon=True)
+            t.start()
+            deadline = time.time() + 5
+            while not svc._modal_open() and time.time() < deadline:
+                time.sleep(0.02)
+            snap = svc.jobs_snapshot()["modal"]
+            self.assertIsNotNone(snap.get("cap_fit"))
+            # simulate the popup button: write the cap, then answer cap_fit
+            svc.cfg["trading_limits"]["max_trades_sent"] = snap["cap_fit"]
+            svc.resolve_modal("cap_fit")
+            t.join(timeout=5)
+        self.assertFalse(t.is_alive())
+        slept.assert_called_once()  # the HOLD wait still slept - cap_fit never skips it
+        self.assertAlmostEqual(slept.call_args[0][0], 1000 * 60.0, delta=1)
         self.assertEqual(len(client.sent), 1)
 
 

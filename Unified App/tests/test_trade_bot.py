@@ -179,6 +179,41 @@ class TestTradeBot(_StableTmpTestCase):
             svc.run(max_trades_sent=None)
         self.assertEqual(len(client.sent), 1)  # capped by config despite 2 candidates
 
+    def test_cap_change_mid_run_applies_live(self):
+        # the popup button rewrites the config mid-run; the running bot must
+        # pick it up (live cap) instead of using the __init__ snapshot
+        _seed_group()
+        owners = OWNERS + [{"user_id": 333, "username": "carl", "days_owned": 6.0,
+                            "last_online_days": 2.0, "uaid": "u-10"}]
+        svc_holder = {}
+
+        class TwoCopyClient(FakeClient):
+            def iter_tradable_items(self, user_id):
+                yield {"itemTarget": {"targetId": 50}, "collectibleItemInstanceId": "cc-1",
+                       "isOnHold": False}
+                yield {"itemTarget": {"targetId": 50}, "collectibleItemInstanceId": "cc-2",
+                       "isOnHold": False}
+
+            def execute_trade_send(self, payload, username, uid, ttype, record_sent,
+                                   record_skipped, ccid_labels=None):
+                r = super().execute_trade_send(payload, username, uid, ttype,
+                                               record_sent, record_skipped,
+                                               ccid_labels=ccid_labels)
+                svc_holder["svc"].cfg["trading_limits"]["max_trades_sent"] = 1
+                return r
+
+        client = TwoCopyClient()
+        svc = TradeBotService(client, {**CFG, "trading_limits": {**CFG["trading_limits"],
+                                                                 "max_trades_sent": 2}},
+                              log_fn=lambda m: None)
+        svc_holder["svc"] = svc
+        inv = lambda uid: [{"uaid": "u-9", "ccid": "t-cc-1"}] if uid == 222 \
+            else [{"uaid": "u-10", "ccid": "t-cc-2"}]
+        with mock.patch.object(svc, "_get_raw_item_owners", return_value=owners), \
+             mock.patch.object(client, "fetch_cloud_v2_inventory", side_effect=inv):
+            svc.run(max_trades_sent=None)
+        self.assertEqual(len(client.sent), 1)  # live cap flip stopped the run at 1
+
     def test_run_file_based_cap_counts_history(self):
         # toggle on: sent_trades.json history counts toward max_trades_sent
         _seed_group()

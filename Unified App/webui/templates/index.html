@@ -300,6 +300,7 @@ tr.row-excluded td { opacity:.4; }
     <h3 id="warnTitle">Startup warning</h3>
     <div class="field" id="warnBody" style="color:var(--muted);font-size:13px;line-height:1.6"></div>
     <div class="row" style="justify-content:flex-end;margin:0">
+      <button class="btn btn-ok" id="warnCapBtn" style="display:none" onclick="capFitAnswer()"></button>
       <button class="btn btn-ok" onclick="answerWarning('proceed')">Start anyway</button>
       <button class="btn btn-ghost" id="warnWaitBtn" onclick="answerWarning('wait')">Wait it out</button>
       <button class="btn btn-warn" onclick="answerWarning('cancel')">Cancel</button>
@@ -785,6 +786,7 @@ function fmtWait(min){
   const m = Math.round(min);
   return m >= 60 ? `${Math.floor(m/60)}h ${m%60}m` : `${m}m`;
 }
+let warnCapFit = null;
 function renderWarning(j){
   const m = j && j.modal;
   if(m){
@@ -792,15 +794,35 @@ function renderWarning(j){
       $("warnTitle").textContent = "Long startup wait";
       $("warnBody").innerHTML =
         `Hold wait: ${m.hold_wait_min == null ? "none" : fmtWait(m.hold_wait_min)}<br>` +
-        `24h trade cap wait: ${fmtWait(m.cap_wait_min)}<br><br>` +
+        `24h trade cap wait: ${m.cap_wait_min == null ? "none" : fmtWait(m.cap_wait_min)}<br><br>` +
         `Final wait is the larger of the two.`;
+      warnCapFit = m.cap_fit;
+      if(warnCapFit != null){
+        const afterHolds = (m.hold_wait_min || 0) > 0;
+        $("warnCapBtn").style.display = "";
+        $("warnCapBtn").textContent = afterHolds
+          ? `Send up to ${warnCapFit} when holds clear`
+          : `Send up to ${warnCapFit} now`;
+      } else {
+        $("warnCapBtn").style.display = "none";
+      }
     } else {
       $("warnTitle").textContent = "Items still on hold";
       $("warnBody").innerHTML = "Held copies are still on hold at the predicted clear time.";
+      $("warnCapBtn").style.display = "none";
     }
     $("warnWaitBtn").style.display = m.can_wait ? "" : "none";
   }
   if(!!m !== warnShown){ $("warnModal").classList.toggle("open", !!m); warnShown = !!m; }
+}
+async function capFitAnswer(){
+  // sets the cap in the config (the running bot re-reads it live), then
+  // answers the popup - the hold wait is NOT skipped
+  try{
+    await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({trading_limits:{max_trades_sent:warnCapFit}})});
+  }catch(e){}
+  answerWarning("cap_fit");
 }
 async function answerWarning(a){
   try{ await fetch("/api/send/hold-warning",{method:"POST",headers:{"Content-Type":"application/json"},
