@@ -50,7 +50,8 @@
     .cimg img { width:80%; height:80%; object-fit:contain; display:none; }
     .cimg img.on { display:block; }
     .ph { font-size:34px; color:var(--muted); }
-    .cbadge { position:absolute; top:6px; left:6px; font-size:15px; line-height:1; font-family:inherit; filter:drop-shadow(0 1px 2px rgba(0,0,0,.7)); pointer-events:none; }
+    .cbadge { position:absolute; top:6px; left:6px; font-size:12px; line-height:1; font-family:inherit; filter:drop-shadow(0 1px 2px rgba(0,0,0,.7)); pointer-events:none; }
+    .cbadge.hold { left:auto; right:6px; }
     .iclock { width:11px; height:11px; margin-left:2px; vertical-align:-1px; }
     .iclock circle, .iclock path { stroke:#fff; stroke-width:2.2; fill:none; stroke-linecap:round; }
     .card.allheld { opacity:.5; }
@@ -343,6 +344,7 @@ tr.row-excluded td { opacity:.4; }
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
+const iclockSVG = '<svg class="iclock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>';
 const state = { gate:[], inv:[], results:[], queue:[], pollTimer:null };
 let pendingAsset = null;
 function numOnly(e){
@@ -389,7 +391,7 @@ function cardHTML(i, onclickExpr, extraClass=""){
       <div class="cimg">
         ${i.image_url?`<img alt="" src="${esc(i.image_url)}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:''}
         <div class="ph">&#127913;</div>
-        ${i.is_on_hold?'<div class="cbadge" title="On hold">&#128336;</div>':''}
+        ${i.is_on_hold?`<div class="cbadge hold" title="On hold">${iclockSVG}</div>`:''}
         <div class="ckmark"><svg viewBox="0 0 12 12"><path d="M1.5 6l3 3 6-6" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
       </div>
       <div class="cbody">
@@ -461,7 +463,7 @@ function renderCards(){
     const first = copies[0];
     const sel = copies.some(c=>c.selected);
     const held = copies.filter(c=>c.is_on_hold).length;
-    const badge = `<div class="cbadge" title="${copies.length} ${copies.length===1?"copy":"copies"}${held?`, ${held} on hold`:""}">&#215;${copies.length}${held?'<svg class="iclock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>':""}</div>`;
+    const badge = `${copies.length>1?`<div class="cbadge" title="${copies.length} copies">${copies.length}x</div>`:""}${held?`<div class="cbadge hold" title="${held} on hold">${held}x${iclockSVG}</div>`:""}`;
     return `
     <div class="card ${sel?'selected':''} ${held===copies.length?'allheld':''}" data-asset="${esc(asset)}" onclick="toggleSel('${esc(asset)}',this)">
       <div class="cimg">
