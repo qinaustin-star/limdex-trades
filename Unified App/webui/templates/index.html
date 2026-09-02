@@ -768,10 +768,12 @@ async function renderJobs(){
       </div>
     </div>`;
   });
-  // 5-cell window: [previous, current, next 3] - current = the "active" cell
+  // 5-cell window: [previous, current, next 3] - current = active cell,
+  // else first queued (keeps the window parked during between-user waits)
   const activeIndex = j.cells.findIndex(c=>c.state==="active");
+  const anchor = activeIndex >= 0 ? activeIndex : j.cells.findIndex(c=>c.state==="queued");
   let from = 0, to = Math.min(cards.length, 5);
-  if(activeIndex >= 0){ from = Math.max(0, activeIndex-1); to = Math.min(cards.length, from+5); }
+  if(anchor >= 0){ from = Math.max(0, anchor-1); to = Math.min(cards.length, from+5); }
   grid.innerHTML = cards.slice(from,to).join("")
     + (cards.length>5 ? `<div class="thint" style="grid-column:1/-1">${from+1}–${to} of ${cards.length} users</div>` : "");
 }
