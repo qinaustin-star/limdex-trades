@@ -403,12 +403,13 @@ async function loadInventory(opts){
   if(list===null) return;
   const prev = new Map(state.inv.map(i=>[String(i.asset_id), i]));
   const prevVal = new Map(state.inv.map(i=>[String(i.asset_id), i.value_typed||""]));
+  const prevSel = new Set(state.inv.filter(i=>i.selected).map(i=>String(i.asset_id)));
   state.inv = list.map((i,idx)=>({
     idx, asset_id:i.asset_id, name:i.name, acronym:i.acronym||"", rap:i.rap, value:i.value,
     ccid:i.ccid, serial_number:i.serial_number, is_on_hold:i.is_on_hold,
     upgrade_excluded:!!i.upgrade_excluded, hard_excluded:!!i.hard_excluded,
     image_url:i.image_url||"", value_typed:prevVal.get(String(i.asset_id))||"",
-    selected:false
+    selected:prevSel.has(String(i.asset_id))
   }));
   if(!state.inv.length && !quiet){ alert("No tradable instances returned - nothing to work with."); }
 }
