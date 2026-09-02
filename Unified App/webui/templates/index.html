@@ -921,16 +921,17 @@ async function confirmSaveModal(){
   if(saveMode === "rename") openLoadModal();
 }
 async function openLoadModal(){
-  $("loadMsg").textContent = "";
-  let saves = [];
+  $("loadMsg").textContent = "Loading…";
+  $("saveSel").innerHTML = "<option value=''>…</option>";
+  $("loadOverlay").classList.add("open");
   try {
     const r = await fetch("/api/saves");
-    saves = (await r.json()).saves || [];
+    const saves = (await r.json()).saves || [];
+    $("saveSel").innerHTML = saves.map(s=>
+      `<option value="${esc(s.name)}">${esc(s.name)}${s.generated?` (${s.generated} trade${s.generated===1?"":"s"})`:""}</option>`).join("")
+      || "<option value=''>No saves yet</option>";
+    $("loadMsg").textContent = "";
   } catch(e){ $("loadMsg").textContent = "Load failed: "+e; }
-  $("saveSel").innerHTML = saves.map(s=>
-    `<option value="${esc(s.name)}">${esc(s.name)}${s.generated?` (${s.generated} trade${s.generated===1?"":"s"})`:""}</option>`).join("")
-    || "<option value=''>No saves yet</option>";
-  $("loadOverlay").classList.add("open");
 }
 function closeLoadModal(){ $("loadOverlay").classList.remove("open"); }
 function renameSave(){ const n = $("saveSel").value; if(n) openSaveModal("rename", n); }
