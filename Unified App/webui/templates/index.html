@@ -175,11 +175,10 @@ tr.row-excluded td { opacity:.4; }
 <body>
 <header>
   <h1>Unified App</h1>
-  <span class="hint">v0904.2</span>
   <div class="steps" id="steps"></div>
   <span class="hint" id="genCount" style="margin-left:auto"></span>
   <button class="btn btn-ghost" onclick="openSaveModal()" title="Save current item values"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg> Save</button>
-  <button class="btn btn-ghost" onclick="document.title='LOAD CLICKED';openLoadModal()" title="Load a saved setup"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg> Load</button>
+  <button class="btn btn-ghost" onclick="openLoadModal()" title="Load a saved setup"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg> Load</button>
   <button class="btn btn-ghost" onclick="openSettings()" title="Edit config">&#9881; Settings</button>
 </header>
 <main>
@@ -344,7 +343,6 @@ tr.row-excluded td { opacity:.4; }
 
 <script>
 "use strict";
-window.onerror = function(msg, src, line){ alert("JS error: "+msg+" @ line "+line); };
 const $ = id => document.getElementById(id);
 const iclockSVG = '<svg class="iclock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>';
 const state = { gate:[], inv:[], results:[], queue:[], pollTimer:null };
@@ -559,7 +557,7 @@ async function runCombo(){
   if(n2 !== null && n3 !== null && n2 > n3) odd.push(`2-item total (${n2}) > 3-item total (${n3})`);
   if(n2 !== null && n4 !== null && n2 > n4) odd.push(`2-item total (${n2}) > 4-item total (${n4})`);
   if(n3 !== null && n4 !== null && n3 > n4) odd.push(`3-item total (${n3}) > 4-item total (${n4})`);
-  if(odd.length && !confirm("Odd combo targets:\n" + odd.join("\n") + "\n\nGenerate anyway?")) return;
+  if(odd.length && !(await askOk("Odd combo targets:\n" + odd.join("\n") + "\n\nGenerate anyway?", "Generate"))) return;
   pendingAsset = null;
   clearTargets();
   $("targetModal").classList.remove("open");  // close instantly; generation runs below
@@ -714,7 +712,7 @@ async function startSend(){
   if(!state.pollTimer) state.pollTimer = setInterval(pollSend, 1000);
 }
 async function clearSentTrades(){
-  if(!confirm("Delete sent_trades.json? Clears the trade history used for session dedup.")) return;
+  if(!(await askOk("Delete sent_trades.json? Clears the trade history used for session dedup.", "Delete"))) return;
   try{
     const r = await fetch("/api/sent-trades/clear",{method:"POST"});
     if(!r.ok){ alert((await r.json()).error||"delete failed"); return; }
@@ -926,8 +924,6 @@ async function openLoadModal(){
   $("loadMsg").textContent = "Loading…";
   $("saveSel").innerHTML = "<option value=''>…</option>";
   $("loadOverlay").classList.add("open");
-  $("loadOverlay").style.display = "flex";
-  document.title = "LOAD POPUP OPEN";
   try {
     const r = await fetch("/api/saves");
     const saves = (await r.json()).saves || [];
@@ -937,15 +933,38 @@ async function openLoadModal(){
     $("loadMsg").textContent = "";
   } catch(e){ $("loadMsg").textContent = "Load failed: "+e; }
 }
-function closeLoadModal(){
-  $("loadOverlay").classList.remove("open");
-  $("loadOverlay").style.display = "";
-  document.title = "Unified App";
+/* in-app confirm dialog (window.confirm is dead in the embedded browser) */
+function appConfirm(msg, buttons){
+  return new Promise(resolve=>{
+    const back = document.createElement("div");
+    back.className = "modal-back open";
+    back.innerHTML =
+      `<div class="modal" style="width:auto;max-width:420px">
+         <p style="white-space:pre-line;margin:0">${esc(msg)}</p>
+         <div class="row" style="justify-content:flex-end;margin-top:14px"></div>
+       </div>`;
+    const row = back.querySelector(".row");
+    let done = false;
+    const finish = v => { if(done) return; done = true; back.remove(); resolve(v); };
+    for(const b of buttons){
+      const el = document.createElement("button");
+      el.className = "btn " + (b.cls || "btn-ghost");
+      el.textContent = b.label;
+      el.onclick = () => finish(b.value);
+      row.appendChild(el);
+    }
+    back.onclick = e => { if(e.target === back) finish(null); };
+    document.body.appendChild(back);
+  });
 }
+const askOk = (msg, okLabel="OK") =>
+  appConfirm(msg, [{label:"Cancel", value:false},{label:okLabel, value:true, cls:"btn-ok"}]);
+
+function closeLoadModal(){ $("loadOverlay").classList.remove("open"); }
 function renameSave(){ const n = $("saveSel").value; if(n) openSaveModal("rename", n); }
 async function deleteSave(){
   const name = $("saveSel").value;
-  if(!name || !confirm(`Delete save "${name}"?`)) return;
+  if(!name || !(await askOk(`Delete save "${name}"?`, "Delete"))) return;
   try { await fetch(`/api/saves/${encodeURIComponent(name)}`,{method:"DELETE"}); } catch(e){ return; }
   openLoadModal();
 }
@@ -962,12 +981,17 @@ async function applySave(){
   const cur = new Set(state.inv.map(i=>String(i.asset_id)));
   const ids = Object.keys(assets);
   const missing = ids.filter(a=>!cur.has(a));
-  if(missing.length && !confirm(`${missing.length} of ${ids.length} items from this save are no longer in your inventory. Apply the rest anyway?`)){
-    if(confirm(`Delete save "${name}" instead?`)){
+  if(missing.length){
+    const choice = await appConfirm(
+      `${missing.length} of ${ids.length} items from this save are no longer in your inventory.\nApply the rest anyway?`,
+      [{label:"Delete save", value:"delete", cls:"btn-warn"},
+       {label:"Cancel", value:null},
+       {label:"Apply anyway", value:"apply", cls:"btn-ok"}]);
+    if(choice === "delete"){
       try { await fetch(`/api/saves/${encodeURIComponent(name)}`,{method:"DELETE"}); } catch(e){}
       openLoadModal();
     }
-    return;
+    if(choice !== "apply") return;
   }
   const byId = new Map(state.inv.map(i=>[String(i.asset_id), i]));
   for(const [a,v] of Object.entries(assets)){
@@ -976,6 +1000,11 @@ async function applySave(){
   }
   closeLoadModal();
   renderInv(); renderCards();
+  const applied = ids.filter(a=>byId.has(a)).length;
+  $("genCount").textContent =
+    `Loaded "${name}" — ${applied} value${applied===1?"":"s"} applied` +
+    (missing.length?`, ${missing.length} not in inventory`:"");
+  setTimeout(updateGenCount, 3000);
 }
 
 /* ---- settings editor ---- */
