@@ -31,6 +31,7 @@
     .btn { padding:8px 18px; border:none; border-radius:5px; font-family:var(--sans);
            font-size:13px; font-weight:600; cursor:pointer; transition:background .15s,opacity .15s; }
     .btn:disabled { opacity:.4; cursor:not-allowed; }
+    input:disabled, select:disabled { opacity:.5; cursor:not-allowed; }
     .btn-primary { background:var(--accent); color:#fff; }
     .btn-primary:hover:not(:disabled) { background:var(--accent2); }
     .btn-ok { background:var(--ok); color:#fff; }
@@ -276,7 +277,7 @@ tr.row-excluded td { opacity:.4; }
   <div class="modal">
     <h3 id="saveModalTitle">Save setup</h3>
     <div class="field" id="saveExistingWrap"><span>Replace an existing save</span>
-      <select id="saveExistingSel" style="width:100%" onchange="pickExistingSave(this)"><option value="">(new file — type a name)</option></select></div>
+      <select id="saveExistingSel" style="width:100%" onchange="pickExistingSave(this)"><option value="">(none)</option></select></div>
     <div class="field"><span>Name</span><input type="text" id="saveNameInput" onkeydown="if(event.key==='Enter')confirmSaveModal()" /></div>
     <div class="hint" id="saveMsg"></div>
     <div class="row" style="justify-content:flex-end;margin:0">
@@ -551,11 +552,13 @@ function setGenBusy(b){
     const el = $(id); if(el) el.disabled = b;
   }
 }
-/* right-click a downgrade cell: view/re-run its combo popup without toggling selection */
+/* right-click a SELECTED downgrade cell: view/re-run its combo popup without toggling selection */
 function comboFor(asset){
+  const copies = state.inv.filter(c=>String(c.asset_id)===asset);
+  if(!copies.some(c=>c.selected)) return;
   comboView = true;
   pendingAsset = asset;
-  const t = comboTargetsByItem[String(asset)] || comboTargets;
+  const t = comboTargetsByItem[String(asset)] || {2:"",3:"",4:""};
   $("t2").value = t[2] ?? "";
   $("t3").value = t[3] ?? "";
   $("t4").value = t[4] ?? "";
@@ -917,24 +920,26 @@ function openSaveModal(mode, src){
   saveMode = mode || "save"; renameSrc = src || null;
   $("saveModalTitle").textContent = saveMode === "rename" ? "Rename save" : "Save setup";
   $("saveModalOk").textContent = saveMode === "rename" ? "Rename" : "Save";
+  $("saveNameInput").disabled = false;
   $("saveNameInput").value = src || "";
   $("saveMsg").textContent = "";
   const wrap = $("saveExistingWrap");
   wrap.style.display = saveMode === "rename" ? "none" : "";
   if(saveMode !== "rename"){
-    $("saveExistingSel").innerHTML = "<option value=''>(new file — type a name)</option>";
+    $("saveExistingSel").innerHTML = "<option value=''>(none)</option>";
     fetch("/api/saves").then(r=>r.json()).then(d=>{
-      const cur = $("saveNameInput").value;
       $("saveExistingSel").innerHTML =
-        "<option value=''></option><option value=''>(new file — type a name)</option>" +
-        (d.saves || []).map(s=>`<option value="${esc(s.name)}"${s.name===cur?" selected":""}>${esc(s.name)}</option>`).join("");
+        "<option value=''>(none)</option>" +
+        (d.saves || []).map(s=>`<option value="${esc(s.name)}"${s.name===$("saveNameInput").value?" selected":""}>${esc(s.name)}</option>`).join("");
     }).catch(()=>{});
   }
   $("saveOverlay").classList.add("open");
   $("saveNameInput").focus();
 }
 function pickExistingSave(sel){
-  if(sel.value) $("saveNameInput").value = sel.value;
+  const inp = $("saveNameInput");
+  if(sel.value){ inp.value = sel.value; inp.disabled = true; }
+  else { inp.disabled = false; }
 }
 function closeSaveModal(){ $("saveOverlay").classList.remove("open"); }
 async function confirmSaveModal(){
