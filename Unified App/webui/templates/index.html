@@ -175,10 +175,11 @@ tr.row-excluded td { opacity:.4; }
 <body>
 <header>
   <h1>Unified App</h1>
+  <span class="hint">v0904.2</span>
   <div class="steps" id="steps"></div>
   <span class="hint" id="genCount" style="margin-left:auto"></span>
   <button class="btn btn-ghost" onclick="openSaveModal()" title="Save current item values"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg> Save</button>
-  <button class="btn btn-ghost" onclick="openLoadModal()" title="Load a saved setup"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg> Load</button>
+  <button class="btn btn-ghost" onclick="document.title='LOAD CLICKED';openLoadModal()" title="Load a saved setup"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg> Load</button>
   <button class="btn btn-ghost" onclick="openSettings()" title="Edit config">&#9881; Settings</button>
 </header>
 <main>
@@ -343,6 +344,7 @@ tr.row-excluded td { opacity:.4; }
 
 <script>
 "use strict";
+window.onerror = function(msg, src, line){ alert("JS error: "+msg+" @ line "+line); };
 const $ = id => document.getElementById(id);
 const iclockSVG = '<svg class="iclock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>';
 const state = { gate:[], inv:[], results:[], queue:[], pollTimer:null };
@@ -924,6 +926,8 @@ async function openLoadModal(){
   $("loadMsg").textContent = "Loading…";
   $("saveSel").innerHTML = "<option value=''>…</option>";
   $("loadOverlay").classList.add("open");
+  $("loadOverlay").style.display = "flex";
+  document.title = "LOAD POPUP OPEN";
   try {
     const r = await fetch("/api/saves");
     const saves = (await r.json()).saves || [];
@@ -933,7 +937,11 @@ async function openLoadModal(){
     $("loadMsg").textContent = "";
   } catch(e){ $("loadMsg").textContent = "Load failed: "+e; }
 }
-function closeLoadModal(){ $("loadOverlay").classList.remove("open"); }
+function closeLoadModal(){
+  $("loadOverlay").classList.remove("open");
+  $("loadOverlay").style.display = "";
+  document.title = "Unified App";
+}
 function renameSave(){ const n = $("saveSel").value; if(n) openSaveModal("rename", n); }
 async function deleteSave(){
   const name = $("saveSel").value;

@@ -11,7 +11,7 @@ import time
 import threading
 from collections import Counter
 
-from flask import Flask, jsonify, request, render_template, Response
+from flask import Flask, jsonify, request, render_template, Response, make_response
 
 from core import config as core_config
 from core import state
@@ -143,7 +143,9 @@ def create_app():
 
     @app.get("/")
     def index():
-        return render_template("index.html")
+        resp = make_response(render_template("index.html"))
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
 
     # ---- config ----
     @app.get("/api/config")
