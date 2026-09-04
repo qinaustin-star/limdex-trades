@@ -469,7 +469,7 @@ function renderCards(){
     const held = copies.filter(c=>c.is_on_hold).length;
     const badge = `${copies.length>1?`<div class="cbadge" title="${copies.length} copies">${copies.length}x</div>`:""}${held?`<div class="cbadge hold" title="${held} on hold">${held}x${iclockSVG}</div>`:""}`;
     return `
-    <div class="card ${sel?'selected':''} ${held===copies.length?'allheld':''}" data-asset="${esc(asset)}" onclick="toggleSel('${esc(asset)}',this)">
+    <div class="card ${sel?'selected':''} ${held===copies.length?'allheld':''}" data-asset="${esc(asset)}" onclick="toggleSel('${esc(asset)}',this)" oncontextmenu="comboFor('${esc(asset)}');return false;">
       <div class="cimg">
         ${first.image_url?`<img alt="" src="${esc(first.image_url)}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:''}
         <div class="ph">&#127913;</div>
@@ -545,6 +545,14 @@ function setGenBusy(b){
   for(const id of ["comboGenBtn","upgradeBtn"]){
     const el = $(id); if(el) el.disabled = b;
   }
+}
+/* right-click a downgrade cell: view/re-run its combo popup without toggling selection */
+function comboFor(asset){
+  pendingAsset = asset;
+  $("t2").value = comboTargets[2] ?? "";
+  $("t3").value = comboTargets[3] ?? "";
+  $("t4").value = comboTargets[4] ?? "";
+  $("targetModal").classList.add("open");
 }
 async function runCombo(){
   if(pendingAsset === null){ alert("Click an item first"); return; }
@@ -922,8 +930,8 @@ async function confirmSaveModal(){
       const selected = [...new Set(state.inv.filter(i=>i.selected).map(i=>String(i.asset_id)))];
       const upgrade_excluded = state.inv.filter(i=>i.upgrade_excluded && i.ccid).map(i=>i.ccid);
       r = await fetch("/api/saves",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({name, data:{version:2, created:Date.now(), assets, combo_targets,
-          selected, upgrade_excluded, generated:state.results.length}})});
+        body:JSON.stringify({name, data:{version:3, created:Date.now(), assets, combo_targets,
+          selected, upgrade_excluded, results:state.results, generated:state.results.length}})});
     }
     if(!r.ok){ $("saveMsg").textContent = `Failed (HTTP ${r.status}).`; return; }
   } catch(e){ $("saveMsg").textContent = "Failed: "+e; return; }
@@ -1037,7 +1045,11 @@ async function applySave(){
     comboTargets = {2:$("t2").value, 3:$("t3").value, 4:$("t4").value};
   }
   closeLoadModal();
+  const hasResults = Array.isArray(data.results);
+  if(hasResults) state.results = data.results;
   renderInv(); renderCards();
+  if(hasResults && $("v3").classList.contains("active")) renderReview();
+  updateGenCount();
   show(1);
   const applied = ids.filter(a=>byId.has(a) && String(assets[a]).trim()!=="").length;
   const selCount = new Set(state.inv.filter(i=>i.selected).map(i=>String(i.asset_id))).size;
@@ -1045,6 +1057,7 @@ async function applySave(){
   $("genCount").textContent =
     `Loaded "${name}" — ${applied} override${applied===1?"":"s"}` +
     (hasSel?`, ${selCount} selected`:"") + (hasExcl?`, ${blackCount} blacklisted`:"") +
+    (hasResults?`, ${state.results.length} trade${state.results.length===1?"":"s"}`:"") +
     (missing.length?`, ${missing.length} not in inventory`:"");
   setTimeout(updateGenCount, 3000);
 }
