@@ -27,6 +27,7 @@
     .view { display:none; } .view.active { display:block; }
     h2 { font-size:16px; margin-bottom:14px; color:var(--text); }
     .hint { color:var(--muted); font-size:13px; margin-bottom:14px; }
+    #genCount { margin-bottom:0; }
     .btn { padding:8px 18px; border:none; border-radius:5px; font-family:var(--sans);
            font-size:13px; font-weight:600; cursor:pointer; transition:background .15s,opacity .15s; }
     .btn:disabled { opacity:.4; cursor:not-allowed; }
@@ -912,8 +913,12 @@ async function confirmSaveModal(){
     } else {
       const assets = {};
       for(const i of state.inv) assets[String(i.asset_id)] = i.value_typed || "";
+      const combo_targets = {2:$("t2").value, 3:$("t3").value, 4:$("t4").value};
+      const selected = [...new Set(state.inv.filter(i=>i.selected).map(i=>String(i.asset_id)))];
+      const upgrade_excluded = state.inv.filter(i=>i.upgrade_excluded && i.ccid).map(i=>i.ccid);
       r = await fetch("/api/saves",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({name, data:{version:1, created:Date.now(), assets, generated:state.results.length}})});
+        body:JSON.stringify({name, data:{version:2, created:Date.now(), assets, combo_targets,
+          selected, upgrade_excluded, generated:state.results.length}})});
     }
     if(!r.ok){ $("saveMsg").textContent = `Failed (HTTP ${r.status}).`; return; }
   } catch(e){ $("saveMsg").textContent = "Failed: "+e; return; }
@@ -998,11 +1003,42 @@ async function applySave(){
     const it = byId.get(a);
     if(it) it.value_typed = v;
   }
+  // v1 saves carry values only - selection/blacklist/targets untouched for those
+  const hasTargets = !!data.combo_targets;
+  const hasSel = Array.isArray(data.selected);
+  const hasExcl = Array.isArray(data.upgrade_excluded);
+  if(hasTargets) clearTargets();
+  if(hasSel) for(const i of state.inv) i.selected = false;
+  if(hasExcl){
+    const exclSet = new Set(data.upgrade_excluded);
+    const reInclude = state.inv.filter(i=>i.upgrade_excluded && !exclSet.has(i.ccid)).map(i=>i.ccid);
+    const reExclude = state.inv.filter(i=>!i.upgrade_excluded && exclSet.has(i.ccid)).map(i=>i.ccid);
+    for(const ccid of reInclude.concat(reExclude)){
+      try {
+        await fetch("/api/gate/exclusion",{method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({ccids:[ccid],excluded:exclSet.has(ccid),scope:"upgrade"})});
+      } catch(e){}
+    }
+    for(const i of state.inv) if(i.ccid) i.upgrade_excluded = exclSet.has(i.ccid);
+  }
+  if(hasSel){
+    const selSet = new Set(data.selected);
+    for(const i of state.inv) i.selected = selSet.has(String(i.asset_id));
+  }
+  if(hasTargets){
+    $("t2").value = data.combo_targets[2] ?? "";
+    $("t3").value = data.combo_targets[3] ?? "";
+    $("t4").value = data.combo_targets[4] ?? "";
+  }
   closeLoadModal();
   renderInv(); renderCards();
+  show(1);
   const applied = ids.filter(a=>byId.has(a)).length;
+  const selCount = new Set(state.inv.filter(i=>i.selected).map(i=>String(i.asset_id))).size;
+  const blackCount = state.inv.filter(i=>i.upgrade_excluded).length;
   $("genCount").textContent =
-    `Loaded "${name}" — ${applied} value${applied===1?"":"s"} applied` +
+    `Loaded "${name}" — ${applied} override${applied===1?"":"s"}` +
+    (hasSel?`, ${selCount} selected`:"") + (hasExcl?`, ${blackCount} blacklisted`:"") +
     (missing.length?`, ${missing.length} not in inventory`:"");
   setTimeout(updateGenCount, 3000);
 }
