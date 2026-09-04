@@ -275,6 +275,8 @@ tr.row-excluded td { opacity:.4; }
 <div class="modal-back" id="saveOverlay">
   <div class="modal">
     <h3 id="saveModalTitle">Save setup</h3>
+    <div class="field" id="saveExistingWrap"><span>Replace an existing save</span>
+      <select id="saveExistingSel" style="width:100%" onchange="pickExistingSave(this)"><option value="">(new file — type a name)</option></select></div>
     <div class="field"><span>Name</span><input type="text" id="saveNameInput" onkeydown="if(event.key==='Enter')confirmSaveModal()" /></div>
     <div class="hint" id="saveMsg"></div>
     <div class="row" style="justify-content:flex-end;margin:0">
@@ -351,6 +353,8 @@ const iclockSVG = '<svg class="iclock" viewBox="0 0 24 24"><circle cx="12" cy="1
 const state = { gate:[], inv:[], results:[], queue:[], pollTimer:null };
 let pendingAsset = null;
 let comboTargets = {2:"",3:"",4:""}; // last GENERATED totals (inputs clear per item)
+let comboTargetsByItem = {}; // per-anchor last totals (right-click popup prefill)
+let comboView = false; // right-click popup: Cancel must NOT deselect the item
 function numOnly(e){
   return /^[0-9]$/.test(e.key) || ["Backspace","Delete","ArrowLeft","ArrowRight","Tab"].includes(e.key);
 }
@@ -501,11 +505,12 @@ function clearTargets(){
   $("t2").value = ""; $("t3").value = ""; $("t4").value = "";
 }
 function closeTargets(){
-  if(pendingAsset !== null){
+  if(!comboView && pendingAsset !== null){
     for(const c of state.inv) if(String(c.asset_id)===pendingAsset) c.selected = false;
     pendingAsset = null;
     renderCards();
   }
+  comboView = false;
   clearTargets();
   $("targetModal").classList.remove("open");
 }
@@ -548,10 +553,12 @@ function setGenBusy(b){
 }
 /* right-click a downgrade cell: view/re-run its combo popup without toggling selection */
 function comboFor(asset){
+  comboView = true;
   pendingAsset = asset;
-  $("t2").value = comboTargets[2] ?? "";
-  $("t3").value = comboTargets[3] ?? "";
-  $("t4").value = comboTargets[4] ?? "";
+  const t = comboTargetsByItem[String(asset)] || comboTargets;
+  $("t2").value = t[2] ?? "";
+  $("t3").value = t[3] ?? "";
+  $("t4").value = t[4] ?? "";
   $("targetModal").classList.add("open");
 }
 async function runCombo(){
@@ -561,6 +568,7 @@ async function runCombo(){
   const anchorName = (state.inv.find(i=>String(i.asset_id)===String(anchor))||{}).name || "item";
   const targets = {2:$("t2").value,3:$("t3").value,4:$("t4").value};
   comboTargets = {...targets};
+  comboTargetsByItem[String(anchor)] = {...targets};
   for(const v of Object.values(targets)){
     if(v.trim()!=="" && !/^\d+$/.test(v.trim())){ alert("Combo totals must be numbers"); return; }
   }
@@ -572,6 +580,7 @@ async function runCombo(){
   if(n3 !== null && n4 !== null && n3 > n4) odd.push(`3-item total (${n3}) > 4-item total (${n4})`);
   if(odd.length && !(await askOk("Odd combo targets:\n" + odd.join("\n") + "\n\nGenerate anyway?", "Generate"))) return;
   pendingAsset = null;
+  comboView = false;
   clearTargets();
   $("targetModal").classList.remove("open");  // close instantly; generation runs below
   genBusy = true; setGenBusy(true);
@@ -910,8 +919,22 @@ function openSaveModal(mode, src){
   $("saveModalOk").textContent = saveMode === "rename" ? "Rename" : "Save";
   $("saveNameInput").value = src || "";
   $("saveMsg").textContent = "";
+  const wrap = $("saveExistingWrap");
+  wrap.style.display = saveMode === "rename" ? "none" : "";
+  if(saveMode !== "rename"){
+    $("saveExistingSel").innerHTML = "<option value=''>(new file — type a name)</option>";
+    fetch("/api/saves").then(r=>r.json()).then(d=>{
+      const cur = $("saveNameInput").value;
+      $("saveExistingSel").innerHTML =
+        "<option value=''></option><option value=''>(new file — type a name)</option>" +
+        (d.saves || []).map(s=>`<option value="${esc(s.name)}"${s.name===cur?" selected":""}>${esc(s.name)}</option>`).join("");
+    }).catch(()=>{});
+  }
   $("saveOverlay").classList.add("open");
   $("saveNameInput").focus();
+}
+function pickExistingSave(sel){
+  if(sel.value) $("saveNameInput").value = sel.value;
 }
 function closeSaveModal(){ $("saveOverlay").classList.remove("open"); }
 async function confirmSaveModal(){
@@ -931,7 +954,8 @@ async function confirmSaveModal(){
       const upgrade_excluded = state.inv.filter(i=>i.upgrade_excluded && i.ccid).map(i=>i.ccid);
       r = await fetch("/api/saves",{method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({name, data:{version:3, created:Date.now(), assets, combo_targets,
-          selected, upgrade_excluded, results:state.results, generated:state.results.length}})});
+          combo_targets_by_item:comboTargetsByItem, selected, upgrade_excluded,
+          results:state.results, generated:state.results.length}})});
     }
     if(!r.ok){ $("saveMsg").textContent = `Failed (HTTP ${r.status}).`; return; }
   } catch(e){ $("saveMsg").textContent = "Failed: "+e; return; }
@@ -1043,6 +1067,9 @@ async function applySave(){
     $("t3").value = data.combo_targets[3] ?? "";
     $("t4").value = data.combo_targets[4] ?? "";
     comboTargets = {2:$("t2").value, 3:$("t3").value, 4:$("t4").value};
+  }
+  if(data.combo_targets_by_item && typeof data.combo_targets_by_item === "object"){
+    comboTargetsByItem = data.combo_targets_by_item;
   }
   closeLoadModal();
   const hasResults = Array.isArray(data.results);
