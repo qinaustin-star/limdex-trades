@@ -1026,12 +1026,22 @@ async function openLoadModal(){
   $("loadOverlay").classList.add("open");
   try {
     const r = await fetch("/api/saves");
-    const saves = (await r.json()).saves || [];
-    $("saveSel").innerHTML = saves.map(s=>
-      `<option value="${esc(s.name)}">${esc(s.name)}${s.generated?` (${s.generated} trade${s.generated===1?"":"s"})`:""}</option>`).join("")
-      || "<option value=''>No saves yet</option>";
+    const saves = ((await r.json()).saves || [])
+      .sort((a,b)=>(a.created||0)-(b.created||0)); // oldest first, newest at the bottom
+    $("saveSel").innerHTML = saves.map(s=>{
+      const age = saveAge(s.created);
+      return `<option value="${esc(s.name)}">${esc(s.name)}${age?` · ${age}`:""}${s.generated?` (${s.generated} trade${s.generated===1?"":"s"})`:""}</option>`;
+    }).join("") || "<option value=''>No saves yet</option>";
     $("loadMsg").textContent = "";
   } catch(e){ $("loadMsg").textContent = "Load failed: "+e; }
+}
+function saveAge(ms){
+  if(!ms || ms <= 0) return "";
+  const s = (Date.now() - ms) / 1000;
+  if(s < 3600) return `${Math.max(1, Math.round(s/60))}m`;
+  if(s < 172800) return `${Math.round(s/3600)}h`;
+  if(s < 5184000) return `${Math.round(s/86400)}d`;
+  return `${Math.round(s/2592000)}mo`;
 }
 /* in-app confirm dialog (window.confirm is dead in the embedded browser) */
 function appConfirm(msg, buttons){

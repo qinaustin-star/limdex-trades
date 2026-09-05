@@ -568,10 +568,12 @@ def create_app():
                     continue
                 try:
                     with open(os.path.join(d, f), "r", encoding="utf-8") as fh:
-                        gen = json.load(fh).get("generated", 0)
+                        data = json.load(fh)
                 except (OSError, ValueError):
-                    gen = 0
-                out.append({"name": f[:-5], "generated": gen})
+                    data = {}
+                out.append({"name": f[:-5],
+                            "generated": data.get("generated", 0),
+                            "created": data.get("created", 0)})
         except OSError:
             pass
         return jsonify({"saves": out})
