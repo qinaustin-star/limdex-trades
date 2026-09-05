@@ -42,6 +42,11 @@
       background:var(--card); border:1px solid var(--border); color:var(--text);
       font-family:var(--mono); font-size:13px; padding:8px 12px; border-radius:5px; outline:none; }
     input:focus,select:focus { border-color:var(--accent); }
+    #capFromFile { appearance:none; -webkit-appearance:none; width:16px; height:16px; margin-right:8px;
+      background:var(--card); border:1px solid var(--border); border-radius:5px; vertical-align:-3px; cursor:pointer; }
+    #capFromFile:checked { background:var(--accent); border-color:var(--accent);
+      background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6l2.5 2.5 4.5-5' stroke='white' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+      background-size:12px; background-position:center; background-repeat:no-repeat; }
     .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:14px; }
     /* cards */
     .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(168px,1fr)); gap:12px; }
@@ -242,18 +247,15 @@ tr.row-excluded td { opacity:.4; }
        session blacklist (grey = never offered this run).</p>
     <div class="grid" id="sendStrip"></div>
     <div class="status-line" id="sendStatus" style="margin-top:12px">idle</div>
-    <div class="row" style="margin-bottom:10px">
-      <label class="hint" style="margin-bottom:0">Max trades / run
-        <input id="capInput" type="number" min="1" style="width:70px;margin-left:6px" placeholder="no limit" onchange="pushCapCfg()"></label>
-      <label class="hint" style="margin-bottom:0;margin-left:18px">
-        <input id="capFromFile" type="checkbox" style="width:15px;height:15px;accent-color:var(--accent);vertical-align:-2px" onchange="pushCapCfg()"> Count history towards the cap</label>
-    </div>
-    <div class="row" style="justify-content:space-between">
-      <div class="row" style="margin-bottom:0">
-        <button class="btn btn-ok" id="startBtn" onclick="startSend()">Start send</button>
-        <button id="stopBtn" class="btn btn-warn" onclick="stopSend()">Stop</button>
-        <button class="btn btn-ghost" onclick="clearSentTrades()" title="Empty sent_trades.json (stale trade set)">Delete sent history</button>
-        <button class="btn btn-ghost" onclick="exportDrops()">Export drops/excluded</button>
+    <div class="row" style="justify-content:space-between;margin-bottom:10px">
+      <button class="btn btn-ok" id="startBtn" onclick="startSend()">Start send</button>
+      <button id="stopBtn" class="btn btn-warn" onclick="stopSend()">Stop</button>
+      <label class="hint" style="margin-bottom:0;margin-left:8px">Max trades / run
+        <input id="capInput" type="number" min="1" style="width:100px;margin-left:6px;height:32px;padding:0 10px" placeholder="no limit" onchange="pushCapCfg()"></label>
+      <label class="hint" style="margin-bottom:0;margin-left:8px">
+        <input id="capFromFile" type="checkbox" onchange="pushCapCfg()"> Count history towards the cap</label>
+      <button class="btn btn-ghost" onclick="clearSentTrades()" title="Empty sent_trades.json (stale trade set)">Delete sent history</button>
+      <button class="btn btn-ghost" onclick="exportDrops()">Export drops/excluded</button>
       </div>
       <div class="viewtoggle">
         <button id="vtCards" class="on" onclick="setSendView('cards')">Cards</button>
