@@ -219,7 +219,8 @@ tr.row-excluded td { opacity:.4; }
     <div class="nav">
       <button class="btn btn-ghost" onclick="show(1)">Back</button>
       <button class="btn btn-ghost" onclick="loadInventory({force:true}).then(renderInv)">Refresh</button>
-      <button class="btn btn-ok" id="upgradeBtn" style="margin-left:auto" onclick="runUpgrade()">Generate upgrades</button>
+      <button class="btn btn-ghost" style="margin-left:auto" onclick="clearUpgrades()">Clear upgrades</button>
+      <button class="btn btn-ok" id="upgradeBtn" onclick="runUpgrade()">Generate upgrades</button>
       <button class="btn btn-ghost" onclick="show(3)">Next</button>
     </div>
     <div class="hint" id="upgradeNote"></div>
@@ -247,17 +248,16 @@ tr.row-excluded td { opacity:.4; }
        session blacklist (grey = never offered this run).</p>
     <div class="grid" id="sendStrip"></div>
     <div class="status-line" id="sendStatus" style="margin-top:12px">idle</div>
-    <div class="row" style="justify-content:space-between;margin-bottom:10px">
+    <div class="row" style="align-items:center;margin-bottom:10px">
       <button class="btn btn-ok" id="startBtn" onclick="startSend()">Start send</button>
       <button id="stopBtn" class="btn btn-warn" onclick="stopSend()">Stop</button>
-      <label class="hint" style="margin-bottom:0;margin-left:8px">Max trades / run
-        <input id="capInput" type="number" min="1" style="width:100px;margin-left:6px;height:32px;padding:0 10px" placeholder="no limit" onchange="pushCapCfg()"></label>
-      <label class="hint" style="margin-bottom:0;margin-left:8px">
+      <label class="hint" style="margin-bottom:0;margin-left:6px">Max trades / run
+        <input id="capInput" type="number" min="1" style="width:80px;margin-left:6px;height:32px;padding:0 8px" placeholder="no limit" onchange="pushCapCfg()"></label>
+      <label class="hint" style="margin-bottom:0;margin-left:6px">
         <input id="capFromFile" type="checkbox" onchange="pushCapCfg()"> Count history towards the cap</label>
-      <button class="btn btn-ghost" onclick="clearSentTrades()" title="Empty sent_trades.json (stale trade set)">Delete sent history</button>
-      <button class="btn btn-ghost" onclick="exportDrops()">Export drops/excluded</button>
-      </div>
-      <div class="viewtoggle">
+      <button class="btn btn-ghost" style="padding:8px 10px" onclick="clearSentTrades()" title="Empty sent_trades.json (stale trade set)">Delete sent history</button>
+      <button class="btn btn-ghost" style="padding:8px 10px" onclick="exportDrops()">Export drops/excluded</button>
+      <div class="viewtoggle" style="margin-left:auto">
         <button id="vtCards" class="on" onclick="setSendView('cards')">Cards</button>
         <button id="vtLog" onclick="setSendView('log')">Log</button>
       </div>
@@ -1012,9 +1012,8 @@ async function confirmSaveModal(){
       const selected = [...new Set(state.inv.filter(i=>i.selected).map(i=>String(i.asset_id)))];
       const upgrade_excluded = state.inv.filter(i=>i.upgrade_excluded && i.ccid).map(i=>i.ccid);
       r = await fetch("/api/saves",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({name, data:{version:3, created:Date.now(), assets, combo_targets,
-          combo_targets_by_item:comboTargetsByItem, selected, upgrade_excluded,
-          results:state.results, generated:state.results.length}})});
+        body:JSON.stringify({name, data:{version:4, created:Date.now(), assets, combo_targets,
+          combo_targets_by_item:comboTargetsByItem, selected, upgrade_excluded}})});
     }
     if(!r.ok){ $("saveMsg").textContent = `Failed (HTTP ${r.status}).`; return; }
   } catch(e){ $("saveMsg").textContent = "Failed: "+e; return; }
@@ -1131,10 +1130,7 @@ async function applySave(){
     comboTargetsByItem = data.combo_targets_by_item;
   }
   closeLoadModal();
-  const hasResults = Array.isArray(data.results);
-  if(hasResults) state.results = data.results;
   renderInv(); renderCards();
-  if(hasResults && $("v3").classList.contains("active")) renderReview();
   updateGenCount();
   show(1);
   const applied = ids.filter(a=>byId.has(a) && String(assets[a]).trim()!=="").length;
@@ -1143,9 +1139,34 @@ async function applySave(){
   $("genCount").textContent =
     `Loaded "${name}" — ${applied} override${applied===1?"":"s"}` +
     (hasSel?`, ${selCount} selected`:"") + (hasExcl?`, ${blackCount} blacklisted`:"") +
-    (hasResults?`, ${state.results.length} trade${state.results.length===1?"":"s"}`:"") +
     (missing.length?`, ${missing.length} not in inventory`:"");
   setTimeout(updateGenCount, 3000);
+  autoGenerate();
+}
+
+/* input-only saves: regenerate trades from the restored setup (nothing cached) */
+async function autoGenerate(){
+  const sel = [...new Set(state.inv.filter(i=>i.selected).map(i=>String(i.asset_id)))];
+  for(const asset of sel){
+    const t = comboTargetsByItem[String(asset)];
+    if(!t) continue;
+    pendingAsset = asset;
+    $("t2").value = t[2] ?? "";
+    $("t3").value = t[3] ?? "";
+    $("t4").value = t[4] ?? "";
+    await runCombo();
+  }
+  pendingAsset = null;
+  $("targetModal").classList.remove("open");
+  await runUpgrade();
+  renderReview();
+  show(3);
+}
+function clearUpgrades(){
+  state.results = state.results.filter(x=>x.path!=="upgrade");
+  $("upgradeNote").textContent = "Upgrade trades cleared.";
+  updateGenCount();
+  if($("v3").classList.contains("active")) renderReview();
 }
 
 /* ---- settings editor ---- */
