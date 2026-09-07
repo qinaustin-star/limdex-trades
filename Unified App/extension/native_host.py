@@ -133,6 +133,11 @@ def merge_rolimons_poster(cfg, msg):
         poster["player_id"] = user_id_int
         updated.append("poster.player_id")
 
+    cookie = msg.get("roblox_cookie")
+    if _non_empty(cookie):
+        poster["roblox_cookie"] = cookie.strip()
+        updated.append("poster.roblox_cookie")
+
     jar = msg.get("adurite_cookies")
     if isinstance(jar, dict) and jar:
         cookies = cfg.setdefault("adurite", {}).setdefault("cookies", {})

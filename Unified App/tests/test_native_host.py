@@ -177,6 +177,21 @@ class RolimonsPosterSync(unittest.TestCase):
         self.assertNotIn("num", cfg["adurite"]["cookies"])
         self.assertIn("adurite.cookies", reply["updated"])
 
+    def test_roblox_cookie_merged_when_non_empty(self):
+        json.dump({"poster": {"player_id": 1234567890}},
+                  open(self._cfg, "w", encoding="utf-8"))
+        reply = native_host.handle_message(json.dumps(
+            {"roblox_cookie": "  CK1  "}).encode())
+        self.assertTrue(reply["ok"])
+        cfg = json.load(open(self._cfg, encoding="utf-8"))
+        self.assertEqual(cfg["poster"]["roblox_cookie"], "CK1")
+        self.assertIn("poster.roblox_cookie", reply["updated"])
+        reply = native_host.handle_message(json.dumps(
+            {"roblox_cookie": "   "}).encode())
+        cfg = json.load(open(self._cfg, encoding="utf-8"))
+        self.assertEqual(cfg["poster"]["roblox_cookie"], "CK1")
+        self.assertNotIn("poster.roblox_cookie", reply["updated"])
+
     def test_missing_adurite_jar_leaves_config_alone(self):
         json.dump({"poster": {"player_id": 7}}, open(self._cfg, "w", encoding="utf-8"))
         reply = native_host.handle_message(json.dumps({"user_id": 7}).encode())
