@@ -10,6 +10,8 @@ opt_secret / roblox_cloud_api_key are never touched.
 
 The frozen exe reads dist\data\config.json while source runs read the tree
 config - when both exist we merge into BOTH so either launch mode stays fresh.
+When the sibling Rolimons App config exists, we also refresh its poster
+credentials (roli_verification + player_id) from the same sync message.
 Stdlib only; exits when stdin closes.
 """
 
@@ -33,6 +35,19 @@ def config_paths():
     if os.path.isfile(src_cfg):
         targets.append(src_cfg)
     return targets or [src_cfg]  # fresh install: create in the source tree
+
+
+def rolimons_app_config():
+    """Sibling Rolimons App config path, if that project is installed."""
+    trade_stuff = os.path.dirname(os.path.dirname(os.path.dirname(UA_ROOT)))
+    return os.path.join(trade_stuff, "Rolimons Ecosystem", "Rolimons App",
+                        "data", "config.json")
+
+
+def rolimons_poster_paths():
+    """Rolimons App poster target. Only existing installs are touched."""
+    path = rolimons_app_config()
+    return [path] if os.path.isfile(path) else []
 
 
 def _non_empty(value):
@@ -72,6 +87,27 @@ def merge_credentials(cfg, msg):
     return updated
 
 
+def merge_rolimons_poster(cfg, msg):
+    """Apply sync-message identity into the Rolimons App poster section."""
+    updated = []
+    poster = cfg.setdefault("poster", {})
+
+    roli_verif = msg.get("roli_verification")
+    if _non_empty(roli_verif):
+        poster["roli_verification"] = roli_verif.strip()
+        updated.append("poster.roli_verification")
+
+    try:
+        user_id_int = int(msg.get("user_id"))
+    except (TypeError, ValueError):
+        user_id_int = None
+    if user_id_int is not None:
+        poster["player_id"] = user_id_int
+        updated.append("poster.player_id")
+
+    return updated
+
+
 def handle_message(raw):
     """Merge one raw stdin frame into every existing config location."""
     try:
@@ -97,6 +133,24 @@ def handle_message(raw):
                 errors.append("%s: %s" % (path, exc))
                 continue
         updated.update(merge_credentials(cfg, msg))
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(cfg, fh, indent=2)
+        os.replace(tmp, path)
+        written += 1
+
+    for path in rolimons_poster_paths():
+        if not os.path.isfile(path):
+            continue
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                cfg = json.load(fh)
+            if not isinstance(cfg, dict):
+                raise ValueError("config root is not an object")
+        except ValueError as exc:
+            errors.append("%s: %s" % (path, exc))
+            continue
+        updated.update(merge_rolimons_poster(cfg, msg))
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(cfg, fh, indent=2)

@@ -88,6 +88,50 @@ class MergeSemantics(StableTmpTestCase):
         self.assertFalse(reply["ok"])
 
 
+class RolimonsPosterSync(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.mkdtemp(prefix="native_host_rolimons_")
+        self._orig_paths = native_host.config_paths
+        self._orig_rolimons = native_host.rolimons_poster_paths
+        self._cfg = os.path.join(self._tmp, "rolimons-config.json")
+        native_host.config_paths = lambda: []
+        native_host.rolimons_poster_paths = lambda: [self._cfg]
+
+    def tearDown(self):
+        native_host.config_paths = self._orig_paths
+        native_host.rolimons_poster_paths = self._orig_rolimons
+        shutil.rmtree(self._tmp, ignore_errors=True)
+
+    def test_existing_poster_config_gets_identity(self):
+        json.dump({"poster": {"player_id": 1, "sheet_id": "S"}},
+                  open(self._cfg, "w", encoding="utf-8"))
+        reply = native_host.handle_message(json.dumps(
+            {"user_id": "42", "roli_verification": "RV"}).encode())
+        self.assertTrue(reply["ok"])
+        cfg = json.load(open(self._cfg, encoding="utf-8"))
+        self.assertEqual(cfg["poster"]["player_id"], 42)
+        self.assertEqual(cfg["poster"]["roli_verification"], "RV")
+        self.assertEqual(cfg["poster"]["sheet_id"], "S")
+        self.assertIn("poster.player_id", reply["updated"])
+        self.assertIn("poster.roli_verification", reply["updated"])
+
+    def test_missing_poster_config_is_not_created(self):
+        native_host.rolimons_poster_paths = lambda: []
+        reply = native_host.handle_message(json.dumps({"user_id": 42}).encode())
+        self.assertTrue(reply["ok"])
+        self.assertFalse(os.path.isfile(self._cfg))
+
+    def test_empty_and_invalid_identity_ignored(self):
+        json.dump({"poster": {"player_id": 7}}, open(self._cfg, "w", encoding="utf-8"))
+        reply = native_host.handle_message(json.dumps(
+            {"user_id": "not-a-number", "roli_verification": "  "}).encode())
+        self.assertTrue(reply["ok"])
+        cfg = json.load(open(self._cfg, encoding="utf-8"))
+        self.assertEqual(cfg["poster"]["player_id"], 7)
+        self.assertNotIn("roli_verification", cfg["poster"])
+        self.assertEqual(reply["updated"], [])
+
+
 class ProtocolRoundTrip(unittest.TestCase):
     """Run the host as a real subprocess and speak the framed protocol."""
 
