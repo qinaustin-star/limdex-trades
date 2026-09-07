@@ -131,6 +131,28 @@ class RolimonsPosterSync(unittest.TestCase):
         self.assertNotIn("roli_verification", cfg["poster"])
         self.assertEqual(reply["updated"], [])
 
+    def test_adurite_cookies_merged_non_empty_only(self):
+        json.dump({"adurite": {"cookies": {"old": "keep"}}},
+                  open(self._cfg, "w", encoding="utf-8"))
+        reply = native_host.handle_message(json.dumps(
+            {"adurite_cookies": {"cf_clearance": "abc", "blank": "  ",
+                                 "num": 5}}).encode())
+        self.assertTrue(reply["ok"])
+        cfg = json.load(open(self._cfg, encoding="utf-8"))
+        self.assertEqual(cfg["adurite"]["cookies"]["cf_clearance"], "abc")
+        self.assertEqual(cfg["adurite"]["cookies"]["old"], "keep")
+        self.assertNotIn("blank", cfg["adurite"]["cookies"])
+        self.assertNotIn("num", cfg["adurite"]["cookies"])
+        self.assertIn("adurite.cookies", reply["updated"])
+
+    def test_missing_adurite_jar_leaves_config_alone(self):
+        json.dump({"poster": {"player_id": 7}}, open(self._cfg, "w", encoding="utf-8"))
+        reply = native_host.handle_message(json.dumps({"user_id": 7}).encode())
+        self.assertTrue(reply["ok"])
+        cfg = json.load(open(self._cfg, encoding="utf-8"))
+        self.assertNotIn("adurite", cfg)
+        self.assertNotIn("adurite.cookies", reply["updated"])
+
 
 class ProtocolRoundTrip(unittest.TestCase):
     """Run the host as a real subprocess and speak the framed protocol."""

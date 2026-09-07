@@ -3,15 +3,16 @@
 
 Chrome launches this script (via run_host.bat) and writes length-prefixed
 JSON messages on stdin: 4-byte little-endian u32 length + UTF-8 JSON body.
-Each message carries {roblox_cookie, user_id, roli_data, roli_verification};
-we merge them into the app's config.json using the SAME rules as the webui
-/api/credentials-sync endpoint: only non-empty values are written, and
-opt_secret / roblox_cloud_api_key are never touched.
+Each message carries {roblox_cookie, user_id, roli_data, roli_verification,
+adurite_cookies}; we merge them into the app's config.json using the SAME
+rules as the webui /api/credentials-sync endpoint: only non-empty values are
+written, and opt_secret / roblox_cloud_api_key are never touched.
 
 The frozen exe reads dist\data\config.json while source runs read the tree
 config - when both exist we merge into BOTH so either launch mode stays fresh.
 When the sibling Rolimons App config exists, we also refresh its poster
-credentials (roli_verification + player_id) from the same sync message.
+credentials (roli_verification + player_id) and its adurite cookie jar from
+the same sync message.
 Stdlib only; exits when stdin closes.
 """
 
@@ -88,7 +89,7 @@ def merge_credentials(cfg, msg):
 
 
 def merge_rolimons_poster(cfg, msg):
-    """Apply sync-message identity into the Rolimons App poster section."""
+    """Apply sync-message identity + adurite cookies into the Rolimons App config."""
     updated = []
     poster = cfg.setdefault("poster", {})
 
@@ -104,6 +105,17 @@ def merge_rolimons_poster(cfg, msg):
     if user_id_int is not None:
         poster["player_id"] = user_id_int
         updated.append("poster.player_id")
+
+    jar = msg.get("adurite_cookies")
+    if isinstance(jar, dict) and jar:
+        cookies = cfg.setdefault("adurite", {}).setdefault("cookies", {})
+        wrote = False
+        for name, value in jar.items():
+            if _non_empty(value):
+                cookies[str(name)] = value.strip()
+                wrote = True
+        if wrote:
+            updated.append("adurite.cookies")
 
     return updated
 

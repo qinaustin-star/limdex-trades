@@ -5,6 +5,7 @@
 
 const ROBLOX_COOKIE_URL = "https://www.roblox.com";
 const ROLIMONS_COOKIE_URL = "https://www.rolimons.com";
+const ADURITE_COOKIE_DOMAIN = "adurite.com";
 const AUTH_URL = "https://users.roblox.com/v1/users/authenticated";
 const HOST_NAME = "unified_cred_sync";
 
@@ -43,11 +44,22 @@ async function collectCredentials() {
   }
   const roliData = await chrome.cookies.get({ url: ROLIMONS_COOKIE_URL, name: "_RoliData" });
   const roliVerify = await chrome.cookies.get({ url: ROLIMONS_COOKIE_URL, name: "_RoliVerification" });
+  // Whole adurite.com jar (cf_clearance etc. rotate; host merges non-empty values).
+  let aduriteCookies = {};
+  try {
+    const jar = await chrome.cookies.getAll({ domain: ADURITE_COOKIE_DOMAIN });
+    for (const c of jar || []) {
+      if (c.value) aduriteCookies[c.name] = c.value;
+    }
+  } catch (e) {
+    console.log(`[sync] adurite cookie read failed: ${e}`);
+  }
   return {
     roblox_cookie: cookie.value,
     user_id: userId,
     roli_data: roliData ? roliData.value : "",
     roli_verification: roliVerify ? roliVerify.value : "",
+    adurite_cookies: aduriteCookies,
   };
 }
 
@@ -83,4 +95,7 @@ chrome.runtime.onStartup.addListener(() => syncNow("startup"));
 chrome.action.onClicked.addListener(() => syncNow("manual-click"));
 chrome.cookies.onChanged.addListener((change) => {
   if (change.cookie.name === ".ROBLOSECURITY") syncNow("cookie-change");
+  else if (change.cookie.domain && change.cookie.domain.endsWith(ADURITE_COOKIE_DOMAIN)) {
+    syncNow("adurite-cookie-change");
+  }
 });
