@@ -106,11 +106,12 @@ class RolimonsPosterSync(unittest.TestCase):
         json.dump({"poster": {"player_id": 1, "sheet_id": "S"}},
                   open(self._cfg, "w", encoding="utf-8"))
         reply = native_host.handle_message(json.dumps(
-            {"user_id": "42", "roli_verification": "RV"}).encode())
+            {"user_id": 1234567890,
+             "roli_verification": "aaa.bbb.ccc"}).encode())
         self.assertTrue(reply["ok"])
         cfg = json.load(open(self._cfg, encoding="utf-8"))
-        self.assertEqual(cfg["poster"]["player_id"], 42)
-        self.assertEqual(cfg["poster"]["roli_verification"], "RV")
+        self.assertEqual(cfg["poster"]["player_id"], 1234567890)
+        self.assertEqual(cfg["poster"]["roli_verification"], "aaa.bbb.ccc")
         self.assertEqual(cfg["poster"]["sheet_id"], "S")
         self.assertIn("poster.player_id", reply["updated"])
         self.assertIn("poster.roli_verification", reply["updated"])
@@ -138,12 +139,29 @@ class RolimonsPosterSync(unittest.TestCase):
                       open(path, "w", encoding="utf-8"))
         native_host.rolimons_poster_paths = lambda: [dist_cfg, self._cfg]
         reply = native_host.handle_message(json.dumps(
-            {"user_id": "42", "roli_verification": "RV"}).encode())
+            {"user_id": 1234567890,
+             "roli_verification": "aaa.bbb.ccc"}).encode())
         self.assertTrue(reply["ok"])
         for path in (self._cfg, dist_cfg):
             cfg = json.load(open(path, encoding="utf-8"))
-            self.assertEqual(cfg["poster"]["player_id"], 42)
-            self.assertEqual(cfg["poster"]["roli_verification"], "RV")
+            self.assertEqual(cfg["poster"]["player_id"], 1234567890)
+            self.assertEqual(cfg["poster"]["roli_verification"], "aaa.bbb.ccc")
+
+    def test_degraded_identity_never_clobbers_good_values(self):
+        json.dump({"poster": {"player_id": 1234567890,
+                              "roli_verification": "aaa.bbb.ccc"}},
+                  open(self._cfg, "w", encoding="utf-8"))
+        for junk in ({"user_id": 9, "roli_verification": "RV"},
+                     {"user_id": 0, "roli_verification": "a.b"},
+                     {"user_id": -5, "roli_verification": "a..c"},
+                     {"user_id": None, "roli_verification": ""}):
+            reply = native_host.handle_message(json.dumps(junk).encode())
+            self.assertTrue(reply["ok"])
+            cfg = json.load(open(self._cfg, encoding="utf-8"))
+            self.assertEqual(cfg["poster"]["player_id"], 1234567890)
+            self.assertEqual(cfg["poster"]["roli_verification"], "aaa.bbb.ccc")
+            self.assertNotIn("poster.player_id", reply["updated"])
+            self.assertNotIn("poster.roli_verification", reply["updated"])
 
     def test_adurite_cookies_merged_non_empty_only(self):
         json.dump({"adurite": {"cookies": {"old": "keep"}}},

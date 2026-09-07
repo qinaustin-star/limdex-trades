@@ -68,6 +68,23 @@ def _non_empty(value):
     return isinstance(value, str) and value.strip() != ""
 
 
+def _looks_like_jwt(token):
+    """Belt-and-suspenders shape check so a degraded sync message can never
+    clobber a good _RoliVerification (real ones are 3 dot-separated parts)."""
+    parts = str(token).split(".")
+    return len(parts) == 3 and all(p for p in parts)
+
+
+def _sane_player_id(value):
+    """Player id as int, or None. Rejects tiny/zero values no real account
+    has had for ~15 years, so junk can never overwrite a good id."""
+    try:
+        pid = int(value)
+    except (TypeError, ValueError):
+        return None
+    return pid if pid >= 1000 else None
+
+
 def merge_credentials(cfg, msg):
     """Apply sync-message fields into cfg. Returns list of updated field names."""
     updated = []
@@ -107,14 +124,11 @@ def merge_rolimons_poster(cfg, msg):
     poster = cfg.setdefault("poster", {})
 
     roli_verif = msg.get("roli_verification")
-    if _non_empty(roli_verif):
+    if _non_empty(roli_verif) and _looks_like_jwt(roli_verif.strip()):
         poster["roli_verification"] = roli_verif.strip()
         updated.append("poster.roli_verification")
 
-    try:
-        user_id_int = int(msg.get("user_id"))
-    except (TypeError, ValueError):
-        user_id_int = None
+    user_id_int = _sane_player_id(msg.get("user_id"))
     if user_id_int is not None:
         poster["player_id"] = user_id_int
         updated.append("poster.player_id")
