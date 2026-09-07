@@ -131,6 +131,20 @@ class RolimonsPosterSync(unittest.TestCase):
         self.assertNotIn("roli_verification", cfg["poster"])
         self.assertEqual(reply["updated"], [])
 
+    def test_dist_and_source_configs_both_updated(self):
+        dist_cfg = os.path.join(self._tmp, "distcfg.json")
+        for path in (self._cfg, dist_cfg):
+            json.dump({"poster": {"player_id": 1}},
+                      open(path, "w", encoding="utf-8"))
+        native_host.rolimons_poster_paths = lambda: [dist_cfg, self._cfg]
+        reply = native_host.handle_message(json.dumps(
+            {"user_id": "42", "roli_verification": "RV"}).encode())
+        self.assertTrue(reply["ok"])
+        for path in (self._cfg, dist_cfg):
+            cfg = json.load(open(path, encoding="utf-8"))
+            self.assertEqual(cfg["poster"]["player_id"], 42)
+            self.assertEqual(cfg["poster"]["roli_verification"], "RV")
+
     def test_adurite_cookies_merged_non_empty_only(self):
         json.dump({"adurite": {"cookies": {"old": "keep"}}},
                   open(self._cfg, "w", encoding="utf-8"))

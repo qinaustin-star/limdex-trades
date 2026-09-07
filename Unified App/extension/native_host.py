@@ -38,17 +38,30 @@ def config_paths():
     return targets or [src_cfg]  # fresh install: create in the source tree
 
 
+def rolimons_app_root():
+    """Sibling Rolimons App project dir, whether or not it is installed."""
+    trade_stuff = os.path.dirname(os.path.dirname(os.path.dirname(UA_ROOT)))
+    return os.path.join(trade_stuff, "Rolimons Ecosystem", "Rolimons App")
+
+
 def rolimons_app_config():
     """Sibling Rolimons App config path, if that project is installed."""
-    trade_stuff = os.path.dirname(os.path.dirname(os.path.dirname(UA_ROOT)))
-    return os.path.join(trade_stuff, "Rolimons Ecosystem", "Rolimons App",
-                        "data", "config.json")
+    return os.path.join(rolimons_app_root(), "data", "config.json")
 
 
 def rolimons_poster_paths():
-    """Rolimons App poster target. Only existing installs are touched."""
-    path = rolimons_app_config()
-    return [path] if os.path.isfile(path) else []
+    """Every live Rolimons App config target - mirrors config_paths().
+
+    The frozen exe reads dist\\data\\config.json while source runs read the
+    tree config; when both exist we merge into BOTH so either launch mode
+    stays fresh. Only existing installs are touched."""
+    root = rolimons_app_root()
+    targets = []
+    for path in (os.path.join(root, "dist", "data", "config.json"),
+                 os.path.join(root, "data", "config.json")):
+        if os.path.isfile(path):
+            targets.append(path)
+    return targets
 
 
 def _non_empty(value):
