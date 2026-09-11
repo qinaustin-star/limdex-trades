@@ -40,8 +40,8 @@ def config_paths():
 
 def rolimons_app_root():
     """Sibling Rolimons App project dir, whether or not it is installed."""
-    trade_stuff = os.path.dirname(os.path.dirname(os.path.dirname(UA_ROOT)))
-    return os.path.join(trade_stuff, "Rolimons Ecosystem", "Rolimons App")
+    trade_stuff = os.path.dirname(os.path.dirname(UA_ROOT))
+    return os.path.join(trade_stuff, "Rolimons Ecosystem")
 
 
 def rolimons_app_config():
