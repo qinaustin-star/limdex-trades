@@ -88,6 +88,69 @@ class Test2faMismatchRepost(unittest.TestCase):
             result = c.handle_2fa_challenge(original, {}, "bob")
         self.assertFalse(result)
 
+    def test_mismatch_repost_exception_does_not_double_send(self):
+        """A socket dying mid-re-POST is ambiguous (server may have created
+        the trade) - must return False WITHOUT falling through to the final
+        TRADE POST, which would send it a second time."""
+        c = _bare_client()
+        original = _resp(403, headers=_challenge_headers("hdr-1", "meta-diff"))
+        fake_session = mock.MagicMock()
+        fake_session.post.side_effect = ConnectionError("socket died")
+        with mock.patch.object(c, "get_csrf_token", return_value="fresh"), \
+             mock.patch("core.roblox_api.requests.Session", return_value=fake_session), \
+             mock.patch("core.roblox_api.time.sleep"):
+            result = c.handle_2fa_challenge(original, {}, "bob", trade_type="UpTest1")
+        self.assertFalse(result)
+        fake_session.post.assert_called_once()
+
+
+class TestCsrfRefreshKeepsToken(unittest.TestCase):
+    def test_failed_refresh_keeps_working_token(self):
+        c = _bare_client()
+        with mock.patch.object(c, "get_csrf_token", return_value=None):
+            self.assertEqual(c._refresh_csrf_token(), "tok")
+        self.assertEqual(c.x_csrf_token, "tok")
+
+    def test_failed_refresh_with_no_token_returns_none(self):
+        c = _bare_client()
+        c.x_csrf_token = None
+        with mock.patch.object(c, "get_csrf_token", return_value=None):
+            self.assertIsNone(c._refresh_csrf_token())
+
+
+class TestNoBlind403Repost(unittest.TestCase):
+    def test_403_without_csrf_header_parses_instead_of_reposting(self):
+        """A 403 carrying no fresh token (denied/moderation, not stale CSRF)
+        must be parsed, never blindly re-POSTed."""
+        c = _bare_client()
+        r = _resp(403, body='denied', headers={},
+                  jbody={"errors": [{"code": 0, "message": "denied"}]})
+        out = c._handle_response(r, {}, {}, "bob", "1", "DownX1",
+                                 lambda u, t: None, lambda u, t: None)
+        self.assertFalse(out)
+        c.roblox_session.post.assert_not_called()
+
+
+class TestPartialFetchIsUnknown(unittest.TestCase):
+    def test_cloud_v2_non200_returns_none(self):
+        c = _bare_client()
+        c.cloud_api_key = "KEY"
+        with mock.patch("core.roblox_api.requests.get",
+                        return_value=_resp(429, body="slow")):
+            self.assertIsNone(c.fetch_cloud_v2_inventory(7))
+
+    def test_cloud_v2_exception_returns_none(self):
+        c = _bare_client()
+        c.cloud_api_key = "KEY"
+        with mock.patch("core.roblox_api.requests.get",
+                        side_effect=ConnectionError("down")):
+            self.assertIsNone(c.fetch_cloud_v2_inventory(7))
+
+    def test_collectibles_exception_returns_none(self):
+        c = _bare_client()
+        c.roblox_session.get.side_effect = ConnectionError("down")
+        self.assertIsNone(c.fetch_own_collectibles(111))
+
 
 class TestClassify429(unittest.TestCase):
     def test_code_14_returns_trade_limit_without_sleep(self):

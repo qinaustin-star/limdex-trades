@@ -15,14 +15,34 @@ User-specified scheme (draft decision #17/#18):
 import re
 
 _SANITIZE_RE = re.compile(r"[^A-Za-z0-9]")
+_LEADING_DIGITS_RE = re.compile(r"^\d+")
+_DIGIT_WORDS = {"0": "Zero", "1": "One", "2": "Two", "3": "Three", "4": "Four",
+                "5": "Five", "6": "Six", "7": "Seven", "8": "Eight", "9": "Nine"}
+
+
+def _letter_first(text):
+    """Spell out leading digits ('8BitHPBar' -> 'EightBitHPBar').
+
+    The group regex ^([A-Za-z]+)(\\d+)? eats leading digits as the
+    importance rank, so digit-leading displays collapse every such item
+    into one group (silently skipping their trades). A bare letter
+    prefix is NOT enough - the digit run right after it still parses as
+    importance, so different items would still share group+importance.
+    """
+    if not text:
+        return "X"
+    m = _LEADING_DIGITS_RE.match(text)
+    if not m:
+        return text
+    return "".join(_DIGIT_WORDS[d] for d in m.group(0)) + text[m.end():]
 
 
 def _display(item):
-    """Acronym if present, else sanitized full name."""
+    """Acronym if present, else sanitized full name; always letter-first."""
     acronym = (item.get("acronym") or "").strip()
     if acronym:
-        return acronym
-    return _SANITIZE_RE.sub("", (item.get("name") or ""))
+        return _letter_first(acronym)
+    return _letter_first(_SANITIZE_RE.sub("", (item.get("name") or "")))
 
 
 def down_name(base_item, rank):

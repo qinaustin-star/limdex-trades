@@ -23,6 +23,11 @@ TRADE_SEND_URL = 'https://trades.roblox.com/v2/trades/send'
 ROLIMONS_ITEMDETAILS_URL = 'https://api.rolimons.com/items/v3/itemdetails'
 CATALOG_DETAILS_URL = 'https://catalog.roblox.com/v1/catalog/items/details'
 
+# Every auth/inventory/catalog/trade POST gets this: a hung socket with no
+# timeout used to make Stop a no-op (daemon thread, stop only sets an event)
+# and fed ambiguous mid-flight failures into the re-send paths below.
+REQUEST_TIMEOUT = 30
+
 
 class RobloxClient:
     '''Owns both sessions, CSRF, identity, and all read-side HTTP calls.'''
@@ -68,7 +73,8 @@ class RobloxClient:
 
     def get_csrf_token(self):
         try:
-            response = self.roblox_session.post('https://auth.roblox.com/v2/logout')
+            response = self.roblox_session.post('https://auth.roblox.com/v2/logout',
+                                               timeout=REQUEST_TIMEOUT)
             if response.status_code == 403:
                 return response.headers.get('x-csrf-token')
             elif response.status_code == 401:
@@ -77,12 +83,27 @@ class RobloxClient:
             self._log(f"Error fetching CSRF token: {e}")
         return None
 
+    def _refresh_csrf_token(self):
+        """Refresh CSRF without ever clobbering a working token with None.
+
+        A failed refresh (429/5xx/network) returns None from get_csrf_token;
+        assigning that drops the X-CSRF-TOKEN header outright and every later
+        send 403s. Keep the old token and let the next 403 trigger a retry.
+        Returns the usable token (possibly the pre-existing one) or None."""
+        token = self.get_csrf_token()
+        if token:
+            self.x_csrf_token = token
+        else:
+            self._log("CSRF refresh failed; keeping existing token")
+        return self.x_csrf_token
+
     def get_user_id(self):
         cached = getattr(self, '_cached_user_id', None)
         if cached:
             return cached
         try:
-            response = self.roblox_session.get('https://users.roblox.com/v1/users/authenticated')
+            response = self.roblox_session.get('https://users.roblox.com/v1/users/authenticated',
+                                                     timeout=REQUEST_TIMEOUT)
             if response.status_code == 200:
                 uid = response.json().get('id')
                 self._cached_user_id = uid
@@ -115,7 +136,7 @@ class RobloxClient:
             "username": "Roblox Trade Bot"
         }
         try:
-            response = requests.post(webhook_url, json=data)
+            response = requests.post(webhook_url, json=data, timeout=REQUEST_TIMEOUT)
             if response.status_code not in [200, 204]:
                 self._log(f"Failed to send Discord webhook: {response.status_code} - {response.text}")
         except Exception as e:
@@ -346,7 +367,8 @@ class RobloxClient:
                    f'/tradableItems?sortBy=CreationTime&sortOrder=2&limit=100')
             if cursor:
                 url += f'&cursor={cursor}'
-            response = self.roblox_session.get(url, headers={'accept': 'application/json'})
+            response = self.roblox_session.get(url, headers={'accept': 'application/json'},
+                                                     timeout=REQUEST_TIMEOUT)
             if response.status_code != 200:
                 self._log(f"Error fetching tradable inventory: {response.status_code}")
                 raise RuntimeError(
@@ -363,7 +385,13 @@ class RobloxClient:
                 return
 
     def fetch_cloud_v2_inventory(self, user_id):
-        '''Fetch a user's full collectible inventory via Cloud V2 API (UAID->CCID source).'''
+        '''Fetch a user's full collectible inventory via Cloud V2 API (UAID->CCID source).
+
+        Returns None on ANY failure (non-200 page, exception, unfinished
+        long-running operation): a partial list is indistinguishable from a
+        complete one downstream, and the caller caches the result for the
+        whole run - caching a truncated list silently skips every trade to
+        that user. ''None'' means unknown; [] means the user owns nothing.'''
         if not self.cloud_api_key:
             self._log("Cloud API key missing; cannot fetch target inventory for CCID conversion.")
             return []
@@ -378,7 +406,7 @@ class RobloxClient:
                 r = requests.get(url, headers={'x-api-key': self.cloud_api_key}, timeout=15)
                 if r.status_code != 200:
                     self._log(f"Cloud V2 inventory error for user {user_id}: {r.status_code} - {r.text[:200]}")
-                    break
+                    return None
                 data = r.json()
 
                 if 'path' in data and not data.get('done', True):
@@ -397,6 +425,11 @@ class RobloxClient:
                         else:
                             break
                         retry_delay *= 2
+                    else:
+                        data = {}
+                    if 'path' in data and not data.get('done', True):
+                        self._log(f"Cloud V2 inventory for user {user_id}: operation never finished")
+                        return None
 
                 for item in data.get('inventoryItems', []):
                     asset_details = item.get('assetDetails') or {}
@@ -406,8 +439,12 @@ class RobloxClient:
                     ccid = collectible.get('instanceId')
                     if not asset_id_str:
                         continue
+                    try:
+                        asset_id = int(asset_id_str)
+                    except (TypeError, ValueError):
+                        continue  # one bad row must not truncate the page
                     all_items.append({
-                        'asset_id': int(asset_id_str),
+                        'asset_id': asset_id,
                         'uaid': str(uaid) if uaid else None,
                         'ccid': str(ccid) if ccid else None,
                     })
@@ -417,14 +454,16 @@ class RobloxClient:
                     break
             except Exception as e:
                 self._log(f"Cloud V2 inventory exception for user {user_id}: {e}")
-                break
+                return None
 
         return all_items
 
     def fetch_own_collectibles(self, user_id):
         '''Collectibles with per-copy received time ("updated") + isOnHold,
         paginated. Used by the Auto startup delay to predict when held copies
-        clear (received + 48h). Returns a raw entry list ([] on failure).'''
+        clear (received + 48h). Returns None on failure (unknown) - partial
+        pages must never masquerade as a complete inventory, or the hold
+        predictor sees zero held copies and skips the wait.'''
         out = []
         cursor = None
         while True:
@@ -433,14 +472,22 @@ class RobloxClient:
             if cursor:
                 url += f'&cursor={cursor}'
             try:
-                response = self.roblox_session.get(url, headers={'accept': 'application/json'})
+                response = self.roblox_session.get(url, headers={'accept': 'application/json'},
+                                                   timeout=REQUEST_TIMEOUT)
             except Exception as e:
                 self._log(f"[hold-wait] collectibles fetch error: {e}")
-                return out
+                return None
             if response.status_code != 200:
                 self._log(f"[hold-wait] collectibles fetch failed: HTTP {response.status_code}")
-                return out
-            data = response.json()
+                return None
+            if response.status_code != 200:
+                self._log(f"[hold-wait] collectibles fetch failed: HTTP {response.status_code}")
+                return None
+            try:
+                data = response.json()
+            except Exception as e:
+                self._log(f"[hold-wait] collectibles fetch error: {e}")
+                return None
             out.extend(data.get('data', []))
             cursor = data.get('nextPageCursor')
             if not cursor:
@@ -508,7 +555,8 @@ class RobloxClient:
                     if i > 0 and attempt == 0:
                         time.sleep(1)  # Small delay between batches
 
-                    response = self.roblox_session.post(CATALOG_DETAILS_URL, json=payload, headers=headers)
+                    response = self.roblox_session.post(CATALOG_DETAILS_URL, json=payload, headers=headers,
+                                                          timeout=REQUEST_TIMEOUT)
 
                     if response.status_code == 200:
                         data = response.json()
@@ -567,12 +615,17 @@ class RobloxClient:
             'X-CSRF-TOKEN': self.x_csrf_token
         }
         try:
-            response = self.roblox_session.post(TRADE_SEND_URL, data=json.dumps(payload), headers=headers)
+            response = self.roblox_session.post(TRADE_SEND_URL, data=json.dumps(payload), headers=headers,
+                                                timeout=REQUEST_TIMEOUT)
             return self._handle_response(response, payload, headers, target_username,
                                          user_id_str, trade_type, record_sent, record_skipped,
                                          ccid_labels=ccid_labels)
         except Exception as e:
-            self._log(f"Trade {trade_type} exception for {target_username}: {e}")
+            # Ambiguous: the trade may have been created server-side before
+            # the socket died. Log it as unknown (NOT a definite failure) so
+            # the next run's re-send is a conscious risk, not a silent double.
+            self._log(f"Trade {trade_type} AMBIGUOUS for {target_username}: {e} "
+                      f"(may have sent - will retry next run)")
             import traceback
             traceback.print_exc()
             return False
@@ -599,12 +652,19 @@ class RobloxClient:
                 return True
             if result in ("TOO_MANY_REQUESTS", "TRADE_LIMIT"):
                 return result
-            # 2FA didn't apply (no challenge header) â€” refresh CSRF and retry once
-            self.x_csrf_token = self.get_csrf_token()
-            if not self.x_csrf_token:
+            # 2FA didn't apply (no challenge header) - only CSRF-retry when
+            # the 403 actually carries a fresh token (like the read path
+            # does). A bare re-POST of a denied trade is never correct:
+            # authorization/moderation 403s would just burn TOTP attempts.
+            if response.status_code != 403 or not response.headers.get("x-csrf-token"):
+                return self._handle_error_response(response, payload, target_username,
+                                                   user_id_str, trade_type, record_sent,
+                                                   record_skipped, ccid_labels=ccid_labels)
+            if not self._refresh_csrf_token():
                 return False
             headers['X-CSRF-TOKEN'] = self.x_csrf_token
-            retry = self.roblox_session.post(TRADE_SEND_URL, data=json.dumps(payload), headers=headers)
+            retry = self.roblox_session.post(TRADE_SEND_URL, data=json.dumps(payload), headers=headers,
+                                             timeout=REQUEST_TIMEOUT)
             return self._handle_error_response(retry, payload, target_username,
                                                user_id_str, trade_type, record_sent,
                                                record_skipped, ccid_labels=ccid_labels)
@@ -728,18 +788,24 @@ class RobloxClient:
             self._log(f"No challenge ID provided in response headers for {target_username}.")
             return False
 
-        # Decode rblx-challenge-metadata
+        # Decode rblx-challenge-metadata (this try covers the decode ONLY:
+        # it used to wrap the live re-POST below too, so a socket error
+        # mid-POST was mislogged as a decode failure and fell through to a
+        # SECOND identical trade POST at the end of this function).
         try:
             metadata = json.loads(base64.b64decode(original_response.headers.get('rblx-challenge-metadata')).decode('utf-8'))
             metadata_challenge_id = metadata.get('challengeId')
             action_type = metadata.get('actionType', 'Generic')
             self._log(f"[2FA] {target_username}: challenge required, verifying...")
-
+        except Exception as e:
+            self._log(f"2FA for {target_username}: Failed to decode rblx-challenge-metadata: {e}")
+            metadata_challenge_id = challenge_id
+            action_type = 'Generic'
+        else:
             # If there's a mismatch, retry with fresh challenge
             if metadata_challenge_id != challenge_id:
                 # Refresh CSRF token
-                self.x_csrf_token = self.get_csrf_token()
-                if not self.x_csrf_token:
+                if not self._refresh_csrf_token():
                     self._log(f"2FA failed for {target_username}: Could not refresh X-CSRF-TOKEN.")
                     return False
 
@@ -756,7 +822,16 @@ class RobloxClient:
                 session = requests.Session()
                 session.cookies['.ROBLOSECURITY'] = self.roblox_cookie
 
-                retry_response = session.post(TRADE_SEND_URL, data=json.dumps(payload), headers=trade_headers)
+                try:
+                    retry_response = session.post(TRADE_SEND_URL, data=json.dumps(payload),
+                                                  headers=trade_headers, timeout=REQUEST_TIMEOUT)
+                except Exception as e:
+                    # Ambiguous: the server may have created the trade before
+                    # the socket died. Return False WITHOUT falling through:
+                    # the TRADE step below would send it a second time.
+                    self._log(f"2FA for {target_username}: challenge-mismatch re-POST failed "
+                              f"ambiguously ({e}) - not retrying to avoid a double-send")
+                    return False
                 if retry_response.status_code == 200:
                     # Roblox accepted the re-POST outright - trade was created,
                     # must not treat as failure (callers record_sent on True).
@@ -777,18 +852,13 @@ class RobloxClient:
                     self._log(f"2FA retry for {target_username}: Failed to decode rblx-challenge-metadata: {e}")
                     metadata_challenge_id = challenge_id
                     action_type = 'Generic'
-        except Exception as e:
-            self._log(f"2FA for {target_username}: Failed to decode rblx-challenge-metadata: {e}")
-            metadata_challenge_id = challenge_id
-            action_type = 'Generic'
 
         # Create a new session for 2FA
         session = requests.Session()
         session.cookies['.ROBLOSECURITY'] = self.roblox_cookie
 
         # Refresh CSRF token
-        self.x_csrf_token = self.get_csrf_token()
-        if not self.x_csrf_token:
+        if not self._refresh_csrf_token():
             self._log(f"2FA failed for {target_username}: Could not refresh X-CSRF-TOKEN.")
             return False
 
@@ -813,7 +883,8 @@ class RobloxClient:
         }
 
         self._log(f"[2FA] {target_username}: TOTP {otp} -> verifying challenge")
-        twostep_response = session.post(twostep_url, json=twostep_payload, headers=headers)
+        twostep_response = session.post(twostep_url, json=twostep_payload, headers=headers,
+                                        timeout=REQUEST_TIMEOUT)
 
         if twostep_response.status_code != 200:
             # Handle invalid challenge ID error with one retry
@@ -831,15 +902,15 @@ class RobloxClient:
                 otp = pyotp.TOTP(self.opt_secret).now()
 
                 # Refresh CSRF and retry
-                self.x_csrf_token = self.get_csrf_token()
-                if not self.x_csrf_token:
+                if not self._refresh_csrf_token():
                     self._log(f"2FA retry failed for {target_username}: Could not refresh X-CSRF-TOKEN.")
                     return False
 
                 headers['X-CSRF-TOKEN'] = self.x_csrf_token
                 twostep_payload["code"] = otp
 
-                twostep_response = session.post(twostep_url, json=twostep_payload, headers=headers)
+                twostep_response = session.post(twostep_url, json=twostep_payload, headers=headers,
+                                                timeout=REQUEST_TIMEOUT)
                 if twostep_response.status_code != 200:
                     self._log(f"2FA retry failed for {target_username} at TWOSTEP: {twostep_response.status_code} - {twostep_response.text}")
                     return False
@@ -870,7 +941,8 @@ class RobloxClient:
         }
 
         headers['X-CSRF-TOKEN'] = self.x_csrf_token  # Ensure latest CSRF token
-        continue_response = session.post(continue_url, json=continue_payload, headers=headers)
+        continue_response = session.post(continue_url, json=continue_payload, headers=headers,
+                                             timeout=REQUEST_TIMEOUT)
 
         if continue_response.status_code != 200:
             self._log(f"2FA failed for {target_username} at CONTINUE: {continue_response.status_code} - {continue_response.text}")
@@ -886,7 +958,8 @@ class RobloxClient:
             'rblx-challenge-metadata': metadata_base64
         }
 
-        trade_response = session.post(TRADE_SEND_URL, data=json.dumps(payload), headers=trade_headers)
+        trade_response = session.post(TRADE_SEND_URL, data=json.dumps(payload), headers=trade_headers,
+                                         timeout=REQUEST_TIMEOUT)
 
         if trade_response.status_code == 200:
             trade_id = self._extract_trade_id(trade_response)

@@ -90,9 +90,12 @@ def _build_context(force=False):
     a send is currently running - no more restart-to-apply."""
     cfg = core_config.ensure_ready()
     sig = _cred_sig(cfg)
-    if _ctx and not force:
-        if _ctx.get("sig") == sig:
+    if _ctx:
+        if _ctx.get("sig") == sig and not force:
             return _ctx
+        # A rebuild while a send runs orphans the live bot thread (status/log
+        # then follow a fresh idle bot: unstoppable, and Start would launch a
+        # second concurrent send). Defer instead - applies to force=True too.
         status = _ctx["bot"].status()
         if isinstance(status, dict) and status.get("running"):
             if not _ctx.get("_warned_swap"):

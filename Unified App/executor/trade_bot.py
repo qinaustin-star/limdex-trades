@@ -281,6 +281,10 @@ class TradeBotService:
         except Exception as e:
             self.print(f"[hold-wait] collectibles fetch failed: {e}")
             return None
+        if rows is None:
+            # fetch signals "unknown" (mid-pagination failure) with None -
+            # distinct from [] (genuinely nothing held). Never treat as 0.0 here.
+            return None
         if rows and all("isOnHold" not in r for r in rows):
             self.print("[hold-wait] collectibles response lacks isOnHold - skipping hold wait")
             return None
@@ -911,7 +915,15 @@ class TradeBotService:
         several trade types would otherwise be re-fetched (paginated) per type."""
         cached = self._target_inv_cache.get(user_id)
         if cached is None:
-            cached = self.client.fetch_cloud_v2_inventory(user_id)
+            fetched = self.client.fetch_cloud_v2_inventory(user_id)
+            if fetched is None:
+                # fetch signals "unknown" (transient 429/mid-pagination
+                # failure). Never cache the failure: an empty cache entry
+                # would skip every trade to this user for the whole run.
+                self.print(f"[send] target inventory UNKNOWN for user {user_id} "
+                           f"- skipping their trades this pass (fetch failed, not empty)")
+                return None
+            cached = fetched
             self._target_inv_cache[user_id] = cached
         return cached
 
@@ -990,6 +1002,9 @@ class TradeBotService:
             return True
 
         target_inv = self._target_inventory(target_user_id)
+        if target_inv is None:
+            if status_cb: status_cb("skipped", "target inventory unknown (fetch failed)")
+            return False
         target_uaid_to_ccid = {}
         for item in target_inv:
             if item.get("uaid") and item.get("ccid"):
@@ -1174,7 +1189,14 @@ class TradeBotService:
         offered_ids = set()
         for g in self.load_local_groups().values():
             offered_ids |= set(g["offering_items"].keys())
-        hold_wait = (self._predict_hold_wait(offered_ids) or 0.0) if auto and offered_ids else 0.0
+        hold_wait = self._predict_hold_wait(offered_ids) if auto and offered_ids else 0.0
+        if hold_wait is None:
+            # Hold state UNKNOWN (fetch failed mid-pagination): proceeding may
+            # burn the 24h budget on held-copy rejections, but refusing to run
+            # on any fetch blip breaks unattended auto mode - log it loudly.
+            self.print("[hold-wait] UNKNOWN - collectibles fetch failed; "
+                       "proceeding without hold wait (held copies may fail)")
+            hold_wait = 0.0
         if auto and hold_wait > self.WARN_THRESHOLD_MIN:
             self._open_modal("startup", hold_wait_min=hold_wait / 60.0)
         total_trades = sum(len(v) for v in self.sent_trades.values())

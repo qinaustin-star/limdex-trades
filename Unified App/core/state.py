@@ -13,6 +13,7 @@ The newer stores use atomic tmp+os.replace writes instead.
 
 import json
 import os
+import threading
 import time
 
 from .config import data_dir
@@ -120,23 +121,33 @@ def _write_atomic(path, payload):
 # result and the file is rewritten without them. Never bulk-deleted on write.
 # ---------------------------------------------------------------------------
 
+# Bot thread appends while the Flask thread re-reads (status poll ~1/s), and
+# load prunes (writes) at read time - all through one shared ".tmp" path.
+# Without this lock a stale prune write drops just-sent entries (or a torn
+# tmp publishes a truncated file), the 24h log undercounts, and the bot can
+# overshoot Roblox's real 100/24h cap. RLock: append re-enters via load.
+_trade_log_lock = threading.RLock()
+
+
 def load_trade_log(path=None):
     path = path or store_path(TRADE_LOG_FILE)
-    doc = _read_versioned(path, "entries", [])
-    entries = [e for e in doc["entries"]
-               if isinstance(e, dict) and isinstance(e.get("time"), (int, float))]
-    cutoff = time.time() - TRADE_LOG_WINDOW
-    fresh = [e for e in entries if e["time"] >= cutoff]
-    if len(fresh) < len(entries):
-        _write_atomic(path, {"schema_version": _SCHEMA_VERSION, "entries": fresh})
-    return fresh
+    with _trade_log_lock:
+        doc = _read_versioned(path, "entries", [])
+        entries = [e for e in doc["entries"]
+                   if isinstance(e, dict) and isinstance(e.get("time"), (int, float))]
+        cutoff = time.time() - TRADE_LOG_WINDOW
+        fresh = [e for e in entries if e["time"] >= cutoff]
+        if len(fresh) < len(entries):
+            _write_atomic(path, {"schema_version": _SCHEMA_VERSION, "entries": fresh})
+        return fresh
 
 
 def append_trade_log(entry, path=None):
     path = path or store_path(TRADE_LOG_FILE)
-    entries = load_trade_log(path)  # read-time prune happens here
-    entries.append(entry)
-    _write_atomic(path, {"schema_version": _SCHEMA_VERSION, "entries": entries})
+    with _trade_log_lock:
+        entries = load_trade_log(path)  # read-time prune happens here
+        entries.append(entry)
+        _write_atomic(path, {"schema_version": _SCHEMA_VERSION, "entries": entries})
 
 
 # ---------------------------------------------------------------------------

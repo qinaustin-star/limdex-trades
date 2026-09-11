@@ -70,6 +70,19 @@ class TestBuildContextRefresh(unittest.TestCase):
             swapped = srv._build_context()["client"]
         self.assertIsNot(c1, swapped)
 
+    def test_force_rebuild_while_running_keeps_client(self):
+        # save_config passes force=True on credential change; it must NOT
+        # orphan the live bot thread (status/log would follow a fresh idle
+        # bot: unstoppable, and Start would launch a second concurrent send).
+        c1 = srv._build_context()["client"]
+        srv._ctx["bot"]._running = True
+        with mock.patch.object(core_config, "ensure_ready",
+                               lambda: _cfg("COOKIE-B")):
+            kept = srv._build_context(force=True)["client"]
+        self.assertIs(c1, kept)
+        self.assertTrue(any("send is running" in m for m in srv._ctx["log"]))
+        srv._ctx["bot"]._running = False
+
 
 class TestGateRouteErrors(unittest.TestCase):
     def setUp(self):

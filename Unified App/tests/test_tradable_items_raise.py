@@ -18,7 +18,7 @@ class FakeResponse:
 
 def _client_with(response):
     c = object.__new__(RobloxClient)  # skip __init__ (does network CSRF fetch)
-    c.roblox_session = types.SimpleNamespace(get=lambda url, headers=None: response)
+    c.roblox_session = types.SimpleNamespace(get=lambda url, headers=None, **kw: response)
     return c
 
 
@@ -63,7 +63,7 @@ class TestIterTradableItemsRaise(unittest.TestCase):
             ],
         }, status_code=200)
         c = object.__new__(RobloxClient)
-        c.roblox_session = types.SimpleNamespace(get=lambda url, headers=None: page)
+        c.roblox_session = types.SimpleNamespace(get=lambda url, headers=None, **kw: page)
         items = list(c.iter_tradable_items(1234567890))
         self.assertEqual([i["collectibleItemInstanceId"] for i in items],
                          ["inst-1", "inst-2"])
@@ -75,7 +75,7 @@ class TestIterTradableItemsRaise(unittest.TestCase):
         responses = [page1, page2]
         c = object.__new__(RobloxClient)
         c.roblox_session = types.SimpleNamespace(
-            get=lambda url, headers=None: responses.pop(0))
+            get=lambda url, headers=None, **kw: responses.pop(0))
         items = list(c.iter_tradable_items(7))
         self.assertEqual(items, [{"a": 1}, {"a": 2}])
         self.assertEqual(responses, [])

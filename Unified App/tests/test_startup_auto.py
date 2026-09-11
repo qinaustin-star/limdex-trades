@@ -128,6 +128,13 @@ class TestHoldWait(_StableTmpTestCase):
         svc = self._svc([{"assetId": 50, "updated": _iso_ago(10)}])
         self.assertIsNone(svc._predict_hold_wait({50}))
 
+    def test_unknown_fetch_returns_none_not_zero(self):
+        # fetch signals mid-pagination failure with None (unknown); mapping
+        # it to 0.0 would send against held copies. [] (genuinely empty)
+        # still means nothing blocking -> 0.0.
+        self.assertIsNone(self._svc(None)._predict_hold_wait({50}))
+        self.assertEqual(self._svc([])._predict_hold_wait({50}), 0.0)
+
     def test_received_time_handles_iso_and_epoch(self):
         now = time.time()
         self.assertAlmostEqual(TradeBotService._received_time(

@@ -132,6 +132,21 @@ class TestNaming(unittest.TestCase):
     def test_parse_trade_group_upg_unnumbered(self):
         self.assertEqual(naming.parse_trade_group("upg"), ("upg", 1000000000))
 
+    def test_digit_leading_names_get_letter_first_groups(self):
+        # '8Bit...' sanitizes digit-first; without spelling out the 8 the
+        # group regex would eat it as importance and collapse every 8Bit
+        # item into one group (silently skipping their trades).
+        n1 = naming.down_name({"name": "8Bit HP Bar", "acronym": ""}, 1)
+        n2 = naming.down_name({"name": "8Bit Tabby Cat", "acronym": ""}, 1)
+        self.assertEqual(n1, "DownEightBitHPBar1")
+        self.assertEqual(naming.parse_trade_group(n1), ("DownEightBitHPBar", 1))
+        self.assertNotEqual(naming.parse_trade_group(n1)[0],
+                            naming.parse_trade_group(n2)[0])
+
+    def test_digit_leading_acronym_gets_spelled_out(self):
+        self.assertEqual(naming.down_name({"name": "x", "acronym": "8Bit"}, 1),
+                         "DownEightBit1")
+
 
 if __name__ == "__main__":
     unittest.main()
