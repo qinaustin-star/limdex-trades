@@ -12,6 +12,41 @@ import sys
 
 _SCHEMA_VERSION = 1
 
+# Real .ROBLOSECURITY values are _|WARNING-prefixed and ~1200 chars; the
+# floor below is deliberately generous so a truncated/rotated value can
+# never overwrite a good cookie while real ones always pass.
+_COOKIE_MIN_LEN = 500
+
+
+def looks_like_jwt(token):
+    """3 dot-separated parts (real _RoliVerification shape)."""
+    parts = str(token).split(".")
+    return len(parts) == 3 and all(p for p in parts)
+
+
+def sane_player_id(value):
+    """Player id as int, or None. Rejects tiny/zero values no real account
+    has had for ~15 years, so junk can never overwrite a good id."""
+    try:
+        pid = int(value)
+    except (TypeError, ValueError):
+        return None
+    return pid if pid >= 1000 else None
+
+
+def looks_like_cookie(value):
+    """True only for a plausible .ROBLOSECURITY value."""
+    s = value.strip() if isinstance(value, str) else ""
+    return s.startswith("_|WARNING") and len(s) >= _COOKIE_MIN_LEN
+
+
+def unique_tmp(path, tag):
+    """Process-unique temp path. The host process and the webui both write
+    config.json; sharing one bare `.tmp` lets a concurrent write publish a
+    partial file (or PermissionError on Windows). Same-process threads are
+    already serialized by locks, so pid suffices."""
+    return "%s.%s-%d.tmp" % (path, tag, os.getpid())
+
 _DEFAULTS = {
     "credentials": {"roblox_cookie": "", "opt_secret": "", "roblox_cloud_api_key": ""},
     "rolimons": {"roli_data": "", "roli_verification": ""},
@@ -179,7 +214,7 @@ def ensure_ready(force=False):
         return _upgrade_loaded(loaded)
 
     cfg, warnings = migrate(discover_sources())
-    tmp = path + ".tmp"
+    tmp = unique_tmp(path, "cfg")
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(cfg, f, indent=2)
     os.replace(tmp, path)  # atomic: no partial writes
@@ -208,7 +243,7 @@ def save_config(cfg):
     """Persist edits back to data\\config.json atomically."""
     cfg["schema_version"] = _SCHEMA_VERSION
     path = config_path()
-    tmp = path + ".tmp"
+    tmp = unique_tmp(path, "webui")
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(cfg, f, indent=2)
     os.replace(tmp, path)

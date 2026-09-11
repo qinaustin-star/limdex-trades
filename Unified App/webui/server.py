@@ -163,6 +163,8 @@ def create_app():
         masked.update({k: v for k, v in cfg.items() if k not in ("credentials", "rolimons")})
         masked["credentials"] = {k: ("•" * 8 if v else "") for k, v in cfg["credentials"].items()}
         masked["rolimons"] = {k: ("•" * 8 if v else "") for k, v in cfg["rolimons"].items()}
+        # webhook_url is a bearer secret too: anyone holding it can post.
+        masked["discord"] = {k: ("•" * 8 if v else v) for k, v in cfg.get("discord", {}).items()}
         masked["app"] = cfg.get("app", {})
         return jsonify(masked)
 
@@ -174,7 +176,7 @@ def create_app():
             cfg = ctx["cfg"]
             cred_changed = False
             for section in ("trading_limits", "delays", "filters", "finders",
-                            "discord", "app", "drop_detection"):
+                            "app", "drop_detection"):
                 if section in body:
                     cfg[section].update(body[section])
             # credentials/rolimons: empty string or null = leave unchanged (never wipe cookie)
@@ -186,6 +188,13 @@ def create_app():
                         if cfg.get(section, {}).get(k) != v:
                             cred_changed = True
                         cfg.setdefault(section, {})[k] = v
+            # discord webhook_url is a bearer secret: blank = leave unchanged.
+            if isinstance(body.get("discord"), dict):
+                for k, v in body["discord"].items():
+                    if k == "webhook_url" and (
+                            v is None or (isinstance(v, str) and v.strip() == "")):
+                        continue
+                    cfg.setdefault("discord", {})[k] = v
             core_config.save_config(cfg)
         if cred_changed:
             _build_context(force=True)
@@ -657,7 +666,9 @@ def create_app():
             cfg = ctx["cfg"]
             updated = []
             # merge ONLY non-empty values; opt_secret / roblox_cloud_api_key are
-            # manual-forever and are never read or written here.
+            # manual-forever and are never read or written here. Degraded
+            # values (truncated cookie, short JWT, junk id) are ignored so
+            # they can never clobber good stored credentials.
             mapping = {
                 "roblox_cookie": ("credentials", "roblox_cookie"),
                 "roli_data": ("rolimons", "roli_data"),
@@ -665,19 +676,28 @@ def create_app():
             }
             for field, (section, key) in mapping.items():
                 value = body.get(field)
-                if isinstance(value, str) and value.strip():
-                    if cfg[section].get(key) != value:
-                        cfg[section][key] = value
-                        updated.append(key)
-            user_id = body.get("user_id")
-            if user_id not in (None, ""):
+                if not (isinstance(value, str) and value.strip()):
+                    continue
+                value = value.strip()
+                if key == "roblox_cookie" and not core_config.looks_like_cookie(value):
+                    continue
+                if key == "roli_verification" and not core_config.looks_like_jwt(value):
+                    continue
+                if cfg[section].get(key) != value:
+                    cfg[section][key] = value
+                    updated.append(key)
+            raw_uid = body.get("user_id")
+            if raw_uid not in (None, ""):
                 try:
-                    user_id = int(user_id)
+                    int(raw_uid)
                 except (TypeError, ValueError):
                     return jsonify({"error": "user_id must be an integer"}), 400
-                if cfg.get("app", {}).get("user_id") != user_id:
-                    cfg.setdefault("app", {})["user_id"] = user_id
-                    updated.append("user_id")
+                # Junk-but-numeric ids (< 1000) are ignored, not stored.
+                user_id = core_config.sane_player_id(raw_uid)
+                if user_id is not None:
+                    if cfg.get("app", {}).get("user_id") != user_id:
+                        cfg.setdefault("app", {})["user_id"] = user_id
+                        updated.append("user_id")
             if updated:
                 core_config.save_config(cfg)
         return jsonify({"ok": True, "updated": updated})

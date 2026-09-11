@@ -85,6 +85,14 @@ def _sane_player_id(value):
     return pid if pid >= 1000 else None
 
 
+def _looks_like_cookie(value):
+    """True only for a plausible .ROBLOSECURITY value (real ones are
+    _|WARNING-prefixed and ~1200 chars; floor is deliberately generous).
+    Mirrors core/config.py: kept stdlib-local because the host runs standalone."""
+    s = value.strip() if isinstance(value, str) else ""
+    return s.startswith("_|WARNING") and len(s) >= 500
+
+
 def merge_credentials(cfg, msg):
     """Apply sync-message fields into cfg. Returns list of updated field names."""
     updated = []
@@ -93,7 +101,7 @@ def merge_credentials(cfg, msg):
     app = cfg.setdefault("app", {})
 
     cookie = msg.get("roblox_cookie")
-    if _non_empty(cookie):
+    if _looks_like_cookie(cookie):
         creds["roblox_cookie"] = cookie.strip()
         updated.append("roblox_cookie")
 
@@ -103,14 +111,11 @@ def merge_credentials(cfg, msg):
         updated.append("roli_data")
 
     roli_verif = msg.get("roli_verification")
-    if _non_empty(roli_verif):
+    if _non_empty(roli_verif) and _looks_like_jwt(roli_verif.strip()):
         roli["roli_verification"] = roli_verif.strip()
         updated.append("roli_verification")
 
-    try:
-        user_id_int = int(msg.get("user_id"))
-    except (TypeError, ValueError):
-        user_id_int = None
+    user_id_int = _sane_player_id(msg.get("user_id"))
     if user_id_int is not None:
         app["user_id"] = user_id_int
         updated.append("user_id")
@@ -134,7 +139,7 @@ def merge_rolimons_poster(cfg, msg):
         updated.append("poster.player_id")
 
     cookie = msg.get("roblox_cookie")
-    if _non_empty(cookie):
+    if _looks_like_cookie(cookie):
         poster["roblox_cookie"] = cookie.strip()
         updated.append("poster.roblox_cookie")
 
@@ -165,19 +170,20 @@ def handle_message(raw):
     updated = set()
     written = 0
     for path in config_paths():
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        cfg = {}
-        if os.path.isfile(path):
-            try:
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            cfg = {}
+            if os.path.isfile(path):
                 with open(path, "r", encoding="utf-8") as fh:
                     cfg = json.load(fh)
                 if not isinstance(cfg, dict):
                     raise ValueError("config root is not an object")
-            except ValueError as exc:
-                errors.append("%s: %s" % (path, exc))
-                continue
+        except (ValueError, OSError) as exc:
+            # One locked/corrupt target must not abort the remaining ones.
+            errors.append("%s: %s" % (path, exc))
+            continue
         updated.update(merge_credentials(cfg, msg))
-        tmp = path + ".tmp"
+        tmp = "%s.host-%d.tmp" % (path, os.getpid())
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(cfg, fh, indent=2)
         os.replace(tmp, path)
@@ -191,11 +197,11 @@ def handle_message(raw):
                 cfg = json.load(fh)
             if not isinstance(cfg, dict):
                 raise ValueError("config root is not an object")
-        except ValueError as exc:
+        except (ValueError, OSError) as exc:
             errors.append("%s: %s" % (path, exc))
             continue
         updated.update(merge_rolimons_poster(cfg, msg))
-        tmp = path + ".tmp"
+        tmp = "%s.host-%d.tmp" % (path, os.getpid())
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(cfg, fh, indent=2)
         os.replace(tmp, path)

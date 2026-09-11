@@ -16,7 +16,7 @@ import os
 import threading
 import time
 
-from .config import data_dir
+from .config import data_dir, unique_tmp
 
 SENT_TRADES_FILE = "sent_trades.json"
 TRADE_GROUPS_FILE = "trade_groups.json"
@@ -67,7 +67,7 @@ def save_sent_trades(sent_trades, path=None):
     path = path or store_path(SENT_TRADES_FILE)
     for attempt in range(3):
         try:
-            tmp = path + ".tmp"
+            tmp = unique_tmp(path, "state")
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(sent_trades, f, indent=2)
             os.replace(tmp, path)
@@ -108,7 +108,7 @@ def _read_versioned(path, key, default):
 
 
 def _write_atomic(path, payload):
-    tmp = path + ".tmp"
+    tmp = unique_tmp(path, "state")
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2)
     os.replace(tmp, path)

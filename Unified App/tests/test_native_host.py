@@ -19,30 +19,41 @@ if _EXT_DIR not in sys.path:
 
 import native_host  # noqa: E402
 
+# Realistic stand-ins: the host guards reject anything that does not look
+# like a real credential (short cookie, non-JWT, tiny id).
+GOOD_COOKIE = "_|WARNING:-DO-NOT-SHARE-THIS.--" + "A" * 1100
+GOOD_JWT = "aaa.bbb.ccc"
+GOOD_ID = 1234567890
+
 
 class StableTmpTestCase(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.mkdtemp(prefix="native_host_test_")
         self._orig_config_path = native_host.config_paths
+        self._orig_rolimons_paths = native_host.rolimons_poster_paths
         self._cfg = os.path.join(self._tmp, "config.json")
         native_host.config_paths = lambda: [self._cfg]
+        # NEVER touch the real sibling Rolimons App configs from tests.
+        native_host.rolimons_poster_paths = lambda: []
 
     def tearDown(self):
         native_host.config_paths = self._orig_config_path
+        native_host.rolimons_poster_paths = self._orig_rolimons_paths
         shutil.rmtree(self._tmp, ignore_errors=True)
 
 
 class MergeSemantics(StableTmpTestCase):
     def test_missing_config_created_with_values(self):
         reply = native_host.handle_message(json.dumps(
-            {"roblox_cookie": "CK", "user_id": 7,
-             "roli_data": "RD", "roli_verification": "RV"}).encode())
+            {"roblox_cookie": GOOD_COOKIE, "user_id": GOOD_ID,
+             "roli_data": "RD", "roli_verification": GOOD_JWT}).encode())
         self.assertTrue(reply["ok"])
         cfg = json.load(open(self._cfg, encoding="utf-8"))
-        self.assertEqual(cfg["credentials"]["roblox_cookie"], "CK")
+        self.assertEqual(cfg["credentials"]["roblox_cookie"], GOOD_COOKIE)
         self.assertEqual(cfg["rolimons"]["roli_data"], "RD")
-        self.assertEqual(cfg["rolimons"]["roli_verification"], "RV")
-        self.assertEqual(cfg["app"]["user_id"], 7)
+        self.assertEqual(cfg["rolimons"]["roli_verification"], GOOD_JWT)
+        self.assertEqual(cfg["app"]["user_id"], GOOD_ID)
+        self.assertFalse(os.path.exists(self._cfg + ".tmp"))  # unique tmp, replaced
 
     def test_empty_values_ignored(self):
         json.dump({"credentials": {"roblox_cookie": "OLD"}}, open(self._cfg, "w"))
@@ -60,7 +71,7 @@ class MergeSemantics(StableTmpTestCase):
                    "trading_limits": {"max_trades_sent": 80}},
                   open(self._cfg, "w"))
         before = open(self._cfg, "rb").read()
-        native_host.handle_message(json.dumps({"roblox_cookie": "NEW"}).encode())
+        native_host.handle_message(json.dumps({"roblox_cookie": GOOD_COOKIE}).encode())
         cfg = json.load(open(self._cfg, encoding="utf-8"))
         self.assertEqual(cfg["credentials"]["opt_secret"], "SECRET==")
         self.assertEqual(cfg["credentials"]["roblox_cloud_api_key"], "KEY")
@@ -71,12 +82,46 @@ class MergeSemantics(StableTmpTestCase):
         del before  # secrets checked in parsed form above
 
     def test_user_id_int_cast(self):
-        native_host.handle_message(json.dumps({"user_id": "42"}).encode())
+        native_host.handle_message(json.dumps({"user_id": str(GOOD_ID)}).encode())
         cfg = json.load(open(self._cfg, encoding="utf-8"))
-        self.assertEqual(cfg["app"]["user_id"], 42)
+        self.assertEqual(cfg["app"]["user_id"], GOOD_ID)
         native_host.handle_message(json.dumps({"user_id": "not-a-number"}).encode())
         cfg = json.load(open(self._cfg, encoding="utf-8"))
-        self.assertEqual(cfg["app"]["user_id"], 42)  # unchanged
+        self.assertEqual(cfg["app"]["user_id"], GOOD_ID)  # unchanged
+
+    def test_degraded_primary_credentials_never_clobber(self):
+        json.dump({"credentials": {"roblox_cookie": GOOD_COOKIE},
+                   "rolimons": {"roli_verification": GOOD_JWT},
+                   "app": {"user_id": GOOD_ID}},
+                  open(self._cfg, "w", encoding="utf-8"))
+        for junk in ({"user_id": 9, "roli_verification": "RV",
+                      "roblox_cookie": "short"},
+                     {"user_id": 0, "roli_verification": "a.b",
+                      "roblox_cookie": "x" * 600},
+                     {"user_id": -5, "roli_verification": "a..c",
+                      "roblox_cookie": "A" * 1200},
+                     {"user_id": None, "roli_verification": ""}):
+            reply = native_host.handle_message(json.dumps(junk).encode())
+            self.assertTrue(reply["ok"])
+            cfg = json.load(open(self._cfg, encoding="utf-8"))
+            self.assertEqual(cfg["credentials"]["roblox_cookie"], GOOD_COOKIE)
+            self.assertEqual(cfg["rolimons"]["roli_verification"], GOOD_JWT)
+            self.assertEqual(cfg["app"]["user_id"], GOOD_ID)
+            self.assertNotIn("roblox_cookie", reply["updated"])
+            self.assertNotIn("roli_verification", reply["updated"])
+            self.assertNotIn("user_id", reply["updated"])
+
+    def test_unwritable_target_does_not_abort_others(self):
+        blocker = os.path.join(self._tmp, "afile")
+        open(blocker, "w").write("x")  # makedirs() on this path raises OSError
+        bad = os.path.join(blocker, "config.json")
+        native_host.config_paths = lambda: [bad, self._cfg]
+        reply = native_host.handle_message(json.dumps(
+            {"roblox_cookie": GOOD_COOKIE}).encode())
+        self.assertTrue(reply["ok"])
+        self.assertEqual(reply["files"], 1)
+        cfg = json.load(open(self._cfg, encoding="utf-8"))
+        self.assertEqual(cfg["credentials"]["roblox_cookie"], GOOD_COOKIE)
 
     def test_bad_json_rejected_without_write(self):
         reply = native_host.handle_message(b"{not json")
@@ -177,19 +222,19 @@ class RolimonsPosterSync(unittest.TestCase):
         self.assertNotIn("num", cfg["adurite"]["cookies"])
         self.assertIn("adurite.cookies", reply["updated"])
 
-    def test_roblox_cookie_merged_when_non_empty(self):
+    def test_roblox_cookie_merged_when_plausible(self):
         json.dump({"poster": {"player_id": 1234567890}},
                   open(self._cfg, "w", encoding="utf-8"))
         reply = native_host.handle_message(json.dumps(
-            {"roblox_cookie": "  CK1  "}).encode())
+            {"roblox_cookie": "  " + GOOD_COOKIE + "  "}).encode())
         self.assertTrue(reply["ok"])
         cfg = json.load(open(self._cfg, encoding="utf-8"))
-        self.assertEqual(cfg["poster"]["roblox_cookie"], "CK1")
+        self.assertEqual(cfg["poster"]["roblox_cookie"], GOOD_COOKIE)
         self.assertIn("poster.roblox_cookie", reply["updated"])
         reply = native_host.handle_message(json.dumps(
-            {"roblox_cookie": "   "}).encode())
+            {"roblox_cookie": "short"}).encode())
         cfg = json.load(open(self._cfg, encoding="utf-8"))
-        self.assertEqual(cfg["poster"]["roblox_cookie"], "CK1")
+        self.assertEqual(cfg["poster"]["roblox_cookie"], GOOD_COOKIE)
         self.assertNotIn("poster.roblox_cookie", reply["updated"])
 
     def test_missing_adurite_jar_leaves_config_alone(self):
@@ -215,9 +260,10 @@ class ProtocolRoundTrip(unittest.TestCase):
             "import sys, json; sys.path.insert(0, r'%s');"
             "import native_host;"
             "native_host.config_paths = lambda: [r'%s'];"
+            "native_host.rolimons_poster_paths = lambda: [];"
             "native_host.main()" % (_EXT_DIR, cfg)
         )
-        msg = json.dumps({"roblox_cookie": "CK1", "user_id": 9}).encode()
+        msg = json.dumps({"roblox_cookie": GOOD_COOKIE, "user_id": GOOD_ID}).encode()
         frame = struct.pack("<I", len(msg)) + msg
         proc = subprocess.run([sys.executable, "-c", code], input=frame,
                               capture_output=True, env=env)
@@ -228,8 +274,8 @@ class ProtocolRoundTrip(unittest.TestCase):
         self.assertTrue(reply["ok"])
         self.assertIn("roblox_cookie", reply["updated"])
         saved = json.load(open(cfg, encoding="utf-8"))
-        self.assertEqual(saved["credentials"]["roblox_cookie"], "CK1")
-        self.assertEqual(saved["app"]["user_id"], 9)
+        self.assertEqual(saved["credentials"]["roblox_cookie"], GOOD_COOKIE)
+        self.assertEqual(saved["app"]["user_id"], GOOD_ID)
         shutil.rmtree(tmp, ignore_errors=True)
 
 

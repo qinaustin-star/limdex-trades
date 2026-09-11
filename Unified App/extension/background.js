@@ -94,6 +94,9 @@ chrome.runtime.onInstalled.addListener(() => syncNow("installed"));
 chrome.runtime.onStartup.addListener(() => syncNow("startup"));
 chrome.action.onClicked.addListener(() => syncNow("manual-click"));
 chrome.cookies.onChanged.addListener((change) => {
+  // Logout/rotation fires a removal first; racing it would push the dead
+  // cookie over the good one, so removals are never synced.
+  if (change.removed) return;
   if (change.cookie.name === ".ROBLOSECURITY") syncNow("cookie-change");
   else if (change.cookie.domain && change.cookie.domain.endsWith(ADURITE_COOKIE_DOMAIN)) {
     syncNow("adurite-cookie-change");

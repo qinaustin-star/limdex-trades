@@ -54,7 +54,7 @@ class TestSentTrades(_StableTmpTestCase):
         calls = {"n": 0}
 
         def flaky_open(path, mode="r", *a, **k):
-            if str(path).endswith(state.SENT_TRADES_FILE + ".tmp") and "w" in mode:
+            if str(path).endswith(".tmp") and "w" in mode:
                 calls["n"] += 1
                 if calls["n"] < 3:
                     raise PermissionError("locked")
