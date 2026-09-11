@@ -21,6 +21,9 @@ from core.naming import down_name
 from executor.trade_bot import TradeBotService
 
 _lock = threading.Lock()
+# Guards _last_gate_instances: gate_fetch rebuilds it while upgrade_generate,
+# gate_toggle and the export read it on other Flask threads.
+_gate_lock = threading.Lock()
 
 
 def _queue_to_groups(entries):
@@ -73,6 +76,12 @@ def _queue_to_groups(entries):
     return groups
 _ctx = {}  # {"client": RobloxClient, "cfg": dict, "bot": TradeBotService}
 _last_gate_instances = []  # last /api/gate fetch, for resolving ccids -> names in the export
+
+
+def _gate_snapshot():
+    """Thread-safe copy of the last gate fetch (never iterate the live list)."""
+    with _gate_lock:
+        return list(_last_gate_instances)
 
 
 def _cred_sig(cfg):
@@ -230,8 +239,9 @@ def create_app():
                 or (inst["is_on_hold"]
                     and inst["ccid"] not in state.session_upgrade_hold_included))
             inst["hard_excluded"] = inst["ccid"] in state.session_hard_ccids
-        _last_gate_instances.clear()
-        _last_gate_instances.extend(instances)
+        with _gate_lock:
+            _last_gate_instances.clear()
+            _last_gate_instances.extend(instances)
         return jsonify({"instances": instances})
 
     @app.post("/api/gate/exclusion")
@@ -240,7 +250,7 @@ def create_app():
         scope = body.get("scope", "hard")
         excluded = bool(body["excluded"])
         ccids = body.get("ccids") or [body.get("ccid")]
-        held = {i["ccid"] for i in _last_gate_instances if i.get("is_on_hold")}
+        held = {i["ccid"] for i in _gate_snapshot() if i.get("is_on_hold")}
         for ccid in ccids:
             if not ccid:
                 continue
@@ -373,7 +383,7 @@ def create_app():
         ucfg["drop_detection"] = (ctx["cfg"].get("drop_detection")
                                   or ucfg.get("drop_detection") or {})
         # explicit upgrade exclusions PLUS held copies not explicitly re-included
-        held = {i["ccid"] for i in _last_gate_instances if i.get("is_on_hold")}
+        held = {i["ccid"] for i in _gate_snapshot() if i.get("is_on_hold")}
         excluded = (set(state.session_upgrade_ccids)
                     | (held - state.session_upgrade_hold_included))
         results = upgrade_finder.generate_upgrades(
@@ -387,7 +397,7 @@ def create_app():
         cfg = ctx["cfg"]
         client = ctx["client"]
         details = client.fetch_rolimons_item_details() or {}
-        by_ccid = {i["ccid"]: i for i in _last_gate_instances}
+        by_ccid = {i["ccid"]: i for i in _gate_snapshot()}
 
         def name_of(item_id):
             entry = details.get(str(item_id))
@@ -395,7 +405,7 @@ def create_app():
 
         def ccid_rows(ccids):
             rows = []
-            for c in sorted(ccids):
+            for c in sorted(set(ccids)):  # snapshot: the bot thread parks into these sets mid-run
                 inst = by_ccid.get(c) or {}
                 name = inst.get("name") or name_of(c)
                 serial = inst.get("serial_number")
@@ -482,20 +492,6 @@ def create_app():
         ctx["log"].append(f"[export] wrote {path}")
         return jsonify({"ok": True, "path": path})
 
-    # ---- trade groups (name|offer|require schema, local store) ----
-    @app.get("/api/groups")
-    def groups_list():
-        return jsonify(state.load_trade_groups())
-
-    @app.post("/api/groups")
-    def groups_save_all():
-        body = request.get_json(force=True)
-        groups = body.get("groups")
-        if not isinstance(groups, list):
-            return jsonify({"error": "groups must be a list"}), 400
-        state.save_trade_groups(groups)
-        return jsonify({"ok": True})
-
     # ---- queue ----
     @app.get("/api/queue")
     def queue_list():
@@ -517,9 +513,11 @@ def create_app():
         body = request.get_json(force=True) or {}
         ctx = _build_context()
         bot = ctx["bot"]
-        if bot.status()["running"]:
-            return jsonify({"error": "already running"}), 409
         with _lock:
+            # the running check lives INSIDE the lock: two rapid Starts
+            # otherwise both pass and the loser eats an uncaught RuntimeError
+            if bot.status()["running"]:
+                return jsonify({"error": "already running"}), 409
             groups = _queue_to_groups(state.load_queue())
             state.save_trade_groups(groups)
         ctx["log"].append(f"[send] queued {len(groups)} trade group(s) from the wizard queue")
@@ -620,8 +618,11 @@ def create_app():
         if not src or not dst:
             return jsonify({"error": "from/to required"}), 400
         d = state.store_path("saves")
+        src_p, dst_p = os.path.join(d, src + ".json"), os.path.join(d, dst + ".json")
+        if src != dst and os.path.exists(dst_p):
+            return jsonify({"error": f'a save named "{dst}" already exists'}), 409
         try:
-            os.replace(os.path.join(d, src + ".json"), os.path.join(d, dst + ".json"))
+            os.replace(src_p, dst_p)
         except OSError as e:
             return jsonify({"error": str(e)}), 400
         return jsonify({"ok": True})
@@ -649,7 +650,8 @@ def create_app():
         lines = _ctx.get("log", [])
         if start is not None:
             return jsonify({"lines": lines[start:], "total": len(lines), "start": start})
-        return jsonify({"lines": lines[-n:], "total": len(lines)})
+        # n=0 means "none", not "everything" (lines[-0:] is the whole list)
+        return jsonify({"lines": lines[-n:] if n > 0 else [], "total": len(lines)})
 
     # ---- credential sync (Chrome extension beacon) ----
     @app.get("/api/ping")

@@ -1,5 +1,5 @@
 ﻿#!/usr/bin/env python3
-"""Chrome Native Messaging host for Unified App credential sync.
+r"""Chrome Native Messaging host for Unified App credential sync.
 
 Chrome launches this script (via run_host.bat) and writes length-prefixed
 JSON messages on stdin: 4-byte little-endian u32 length + UTF-8 JSON body.

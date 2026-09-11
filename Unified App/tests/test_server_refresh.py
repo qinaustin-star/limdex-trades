@@ -123,5 +123,70 @@ class TestGateRouteErrors(unittest.TestCase):
         self.assertIn("csrf boom", r.get_json()["error"])
 
 
+class TestPhase34Routes(unittest.TestCase):
+    def setUp(self):
+        srv._ctx.clear()
+        self._tmp = tempfile.mkdtemp()
+        self._p = mock.patch.object(core_config, "data_dir", lambda: self._tmp)
+        self._p.start()
+        self._p2 = mock.patch.object(core_config, "ensure_ready", lambda: _cfg())
+        self._p2.start()
+        self.app = srv.create_app().test_client()
+
+    def tearDown(self):
+        self._p2.stop()
+        self._p.stop()
+        srv._ctx.clear()
+        shutil.rmtree(self._tmp, ignore_errors=True)
+
+    def test_groups_routes_are_gone(self):
+        # GET+POST /api/groups were never fetched by the UI, and POST was
+        # the one state writer with no send-running check.
+        self.assertEqual(self.app.get("/api/groups").status_code, 404)
+        self.assertEqual(
+            self.app.post("/api/groups", json={"groups": []}).status_code, 404)
+
+    def test_log_n0_returns_empty_not_everything(self):
+        srv._ctx.update({"client": None, "cfg": _cfg(), "bot": _FakeBot(),
+                         "log": ["a", "b"],
+                         "sig": srv._cred_sig(_cfg()), "_warned_swap": False})
+        body = self.app.get("/api/log?n=0").get_json()
+        self.assertEqual(body["lines"], [])
+        self.assertEqual(body["total"], 2)
+
+    def test_rename_collision_refuses(self):
+        for name in ("aaa", "bbb"):
+            r = self.app.post("/api/saves", json={"name": name, "data": {"v": name}})
+            self.assertEqual(r.status_code, 200)
+        r = self.app.post("/api/saves/rename", json={"from": "aaa", "to": "bbb"})
+        self.assertEqual(r.status_code, 409)
+        self.assertIn("already exists", r.get_json()["error"])
+        # victim intact
+        body = self.app.get("/api/saves/bbb").get_json()
+        self.assertEqual(body, {"v": "bbb", "version": 1})
+
+    def test_start_while_running_is_409(self):
+        bot = _FakeBot()
+        bot._running = True
+        srv._ctx.update({"client": _FakeClient(), "cfg": _cfg(), "bot": bot,
+                         "log": [], "sig": srv._cred_sig(_cfg()),
+                         "_warned_swap": False})
+        r = self.app.post("/api/send/start", json={})
+        self.assertEqual(r.status_code, 409)
+
+    def test_jobs_snapshot_has_no_chips(self):
+        from executor.trade_bot import TradeBotService
+        cfg = dict(_cfg())
+        cfg.update({
+            "trading_limits": {"only_one_trade_per_tradegroup": True},
+            "delays": {"start_time_delay_minutes": 0,
+                       "between_trade_types_seconds": 0,
+                       "between_users_seconds": 0},
+            "filters": {}, "discord": {},
+        })
+        bot = TradeBotService(_FakeClient(), cfg, log_fn=lambda m: None)
+        self.assertNotIn("chips", bot.jobs_snapshot())
+
+
 if __name__ == "__main__":
     unittest.main()

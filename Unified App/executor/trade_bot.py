@@ -4,7 +4,7 @@ Structural diffs only (per plan):
 - trade groups come from the LOCAL store (core.state.load_trade_groups), not Google Sheets
 - sharking mode excluded entirely (user decision)
 - users.txt written under the app data dir
-- background-thread wrapper (start/stop/status/log_tail) for the WebUI
+- background-thread wrapper (start/stop/status) for the WebUI
 - dry_run flag short-circuits real sends for QA
 """
 import hashlib
@@ -69,7 +69,6 @@ class TradeBotService:
         self._cells = []          # ordered candidate cards
         self._avatars = {}        # str(user_id) -> headshot url
         self._avatar_upto = 0     # users covered by fetched avatar chunks
-        self._chips = {}          # trade type name -> search chip text
         self._phase = "idle"      # idle|setup|searching|waiting|ready|sending|done
         self._summary = ""
         self._modal = None        # pending UI warning popup (see _open_modal)
@@ -157,7 +156,6 @@ class TradeBotService:
                 "summary": self._summary,
                 "sent": self._status.get("trades_sent", 0),
                 "avatars": dict(self._avatars),
-                "chips": dict(self._chips),
                 "report": [dict(r) for r in self._report],
                 "cells": [dict(c, trades=[dict(t) for t in c["trades"]])
                           for c in self._cells],
@@ -814,8 +812,6 @@ class TradeBotService:
         all_candidates = {}
         eligible = 0
         for trade_type in trade_types:
-            with self._cells_lock:
-                self._chips[trade_type["type"]] = "matching..."
             cands = self.find_candidates_for_trade_type(trade_type)
             all_candidates[trade_type["type"]] = {
                 "trade_type": trade_type,
@@ -823,8 +819,6 @@ class TradeBotService:
             }
             if cands:
                 eligible += 1
-            with self._cells_lock:
-                self._chips[trade_type["type"]] = f"{len(cands)} owners"
         self.print(f"[owners] Matching complete: {eligible}/{len(trade_types)} "
                    f"trade group(s) have eligible candidates.")
         return all_candidates
@@ -1020,6 +1014,7 @@ class TradeBotService:
 
         offer_ccids = []
         ccid_labels = {}
+        picked_by_asset = {}
         for ua_, cc_ in zip(target_uaids, target_ccids):
             ccid_labels[cc_] = f"uaid {ua_} (from {target_username})"
         for asset_id, item_info in offering_items.items():
@@ -1031,6 +1026,7 @@ class TradeBotService:
                 if status_cb: status_cb("skipped", f"insufficient copies of {name}")
                 return False
             offer_ccids.extend(picked)
+            picked_by_asset.setdefault(asset_id, []).extend(picked)
             for c in picked:
                 ccid_labels[c] = f"{self._item_name(asset_id)} (your offer)"
         if not offer_ccids:
@@ -1075,6 +1071,14 @@ class TradeBotService:
                 payload, target_username, user_id_str, trade_type,
                 record_sent=record_sent, record_skipped=record_skipped,
                 ccid_labels=ccid_labels)
+            if result is True:
+                # sent copies are gone: drop them from the pool so a later
+                # trade in this run cannot re-pick the same CCID
+                for aid, ccids in picked_by_asset.items():
+                    gone = set(ccids)
+                    self.user_ccids[aid] = [
+                        e for e in self.user_ccids.get(aid, [])
+                        if str(e.get("ccid")) not in gone]
             if result is not True and status_cb:
                 # False covers hard failures AND privacy/on-hold skips; the
                 # SKIPPED marker the client records tells them apart.
@@ -1125,7 +1129,6 @@ class TradeBotService:
             self._cells = []
             self._avatars = {}
             self._avatar_upto = 0
-            self._chips = {}
             self._summary = ""
             self._report = []
         self._set_phase("setup")
@@ -1468,6 +1471,3 @@ class TradeBotService:
         out["trades_24h"] = len(state.load_trade_log())
         out["cap_24h"] = self.ROBLOX_24H_CAP
         return out
-
-    def log_tail(self, n=50):
-        return []

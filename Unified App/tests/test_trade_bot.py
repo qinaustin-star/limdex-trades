@@ -94,6 +94,22 @@ class TestTradeBot(_StableTmpTestCase):
         svc._sync_hold_blacklist()
         self.assertEqual(svc.ccid_on_hold_blacklist, {"cc-2"})
 
+    def test_sent_copies_leave_the_pick_pool(self):
+        # One available copy (cc-1) + one on hold (cc-2): after a successful
+        # send, cc-1 must be gone from the pool so a later trade in the same
+        # run cannot re-pick it.
+        _seed_group()
+        svc, _ = self._svc()
+        svc.fetch_own_inventory()
+        trade_types = svc.generate_trade_types()
+        ttype = trade_types[0]["type"]
+        with mock.patch.object(svc, "_target_inventory",
+                               return_value=[{"uaid": "u-9", "ccid": "cc-t"}]):
+            self.assertTrue(svc.send_trade(222, "bob", ["u-9"], ttype, trade_types))
+        remaining = [str(e.get("ccid")) for e in svc.user_ccids[50]]
+        self.assertNotIn("cc-1", remaining)
+        self.assertIn("cc-2", remaining)
+
     def test_inventory_keys_are_int_even_when_api_returns_strings(self):
         # Regression: v2 API sends targetId as STRING; groups use INT keys.
         # Main.py:381 parity - without the int() conversion every real send
@@ -485,7 +501,6 @@ class _FindBot(TradeBotService):
         self.calls = []
         self._stop_event = threading.Event()
         self._cells_lock = threading.Lock()
-        self._chips = {}
         self._owners_hit_logged = set()
         self.owners_memory_cache = {}
 

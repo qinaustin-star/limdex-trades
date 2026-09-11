@@ -135,6 +135,10 @@ tr.row-excluded td { opacity:.4; }
     .viewtoggle button:last-child { border-radius:0 6px 6px 0; }
     .viewtoggle button.on { background:var(--selected); color:#9cc3ff; border-color:var(--accent); }
     .chips { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+    /* non-blocking error toast (window.alert is dead in the embedded browser) */
+    #toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); z-index:9999;
+             background:#3a2323; border:1px solid #a33; color:#ffd9d9; font-size:13px;
+             padding:10px 16px; border-radius:8px; display:none; max-width:80vw; }
     .chip { background:#14151a; border:1px solid var(--border); border-radius:6px;
             font-family:var(--mono); font-size:11.5px; color:var(--muted); padding:4px 10px; }
     .cells-grid { display:flex; flex-direction:column; gap:8px; }
@@ -361,9 +365,18 @@ tr.row-excluded td { opacity:.4; }
   </div>
 </div>
 
+<div id="toast"></div>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
+let toastT = null;
+function toast(msg){
+  const t = $("toast");
+  t.textContent = msg;
+  t.style.display = "block";
+  clearTimeout(toastT);
+  toastT = setTimeout(()=>{ t.style.display = "none"; }, 5000);
+}
 const iclockSVG = '<svg class="iclock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>';
 const state = { gate:[], inv:[], results:[], queue:[], pollTimer:null };
 let pendingAsset = null;
@@ -371,7 +384,8 @@ let comboTargets = {2:"",3:"",4:""}; // last GENERATED totals (inputs clear per 
 let comboTargetsByItem = {}; // per-anchor last totals (right-click popup prefill)
 let comboView = false; // right-click popup: Cancel must NOT deselect the item
 function numOnly(e){
-  return /^[0-9]$/.test(e.key) || ["Backspace","Delete","ArrowLeft","ArrowRight","Tab"].includes(e.key);
+  if(e.ctrlKey || e.metaKey || e.altKey) return true; // let copy/paste/select-all through
+  return /^[0-9]$/.test(e.key) || ["Backspace","Delete","ArrowLeft","ArrowRight","Tab","Home","End","Enter"].includes(e.key);
 }
 
 const STEPS = ["Downgrade","Upgrade","Review","Send"];
@@ -385,7 +399,8 @@ function show(n){
   renderSteps(n);
   if(n===2){ loadInventory().then(renderInv); syncQuickSettings(); }
   if(n===3) renderReview();
-  if(n===4){ loadGate(); syncQuickSettings(); }
+  // adopt a running send when landing on step 4 (e.g. after a reload)
+  if(n===4){ loadGate(); syncQuickSettings(); if(!state.pollTimer) state.pollTimer = setInterval(pollSend, 1000); pollSend(); }
 }
 
 /* ---- quick settings (edit right before generate/send; live config) ---- */
@@ -417,7 +432,10 @@ async function pushUpgradeCfg(){
 }
 async function pushCapCfg(){
   const raw = String($("capInput").value).trim();
-  const max = raw==="" ? null : Number(raw);
+  // blank = unlimited (null); a typed 0/negative would permanent-stop every
+  // run, so floor it at 1
+  const n = Number(raw);
+  const max = raw==="" ? null : (Number.isFinite(n) ? Math.max(1, n) : null);
   try{
     await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({trading_limits:{max_trades_sent:max,
@@ -428,19 +446,19 @@ async function pushCapCfg(){
 /* ---- instance fetch shared by inventory + send strip ---- */
 async function fetchInstances(quiet){
   const uid = state.userId;
-  if(!uid){ if(!quiet) alert("User id unknown yet - let the extension sync once (or set it in config), then try again."); return null; }
+  if(!uid){ if(!quiet) toast("User id unknown yet - let the extension sync once (or set it in config), then try again."); return null; }
   let r, data;
   try {
     r = await fetch(`/api/gate?user_id=${uid}`);
     data = await r.json();
   } catch(e){
-    if(!quiet) alert(`Fetch failed: ${e}`);
+    if(!quiet) toast(`Fetch failed: ${e}`);
     return null;
   }
-  if(!r.ok){ if(!quiet) alert(data.error || `Fetch HTTP ${r.status}`); return null; }
+  if(!r.ok){ if(!quiet) toast(data.error || `Fetch HTTP ${r.status}`); return null; }
   const list = data.instances || [];
   if(!list.length && !quiet){
-    alert("No tradable instances returned. Your cookie may be invalid/expired or this account owns no tradeable items.");
+    toast("No tradable instances returned. Your cookie may be invalid/expired or this account owns no tradeable items.");
   }
   return list;
 }
@@ -465,8 +483,9 @@ function cardHTML(i, onclickExpr, extraClass=""){
 async function toggleHard(ccid, cardEl){
   const excluded = !cardEl.classList.contains("excluded");
   try {
-    await fetch("/api/gate/exclusion",{method:"POST",headers:{"Content-Type":"application/json"},
+    const r = await fetch("/api/gate/exclusion",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({ccid,excluded,scope:"hard"})});
+    if(!r.ok){ toast(`Blacklist update failed (HTTP ${r.status}) - card left unchanged.`); return; }
   } catch(e){ return; }
   cardEl.classList.toggle("excluded",excluded);
 }
@@ -491,12 +510,11 @@ async function loadInventory(opts){
   if(state.inv.length && !force) return;
   const uid = state.userId;
   if(!uid){
-    if(!quiet) alert("User id unknown yet - let the extension sync once (or set it in config), then try again.");
+    if(!quiet) toast("User id unknown yet - let the extension sync once (or set it in config), then try again.");
     return;
   }
   const list = await fetchInstances(quiet);
   if(list===null) return;
-  const prev = new Map(state.inv.map(i=>[String(i.asset_id), i]));
   const prevVal = new Map(state.inv.map(i=>[String(i.asset_id), i.value_typed||""]));
   const prevSel = new Set(state.inv.filter(i=>i.selected).map(i=>String(i.asset_id)));
   state.inv = list.map((i,idx)=>({
@@ -506,7 +524,7 @@ async function loadInventory(opts){
     image_url:i.image_url||"", value_typed:prevVal.get(String(i.asset_id))||"",
     selected:prevSel.has(String(i.asset_id))
   }));
-  if(!state.inv.length && !quiet){ alert("No tradable instances returned - nothing to work with."); }
+  if(!state.inv.length && !quiet){ toast("No tradable instances returned - nothing to work with."); }
 }
 function itemGroups(){
   const groups = new Map();
@@ -590,8 +608,9 @@ async function exclItem(idx){
   if(!target || !target.ccid){ return; }
   const excluded = !target.upgrade_excluded;
   try {
-    await fetch("/api/gate/exclusion",{method:"POST",headers:{"Content-Type":"application/json"},
+    const r = await fetch("/api/gate/exclusion",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({ccids:[target.ccid],excluded,scope:"upgrade"})});
+    if(!r.ok){ toast(`Exclusion update failed (HTTP ${r.status}) - row left unchanged.`); return; }
   } catch(e){ return; }
   target.upgrade_excluded = excluded;
   renderInv();
@@ -616,7 +635,7 @@ function comboFor(asset){
   $("targetModal").classList.add("open");
 }
 async function runCombo(){
-  if(pendingAsset === null){ alert("Click an item first"); return; }
+  if(pendingAsset === null){ toast("Click an item first"); return; }
   if(genBusy) return;
   const anchor = pendingAsset;
   const anchorName = (state.inv.find(i=>String(i.asset_id)===String(anchor))||{}).name || "item";
@@ -624,7 +643,7 @@ async function runCombo(){
   comboTargets = {...targets};
   comboTargetsByItem[String(anchor)] = {...targets};
   for(const v of Object.values(targets)){
-    if(v.trim()!=="" && !/^\d+$/.test(v.trim())){ alert("Combo totals must be numbers"); return; }
+    if(v.trim()!=="" && !/^\d+$/.test(v.trim())){ toast("Combo totals must be numbers"); return; }
   }
   const num = k => { const v = targets[k].trim(); return v === "" ? null : Number(v); };
   const n2 = num(2), n3 = num(3), n4 = num(4);
@@ -643,7 +662,7 @@ async function runCombo(){
     const r = await fetch("/api/combo/generate",{method:"POST",
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({anchor_asset_id:anchor, targets})});
-    if(!r.ok){ alert((await r.json()).error||"generation failed"); $("comboNote").textContent = ""; return; }
+    if(!r.ok){ $("comboNote").textContent = "Generation failed: "+((await r.json()).error||"unknown error"); return; }
     const made = (await r.json()).results.map(x=>({path:"downgrade", base_id:x.base_id, group_name:x.group_name,
       payload:{anchor_asset_id:x.base_id, item_ids:x.item_ids, size:x.size, total_value:x.total_value}, detail:
       `Give: ${x.base_name} (${fmt(x.anchor_value)}) | Get: ${countNames(x.item_names)} (${fmt(x.total_value)}) | Overpay: ${pctStr(x.overpay_pct)} | AvgDemand: ${fmt(x.avg_demand)} | RAP: ${fmt(x.give_rap)}`}));
@@ -660,10 +679,14 @@ async function runCombo(){
 async function runUpgrade(){
   if(genBusy) return;
   const uid = state.userId;
+  if(!uid){ $("upgradeNote").textContent = "User id unknown - let the extension sync once, then try again."; return; }
   const overrides = {};
   for(const i of state.inv){
     const v = String(i.value_typed).trim();
-    if(v!=="" && !i.upgrade_excluded) overrides[String(i.asset_id)] = Number(v);
+    if(v === "" || i.upgrade_excluded) continue;
+    const n = Number(v);
+    if(!isFinite(n)){ $("upgradeNote").textContent = `Override "${v}" for ${i.name||i.asset_id} is not a number.`; return; }
+    overrides[String(i.asset_id)] = n;
   }
   genBusy = true; setGenBusy(true);
   $("upgradeNote").textContent = "Generating upgrades...";
@@ -672,7 +695,7 @@ async function runUpgrade(){
     const r = await fetch("/api/upgrade/generate",{method:"POST",
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({user_id:Number(uid), value_overrides:overrides})});
-    if(!r.ok){ alert((await r.json()).error||"generation failed"); $("upgradeNote").textContent = ""; return; }
+    if(!r.ok){ $("upgradeNote").textContent = "Generation failed: "+((await r.json()).error||"unknown error"); return; }
     const made = (await r.json()).results.map(x=>({path:"upgrade", group_name:x.group_name,
       payload:{get_id:x.get_id, give_ids:x.give_ids, robux_added:x.robux_added|0}, detail:
       `Give: ${countNames(x.give_names)}${(x.robux_added|0)>0?`, Robux ${x.robux_added|0}`:""} (${fmt(x.give_value)}) | Get: ${x.get_name} (${fmt(x.get_value)}) | Overpay: ${(x.overpay_pct*100).toFixed(2)}% | AvgDemand: ${fmt(x.avg_demand)} | RAP: ${fmt(x.give_rap)}`}));
@@ -739,9 +762,9 @@ function saveCustomTrade(){
   const requireIds = $("cRequire").value.split(",").map(s=>s.trim()).filter(Boolean);
   const robuxRaw = $("cRobux").value.trim();
   if(!name || !offerIds.length || !requireIds.length){
-    alert("Custom trades need a group name, at least one offer id and one require id"); return;
+    toast("Custom trades need a group name, at least one offer id and one require id"); return;
   }
-  if(robuxRaw !== "" && !/^\d+$/.test(robuxRaw)){ alert("Robux must be a number"); return; }
+  if(robuxRaw !== "" && !/^\d+$/.test(robuxRaw)){ toast("Robux must be a number"); return; }
   const offer = {}; for(const id of offerIds) offer[id] = 1;
   const require = {}; for(const id of requireIds) require[id] = 1;
   state.results.push({path:"custom", group_name:name,
@@ -752,14 +775,14 @@ function saveCustomTrade(){
 }
 function queueAll(){
   state.queue = state.queue.concat(state.results.splice(0));
-  saveQueue().then(()=>{ renderReview(); show(4); });
+  saveQueue().then(ok=>{ if(ok){ renderReview(); show(4); } });
 }
 
 /* ---- staged trades (in-memory; the sender consumes these) ---- */
 async function saveQueue(){
   const r = await fetch("/api/queue",{method:"POST",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({queue:state.queue})});
-  if(!r.ok) alert("Staging trades failed (HTTP "+r.status+")");
+  if(!r.ok) toast("Staging trades failed (HTTP "+r.status+") - staying on Review.");
   return r.ok;
 }
 
@@ -769,9 +792,9 @@ async function exportDrops(){
   try{
     const r = await fetch('/api/export/save',{method:'POST'});
     const j = await r.json().catch(()=>({}));
-    if(!r.ok){ alert('Export failed: '+(j.error||('HTTP '+r.status))); return; }
+    if(!r.ok){ $("sendStatus").textContent = 'Export failed: '+(j.error||('HTTP '+r.status)); return; }
     $("sendStatus").textContent = 'Exported to '+j.path+' ✓';
-  }catch(e){ alert('Export failed: '+e); }
+  }catch(e){ $("sendStatus").textContent = 'Export failed: '+e; }
 }
 function setSendView(v){
   sendView = v;
@@ -786,16 +809,18 @@ async function startSend(){
   await pushCapCfg();
   const r = await fetch("/api/send/start",{method:"POST",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({})});
-  if(!r.ok){ alert((await r.json()).error||"could not start"); return; }
+  if(!r.ok){ $("sendStatus").textContent = "Start failed: "+((await r.json()).error||"unknown error"); }
+  // poll regardless: a 409 "already running" still needs a live view (reload adoption)
   if(!state.pollTimer) state.pollTimer = setInterval(pollSend, 1000);
+  pollSend();
 }
 async function clearSentTrades(){
   if(!(await askOk("Delete sent_trades.json? Clears the trade history used for session dedup.", "Delete"))) return;
   try{
     const r = await fetch("/api/sent-trades/clear",{method:"POST"});
-    if(!r.ok){ alert((await r.json()).error||"delete failed"); return; }
+    if(!r.ok){ $("sendStatus").textContent = "Delete failed: "+((await r.json()).error||("HTTP "+r.status)); return; }
     $("sendStatus").textContent = "sent_trades.json cleared ✓";
-  }catch(e){ alert("Delete failed: "+e); }
+  }catch(e){ $("sendStatus").textContent = "Delete failed: "+e; }
 }
 let logPin = null; // absolute line index pinned by a clickable-error jump (blocks live tail)
 async function stopSend(){
@@ -912,7 +937,7 @@ function renderWarning(j){
         `24h trade cap wait: ${m.cap_wait_min == null ? "none" : fmtWait(m.cap_wait_min)}<br><br>` +
         `Final wait is the larger of the two.`;
       warnCapFit = m.cap_fit;
-      if(warnCapFit != null){
+      if(warnCapFit != null && warnCapFit > 0){
         const afterHolds = (m.hold_wait_min || 0) > 0;
         $("warnCapBtn").style.display = "";
         $("warnCapBtn").textContent = afterHolds
@@ -1015,7 +1040,7 @@ async function confirmSaveModal(){
         body:JSON.stringify({name, data:{version:4, created:Date.now(), assets, combo_targets,
           combo_targets_by_item:comboTargetsByItem, selected, upgrade_excluded}})});
     }
-    if(!r.ok){ $("saveMsg").textContent = `Failed (HTTP ${r.status}).`; return; }
+    if(!r.ok){ $("saveMsg").textContent = (await r.json().catch(()=>({}))).error || `Failed (HTTP ${r.status}).`; return; }
   } catch(e){ $("saveMsg").textContent = "Failed: "+e; return; }
   closeSaveModal();
   if(saveMode === "rename") openLoadModal();
@@ -1030,7 +1055,7 @@ async function openLoadModal(){
       .sort((a,b)=>(a.created||0)-(b.created||0)); // oldest first, newest at the bottom
     $("saveSel").innerHTML = saves.map(s=>{
       const age = saveAge(s.created);
-      return `<option value="${esc(s.name)}">${esc(s.name)}${age?` · ${age}`:""}${s.generated?` (${s.generated} trade${s.generated===1?"":"s"})`:""}</option>`;
+      return `<option value="${esc(s.name)}">${esc(s.name)}${age?` · ${age}`:""}</option>`;
     }).join("") || "<option value=''>No saves yet</option>";
     $("loadMsg").textContent = "";
   } catch(e){ $("loadMsg").textContent = "Load failed: "+e; }
@@ -1075,7 +1100,10 @@ function renameSave(){ const n = $("saveSel").value; if(n) openSaveModal("rename
 async function deleteSave(){
   const name = $("saveSel").value;
   if(!name || !(await askOk(`Delete save "${name}"?`, "Delete"))) return;
-  try { await fetch(`/api/saves/${encodeURIComponent(name)}`,{method:"DELETE"}); } catch(e){ return; }
+  try {
+    const r = await fetch(`/api/saves/${encodeURIComponent(name)}`,{method:"DELETE"});
+    if(!r.ok){ toast(`Delete failed (HTTP ${r.status}).`); return; }
+  } catch(e){ toast("Delete failed: "+e); return; }
   openLoadModal();
 }
 async function applySave(){
@@ -1118,12 +1146,15 @@ async function applySave(){
     const exclSet = new Set(data.upgrade_excluded);
     const reInclude = state.inv.filter(i=>i.upgrade_excluded && !exclSet.has(i.ccid)).map(i=>i.ccid);
     const reExclude = state.inv.filter(i=>!i.upgrade_excluded && exclSet.has(i.ccid)).map(i=>i.ccid);
+    let exclFails = 0;
     for(const ccid of reInclude.concat(reExclude)){
       try {
-        await fetch("/api/gate/exclusion",{method:"POST",headers:{"Content-Type":"application/json"},
+        const r = await fetch("/api/gate/exclusion",{method:"POST",headers:{"Content-Type":"application/json"},
           body:JSON.stringify({ccids:[ccid],excluded:exclSet.has(ccid),scope:"upgrade"})});
-      } catch(e){}
+        if(!r.ok) exclFails++;
+      } catch(e){ exclFails++; }
     }
+    if(exclFails) toast(`${exclFails} blacklist update(s) failed - reload inventory to confirm what stuck.`);
     for(const i of state.inv) if(i.ccid) i.upgrade_excluded = exclSet.has(i.ccid);
   }
   if(hasSel){
@@ -1258,7 +1289,7 @@ function openSettings(){
     ).join("");
     $("settingsStatus").textContent = "";
     $("settingsOverlay").classList.add("open");
-  });
+  }).catch(()=>{ toast("Could not load settings - config unreadable."); });
 }
 function closeSettings(){ $("settingsOverlay").classList.remove("open"); }
 function editor(path, val){
@@ -1286,7 +1317,7 @@ async function saveSettings(){
       const lo = Number(m[0]), hi = m.length===2 ? Number(m[1]) : NaN;
       if(!Number.isInteger(lo) || !Number.isInteger(hi) ||
          !Number.isInteger(Number(buf)) || lo > hi){
-        alert("Bad buffer range: \""+range+" "+buf+"\" (use LOW-HIGH plus an integer buffer)");
+        $("settingsStatus").textContent = "Not saved - bad buffer range: \""+range+" "+buf+"\" (use LOW-HIGH plus an integer buffer)";
         return;
       }
       pr[lo+"-"+hi] = Number(buf);
@@ -1294,6 +1325,7 @@ async function saveSettings(){
     let dd = root.drop_detection || (root.drop_detection = {});
     dd.price_ranges = pr;
   }
+  const badFields = [];
   document.querySelectorAll("#settingsBody [data-path]").forEach(el=>{
     if(!el.dataset.path) return;
     let v;
@@ -1302,11 +1334,13 @@ async function saveSettings(){
     else {
       const raw = el.value.trim();
       if(el.dataset.wasnum==="1"){
-        if(raw==="") return;
+        if(raw==="") return; // blank numeric = leave unchanged
         if(el.dataset.path==="delays.start_time_delay_minutes" && /^auto$/i.test(raw)) v = "Auto";
         else {
           v = Number(raw);
-          if(!isFinite(v)){ alert(el.dataset.path+": \""+raw+"\" must be a number"+(el.dataset.path==="delays.start_time_delay_minutes"?" or 'Auto'":"")); return; }
+          // forEach return skips only this field: collect it so the save
+          // below is refused instead of silently dropping the edit
+          if(!isFinite(v)){ badFields.push(el.dataset.path+": \""+raw+"\" must be a number"+(el.dataset.path==="delays.start_time_delay_minutes"?" or 'Auto'":"")); return; }
         }
       }
       else if(el.dataset.wasnull==="1")
@@ -1318,6 +1352,10 @@ async function saveSettings(){
     for(let i=0;i<parts.length-1;i++) node = node[parts[i]];
     node[parts[parts.length-1]] = v;
   });
+  if(badFields.length){
+    $("settingsStatus").textContent = "Not saved - fix these fields: " + badFields.join("; ");
+    return;
+  }
   try{
     const r = await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(root)});
     $("settingsStatus").textContent = r.ok ? "Saved." : `Save failed (HTTP ${r.status}).`;
