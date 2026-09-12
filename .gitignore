@@ -4,9 +4,12 @@ build/
 dist/
 caches/
 *.spec.bak
-Unified App/data/*
-!Unified App/data/.gitkeep
-Unified App/UnifiedApp.spec
+data/*
+!data/.gitkeep
+UnifiedApp.spec
 
-Unified App/extension/unified_cred_sync.json
-Unified App/extension/host_log.txt
+extension/unified_cred_sync.json
+extension/host_log.txt
+
+app.log
+image.png
