@@ -93,7 +93,8 @@ def fetch_instances(client, user_id):
         if str(aid) not in cache:
             missing.append(aid)
     if missing:
-        fetched = client.fetch_thumbnails(missing) or {}
+        fetched = client.fetch_thumbnails(
+            missing, bundle_ids=getattr(client, "bundle_ids", None)) or {}
         cache.update(fetched)
         _save_images_cache(cache)
         if log:

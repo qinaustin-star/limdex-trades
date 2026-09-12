@@ -234,15 +234,20 @@ class RobloxClient:
         self._stoppable_sleep(15)
         return 'TOO_MANY_REQUESTS'
 
-    def fetch_thumbnails(self, asset_ids):
+    def fetch_thumbnails(self, asset_ids, bundle_ids=None):
         '''Batch-fetch card thumbnails (server-side; the API sends no CORS
         headers so this must never move into the browser). Batches of 50,
-        420x420 Png - same recipe CCID Copier used. Returns
-        {str(asset_id): image_url}; missing/failed ids are simply absent.'''
+        420x420 Png - same recipe CCID Copier used. Ids in bundle_ids go to
+        the dedicated /v1/bundles/thumbnails route (the /assets endpoint
+        returns nothing for bundles). Returns {str(asset_id): image_url};
+        missing/failed ids are simply absent.'''
         urls = {}
+        bundles = {str(b) for b in bundle_ids or ()}
         ids = [a for a in asset_ids if a]
-        for i in range(0, len(ids), 50):
-            batch = ids[i:i + 50]
+        assets = [a for a in ids if str(a) not in bundles]
+        bundles_missing = [a for a in ids if str(a) in bundles]
+        for i in range(0, len(assets), 50):
+            batch = assets[i:i + 50]
             q = ','.join(str(a) for a in batch)
             response = self._thumbnail_get(
                 f'https://thumbnails.roblox.com/v1/assets?assetIds={q}'
@@ -255,6 +260,20 @@ class RobloxClient:
                         urls[str(entry['targetId'])] = entry['imageUrl']
             except Exception as e:
                 self._log(f"[api] error parsing thumbnail batch: {e}")
+        for i in range(0, len(bundles_missing), 50):
+            batch = bundles_missing[i:i + 50]
+            q = '&'.join(f'bundleIds={b}' for b in batch)
+            response = self._thumbnail_get(
+                f'https://thumbnails.roblox.com/v1/bundles/thumbnails?{q}'
+                f'&size=420x420&format=Png')
+            if response is None:
+                continue
+            try:
+                for entry in response.json().get('data', []):
+                    if entry.get('state') == 'Completed' and entry.get('imageUrl'):
+                        urls[str(entry['targetId'])] = entry['imageUrl']
+            except Exception as e:
+                self._log(f"[api] error parsing bundle thumbnail batch: {e}")
         return urls
 
     def fetch_user_thumbnails(self, user_ids):

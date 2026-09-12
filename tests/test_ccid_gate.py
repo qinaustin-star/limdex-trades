@@ -23,8 +23,9 @@ class _FakeClient:
     def fetch_rolimons_item_details(self):
         return self._details
 
-    def fetch_thumbnails(self, asset_ids):
+    def fetch_thumbnails(self, asset_ids, bundle_ids=None):
         self.requested_ids = list(asset_ids)
+        self.requested_bundles = list(bundle_ids or [])
         return self._thumbs
 
 

@@ -18,6 +18,47 @@ class FakeResponse:
         return self._payload
 
 
+
+
+class TestThumbnailsBundleRouting(unittest.TestCase):
+    """fetch_thumbnails routes bundle ids to the dedicated bundles endpoint
+    (the /assets route returns nothing for bundles) - Rolimons App parity."""
+
+    def _client(self):
+        return RobloxClient(roblox_cookie="x")
+
+    def _stub_get(self, client, calls):
+        def fake_get(url):
+            calls.append(url)
+            return FakeResponse({"data": [
+                {"state": "Completed", "targetId": 939596,
+                 "imageUrl": "http://x/b.png"},
+                {"state": "Completed", "targetId": 101,
+                 "imageUrl": "http://x/a.png"},
+            ]})
+        client._thumbnail_get = fake_get
+
+    def test_assets_stay_on_assets_route(self):
+        c = self._client()
+        calls = []
+        self._stub_get(c, calls)
+        out = c.fetch_thumbnails(["101"])
+        self.assertEqual(out.get("101"), "http://x/a.png")
+        self.assertEqual(len(calls), 1)
+        self.assertIn("/v1/assets?assetIds=101", calls[0])
+
+    def test_bundles_routed_to_bundles_route(self):
+        c = self._client()
+        calls = []
+        self._stub_get(c, calls)
+        out = c.fetch_thumbnails(["101", 939596], bundle_ids=[939596])
+        self.assertEqual(out.get("939596"), "http://x/b.png")
+        self.assertEqual(len(calls), 2)
+        self.assertIn("/v1/assets?assetIds=101", calls[0])
+        self.assertIn("/v1/bundles/thumbnails?", calls[1])
+        self.assertIn("bundleIds=939596", calls[1])
+
+
 class TestParseTradeErrors(unittest.TestCase):
     def test_privacy(self):
         r = FakeResponse({'errors': [{'code': 22, 'message': 'PrivacySettings'}]})
