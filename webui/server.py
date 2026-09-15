@@ -150,8 +150,57 @@ def _safe_name(name):
     return re.sub(r"[^\w\- ]+", "", str(name)).strip()[:60]
 
 
+_CALLBACK_HOSTS = ("127.0.0.1", "localhost", "[::1]")
+_MUTATING_METHODS = ("POST", "PUT", "PATCH", "DELETE")
+_FOREIGN_ORIGINS = ("null", "file://")
+
+
+def _host_only(host):
+    """Bare hostname out of a Host header / netloc value (drops any :port)."""
+    host = (host or "").strip().lower()
+    if host.startswith("["):                 # [::1]:5000
+        return host.split("]")[0] + "]"
+    return host.split(":")[0]
+
+
+def _host_allowed(host):
+    """This is a localhost service: a foreign Host means either a DNS
+    rebinding attempt or a direct hit from elsewhere."""
+    return _host_only(host) in _CALLBACK_HOSTS
+
+
+def _origin_allowed(origin):
+    """A mutating request must come from this same localhost app. Browsers
+    always attach Origin to cross-site writes; sandboxed iframes and data:
+    pages send the literal 'null' - both are rejected."""
+    origin = (origin or "").strip().lower()
+    if not origin or origin in _FOREIGN_ORIGINS:
+        return False
+    from urllib.parse import urlparse
+    parts = urlparse(origin)
+    if parts.scheme not in ("http", "https"):
+        return False
+    return _host_only(parts.netloc) in _CALLBACK_HOSTS
+
+
 def create_app():
     app = Flask(__name__)
+
+    @app.before_request
+    def _local_only():
+        """Reject foreign hosts (DNS rebinding) and cross-site writes (CSRF).
+        The UI is same-origin, so nothing legitimate is affected; a visited web
+        page can no longer drive the app (the old force=True parsing let a
+        text/plain cross-site POST do exactly that)."""
+        if not _host_allowed(request.host):
+            return jsonify({"error": "forbidden host"}), 403
+        if request.method in _MUTATING_METHODS:
+            if (request.headers.get("Sec-Fetch-Site") or "").lower() == "cross-site":
+                return jsonify({"error": "cross-site request blocked"}), 403
+            origin = request.headers.get("Origin")
+            if origin is not None and not _origin_allowed(origin):
+                return jsonify({"error": "cross-site request blocked"}), 403
+        return None
 
     @app.get("/")
     def index():
@@ -179,7 +228,7 @@ def create_app():
 
     @app.post("/api/config")
     def save_config():
-        body = request.get_json(force=True)
+        body = request.get_json()
         with _lock:
             ctx = _build_context()
             cfg = ctx["cfg"]
@@ -246,7 +295,7 @@ def create_app():
 
     @app.post("/api/gate/exclusion")
     def gate_toggle():
-        body = request.get_json(force=True)
+        body = request.get_json()
         scope = body.get("scope", "hard")
         excluded = bool(body["excluded"])
         ccids = body.get("ccids") or [body.get("ccid")]
@@ -271,7 +320,7 @@ def create_app():
     # ---- finders ----
     @app.post("/api/combo/generate")
     def combo_generate():
-        body = request.get_json(force=True)
+        body = request.get_json()
         anchor_id = body.get("anchor_asset_id")
         if not anchor_id:
             return jsonify({"error": "no anchor item selected"}), 400
@@ -372,7 +421,7 @@ def create_app():
 
     @app.post("/api/upgrade/generate")
     def upgrade_generate():
-        body = request.get_json(force=True)
+        body = request.get_json()
         try:
             user_id = int(body["user_id"])
         except (KeyError, TypeError, ValueError):
@@ -499,7 +548,7 @@ def create_app():
 
     @app.post("/api/queue")
     def queue_replace():
-        body = request.get_json(force=True)
+        body = request.get_json()
         entries = body.get("queue")
         if not isinstance(entries, list):
             return jsonify({"error": "queue must be a list"}), 400
@@ -510,7 +559,7 @@ def create_app():
 
     @app.post("/api/send/start")
     def send_start():
-        body = request.get_json(force=True) or {}
+        body = request.get_json() or {}
         ctx = _build_context()
         bot = ctx["bot"]
         with _lock:
@@ -554,7 +603,7 @@ def create_app():
 
     @app.post("/api/send/hold-warning")
     def send_hold_warning():
-        body = request.get_json(force=True) or {}
+        body = request.get_json() or {}
         ok = _build_context()["bot"].resolve_modal(body.get("answer"))
         return jsonify({"ok": ok})
 
@@ -599,7 +648,7 @@ def create_app():
 
     @app.post("/api/saves")
     def saves_write():
-        body = request.get_json(force=True, silent=True) or {}
+        body = request.get_json(silent=True) or {}
         name = _safe_name(body.get("name", ""))
         data = body.get("data")
         if not name or not isinstance(data, dict):
@@ -613,7 +662,7 @@ def create_app():
 
     @app.post("/api/saves/rename")
     def saves_rename():
-        body = request.get_json(force=True, silent=True) or {}
+        body = request.get_json(silent=True) or {}
         src, dst = _safe_name(body.get("from", "")), _safe_name(body.get("to", ""))
         if not src or not dst:
             return jsonify({"error": "from/to required"}), 400
@@ -660,7 +709,7 @@ def create_app():
 
     @app.post("/api/credentials-sync")
     def credentials_sync():
-        body = request.get_json(force=True, silent=True)
+        body = request.get_json(silent=True)
         if not isinstance(body, dict):
             return jsonify({"error": "body must be a JSON object"}), 400
         with _lock:
