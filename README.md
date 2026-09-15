@@ -64,3 +64,19 @@ python main.py
 ```
 python -m unittest discover -s tests
 ```
+
+## Notes
+
+- The UI is a **localhost-only** web service (`127.0.0.1`, port 5000). Requests
+  carrying a foreign `Host` header or a cross-site `Origin` are rejected, so a
+  web page you visit cannot drive the app.
+- Credentials live in `data\config.json`, which is git-ignored. Never commit or
+  share that file. The bundled Chrome extension host is what keeps the Roblox
+  cookie fresh.
+- Automating a Roblox account is against Roblox's Terms of Service; use it on an
+  account you accept the risk for. The *Dry run* button exists so the full
+  pipeline can be tested without sending anything.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
