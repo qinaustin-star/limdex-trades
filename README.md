@@ -1,5 +1,7 @@
 # Unified App
 
+![tests](https://github.com/[prior-owner]/trade-bot-ecosystem/actions/workflows/tests.yml/badge.svg)
+
 One desktop app for the whole trading pipeline: Downgrade combos, Upgrades,
 CCID exclusion gate, and the autonomous trade sender - built as a single exe.
 
@@ -13,6 +15,22 @@ migrates them into `data\config.json` (read-only - originals are never touched):
 
 Google Sheets and sharking settings are intentionally dropped.
 If no legacy configs are found you get defaults - paste credentials in Settings.
+
+## Screenshots
+
+| Mode | Finder |
+|---|---|
+| ![Mode](docs/wizard-mode.png) | ![Finder](docs/wizard-finder.png) |
+
+Review — inline renaming, remove rows, custom trades:
+
+![Review](docs/wizard-review.png)
+
+Autonomous send with a live log:
+
+![Send log](docs/send-log.png)
+
+![demo](docs/demo.gif)
 
 ## Wizard flow
 
