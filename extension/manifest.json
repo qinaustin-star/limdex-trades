@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Unified App Credential Sync",
+  "version": "1.0.5",
+  "description": "Pushes Roblox/Rolimons/Adurite session cookies to Unified App via native messaging host.",
+  "permissions": ["cookies", "storage", "nativeMessaging"],
+  "host_permissions": [
+    "*://*.roblox.com/*",
+    "*://*.rolimons.com/*",
+    "*://*.adurite.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {}
+}

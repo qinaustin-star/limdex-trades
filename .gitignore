@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+build/
+dist/
+caches/
+*.spec.bak
+data/*
+!data/.gitkeep
+UnifiedApp.spec
+
+extension/unified_cred_sync.json
+extension/host_log.txt
+
+app.log
+image.png

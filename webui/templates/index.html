@@ -1,0 +1,1367 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Unified App</title>
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg:#1a1c22; --panel:#22252e; --card:#2a2d38; --card-hover:#303440;
+      --border:#363a48; --accent:#4f8ef7; --accent2:#3a6fd4; --selected:#1e3a6e;
+      --hold:#e8c84a; --warn:#f07a3a; --ok:#2e7d52; --text:#d4d8e8; --muted:#7a8099;
+      --mono:'Share Tech Mono',monospace; --sans:'Barlow',sans-serif;
+    }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { background:var(--bg); color:var(--text); font-family:var(--sans); min-height:100vh; }
+    header { background:var(--panel); border-bottom:1px solid var(--border); padding:14px 24px;
+             display:flex; align-items:center; gap:20px; position:sticky; top:0; z-index:100; }
+    header h1 { font-size:15px; font-weight:700; letter-spacing:.12em; text-transform:uppercase;
+                color:var(--accent); white-space:nowrap; font-family:var(--mono); }
+    .steps { display:flex; gap:6px; flex:1; flex-wrap:wrap; }
+    .step-tab { font-family:var(--mono); font-size:11px; padding:5px 10px; border-radius:4px;
+                border:1px solid var(--border); color:var(--muted); cursor:default; }
+    .step-tab.active { color:#fff; background:var(--selected); border-color:var(--sel,#4f8ef7); }
+    .step-tab.done { color:var(--ok); }
+    main { padding:24px; max-width:1200px; margin:0 auto; }
+    .view { display:none; } .view.active { display:block; }
+    h2 { font-size:16px; margin-bottom:14px; color:var(--text); }
+    .hint { color:var(--muted); font-size:13px; margin-bottom:14px; }
+    #genCount { margin-bottom:0; }
+    .btn { padding:8px 18px; border:none; border-radius:5px; font-family:var(--sans);
+           font-size:13px; font-weight:600; cursor:pointer; transition:background .15s,opacity .15s; }
+    .btn:disabled { opacity:.4; cursor:not-allowed; }
+    input:disabled, select:disabled { opacity:.5; cursor:not-allowed; }
+    .btn-primary { background:var(--accent); color:#fff; }
+    .btn-primary:hover:not(:disabled) { background:var(--accent2); }
+    .btn-ok { background:var(--ok); color:#fff; }
+    .btn-warn { background:var(--warn); color:#fff; }
+    .btn-ghost { background:transparent; color:var(--muted); border:1px solid var(--border); }
+    .btn-ghost:hover:not(:disabled) { color:var(--text); border-color:var(--muted); }
+    input[type=text],input[type=number],select {
+      background:var(--card); border:1px solid var(--border); color:var(--text);
+      font-family:var(--mono); font-size:13px; padding:8px 12px; border-radius:5px; outline:none; }
+    input:focus,select:focus { border-color:var(--accent); }
+    #capFromFile { appearance:none; -webkit-appearance:none; width:16px; height:16px; margin-right:8px;
+      background:var(--card); border:1px solid var(--border); border-radius:5px; vertical-align:-3px; cursor:pointer; }
+    #capFromFile:checked { background:var(--accent); border-color:var(--accent);
+      background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6l2.5 2.5 4.5-5' stroke='white' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+      background-size:12px; background-position:center; background-repeat:no-repeat; }
+    .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:14px; }
+    /* cards */
+    .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(168px,1fr)); gap:12px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:7px; overflow:hidden; cursor:pointer; user-select:none; position:relative; transition:border-color .15s, background .15s, transform .1s; padding:0; }
+    .card:hover { background:var(--card-hover); transform:translateY(-1px); border-color:#555a6e; }
+    .card.excluded { background:var(--selected); border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+    .cimg { position:relative; aspect-ratio:1/1; background:#15161b; display:flex; align-items:center; justify-content:center; }
+    .cimg img { width:80%; height:80%; object-fit:contain; display:none; }
+    .cimg img.on { display:block; }
+    .ph { font-size:34px; color:var(--muted); }
+    .cbadge { position:absolute; top:6px; left:6px; font-size:12px; line-height:1; font-family:inherit; filter:drop-shadow(0 1px 2px rgba(0,0,0,.7)); pointer-events:none; }
+    .cbadge.hold { left:auto; right:6px; }
+    .iclock { width:11px; height:11px; margin-left:2px; vertical-align:-1px; }
+    .iclock circle, .iclock path { stroke:#fff; stroke-width:2.2; fill:none; stroke-linecap:round; }
+    .card.allheld { opacity:.5; }
+    .ckmark { position:absolute; bottom:6px; right:6px; width:20px; height:20px; border-radius:50%; background:var(--accent); display:flex; align-items:center; justify-content:center; opacity:0; transform:scale(.6); transition:opacity .15s, transform .15s; pointer-events:none; }
+    .ckmark svg { width:11px; height:11px; }
+    .card.excluded .ckmark { opacity:1; transform:scale(1); }
+.card.selected { border-color:var(--accent); box-shadow:0 0 0 2px var(--accent); }
+.card.selected .ckmark { opacity:1; transform:scale(1); }
+.xbtn { width:34px; padding:2px 0; text-align:center; line-height:1.2; }
+tr.row-excluded td { opacity:.4; }
+    .cbody { padding:9px 10px 10px; }
+    .cname { font-size:12px; font-weight:600; color:var(--text); line-height:1.3; margin-bottom:7px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .crow { display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:3px; }
+    .crow span { font-family:var(--mono); font-size:10px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; white-space:nowrap; }
+    .crow b { font-family:var(--mono); font-size:11px; color:var(--text); font-weight:500; white-space:nowrap; }
+    .ccc { font-family:var(--mono); font-size:9px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; letter-spacing:.03em; border-top:1px solid var(--border); padding-top:6px; margin-top:4px; }
+    .ccc strong { color:#6a7090; }
+    .badge-hold { color:var(--hold); font-weight:700; }
+    .badge-path { font-family:var(--mono); font-size:10px; padding:2px 6px; border-radius:3px; font-weight:700; }
+    .badge-path.up { background:var(--selected); color:#9cc3ff; }
+    .badge-path.down { background:#3a2f1e; color:var(--hold); }
+    .badge-path.custom { background:#2a2d38; color:var(--muted); border:1px solid var(--border); }
+    label.chk { display:flex; gap:6px; align-items:center; margin-top:8px; font-size:12px; cursor:pointer; }
+    /* inventory table */
+    table.inv { width:100%; border-collapse:collapse; font-size:13px; }
+    table.inv th { text-align:left; font-family:var(--mono); font-size:11px; color:var(--muted);
+                   padding:6px 8px; border-bottom:1px solid var(--border); }
+    table.inv td { padding:6px 8px; border-bottom:1px solid #262a34; }
+    table.inv input.val { width:110px; }
+    /* modal */
+    .modal-back { position:fixed; inset:0; background:rgba(0,0,0,.55); display:none;
+                  align-items:center; justify-content:center; z-index:200; }
+    .modal-back.open { display:flex; }
+    .modal { background:var(--panel); border:1px solid var(--border); border-radius:10px;
+             padding:22px; width:340px; }
+    .modal h3 { font-size:14px; margin-bottom:14px; }
+    .modal .field { margin-bottom:12px; }
+    .modal .field span { display:block; font-size:12px; color:var(--muted); margin-bottom:4px; }
+    .modal input { width:100%; }
+    /* result list - styled like the old generator .txt exports */
+    #reviewSearch { width:220px; margin-bottom:8px; background:#14151a;
+                    border:1px solid var(--border); border-radius:6px;
+                    padding:5px 10px; font-size:12.5px; color:var(--text); }
+    #reviewList { background:#14151a; border:1px solid var(--border); border-radius:8px;
+                  font-family:var(--mono); font-size:12.5px; padding:8px 14px;
+                  max-height:calc(15 * 3.2em + 16px); overflow-y:auto; }
+    .trade-row { background:transparent; border:none; border-bottom:1px solid rgba(54,58,72,.45);
+                 border-radius:0; padding:7px 0; margin-bottom:0; display:flex; gap:9px;
+                 align-items:center; flex-wrap:wrap; }
+    .trade-row:last-child { border-bottom:none; }
+    .trade-row .tline { color:#4a5065; flex:0 0 auto; min-width:24px; text-align:right; }
+    .trade-row .tname { font-family:var(--mono); color:var(--accent); min-width:150px; }
+    .trade-row .tdetail { flex:1 1 320px; font-size:12px; color:var(--muted); word-break:break-word; }
+    .trade-row input.rn { width:170px; background:transparent; border:none;
+                          border-bottom:1px dashed transparent; color:var(--accent);
+                          font-family:var(--mono); font-size:13px; padding:1px 3px; }
+    .trade-row input.rn:hover { border-bottom-color:var(--border); }
+    .trade-row input.rn:focus { outline:none; border-bottom-color:var(--accent); }
+    .btn-x { padding:1px 8px; font-size:12px; flex:0 0 auto; }
+    .badge-path { flex:0 0 auto; }
+    /* log */
+    .logbox { background:#14151a; border:1px solid var(--border); border-radius:8px;
+              font-family:var(--mono); font-size:12px; padding:12px; height:420px;
+              overflow-y:auto; white-space:pre-wrap; user-select:text; cursor:text; }
+    .logbox .logline { min-height:1em; }
+    .logbox .logline.hl { background:#3b2f10; outline:1px solid #b8860b; border-radius:3px; }
+    .logbox .livebtn { position:sticky; top:0; float:right; font-size:10.5px; padding:1px 8px; }
+    .cell .thint { font-size:10.5px; color:var(--muted); text-align:right; }
+    .status-line { font-family:var(--mono); font-size:12px; color:var(--muted); margin-bottom:10px; user-select:text; }
+    /* send-cards view */
+    .viewtoggle { display:flex; gap:0; }
+    .viewtoggle button { border-radius:0; font-size:12px; padding:5px 14px; }
+    .viewtoggle button:first-child { border-radius:6px 0 0 6px; }
+    .viewtoggle button:last-child { border-radius:0 6px 6px 0; }
+    .viewtoggle button.on { background:var(--selected); color:#9cc3ff; border-color:var(--accent); }
+    .chips { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+    /* non-blocking error toast (window.alert is dead in the embedded browser) */
+    #toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); z-index:9999;
+             background:#3a2323; border:1px solid #a33; color:#ffd9d9; font-size:13px;
+             padding:10px 16px; border-radius:8px; display:none; max-width:80vw; }
+    .chip { background:#14151a; border:1px solid var(--border); border-radius:6px;
+            font-family:var(--mono); font-size:11.5px; color:var(--muted); padding:4px 10px; }
+    .cells-grid { display:flex; flex-direction:column; gap:8px; }
+    .cell { background:var(--card); border:1px solid var(--border); border-radius:8px;
+            padding:8px 12px; display:flex; gap:12px; align-items:center; opacity:.85; }
+    .cell.active { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); opacity:1; }
+    .cell.dim, .cell.stopped { opacity:.38; }
+    .cell.error { border-color:var(--warn); }
+    .cell .rank { font-family:var(--mono); color:#4a5065; min-width:52px; text-align:right; font-size:12px; }
+    .cell .avatar { width:44px; height:44px; border-radius:50%; background:#15161b;
+                    flex:0 0 auto; overflow:hidden; }
+    .cell .avatar img { width:100%; height:100%; object-fit:cover; display:block; }
+    .cell .cbody { flex:1; min-width:0; }
+    .cell .uname { font-weight:600; font-size:13.5px; }
+    .cell .uinfo { font-family:var(--mono); font-size:11px; color:var(--muted); margin-bottom:3px; }
+    .cell .trow { display:flex; gap:8px; align-items:center; font-size:12px;
+                  font-family:var(--mono); padding:2px 0; }
+    .badge-st { flex:0 0 auto; font-size:10.5px; padding:1px 8px; border-radius:999px;
+                border:1px solid var(--border); color:var(--muted); min-width:64px; text-align:center; }
+    .st-sending { color:#e8c84a; border-color:#e8c84a55; }
+    .st-retry    { color:var(--warn); border-color:var(--warn66,#f07a3a66); }
+    .st-sent     { color:#7fd6a4; border-color:#2e7d52; }
+    .st-dryrun   { color:#9cc3ff; border-color:#4f8ef755; }
+    .st-skipped  { color:var(--muted); }
+    .st-failed   { color:#ff8a8a; border-color:#a33; }
+    .st-dim      { opacity:.55; }
+    .cell .tdesc { color:var(--muted); overflow:hidden; text-overflow:ellipsis;
+                   white-space:nowrap; flex:1; min-width:0; }
+    .cell .tdet  { color:#7a8099; font-size:11px; }
+    .nav { display:flex; justify-content:space-between; gap:10px; align-items:center }
+#settingsOverlay .modal { width:min(900px,92vw); max-height:86vh; overflow-y:auto; text-align:left; }
+#settingsOverlay fieldset { border:1px solid var(--border); border-radius:8px; margin:10px 0; padding:10px; }
+#settingsOverlay fieldset legend { padding:0 6px; color:var(--muted); font-size:12px; }
+#settingsOverlay details { border:1px solid var(--border); border-radius:8px; margin:8px 0; padding:6px 12px; }
+#settingsOverlay summary { cursor:pointer; font-weight:600; padding:4px 0; color:var(--accent); }
+#settingsOverlay .setrow input[type="checkbox"] { width:20px; height:20px; accent-color:var(--accent); }
+.setrow { display:flex; align-items:center; gap:10px; margin:6px 0; }
+.setrow label { min-width:220px; font-size:13px; color:var(--muted); word-break:break-all; }
+.setrow input[type=text], .setrow textarea { flex:1; background:var(--bg2); color:var(--text);
+  border:1px solid var(--border); border-radius:6px; padding:5px 8px; font-family:var(--mono); font-size:12px; }
+.rngrow input[data-kind="range"] { width:110px; flex:0 0 auto; }
+.rngrow input.rbuf { width:80px; flex:0 0 auto; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>Unified App</h1>
+  <div class="steps" id="steps"></div>
+  <span class="hint" id="genCount" style="margin-left:auto"></span>
+  <button class="btn btn-ghost" onclick="openSaveModal()" title="Save current item values"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg> Save</button>
+  <button class="btn btn-ghost" onclick="openLoadModal()" title="Load a saved setup"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg> Load</button>
+  <button class="btn btn-ghost" onclick="openSettings()" title="Edit config">&#9881; Settings</button>
+</header>
+<main>
+  <!-- STEP 1: downgrade -->
+  <section class="view active" id="v1">
+    <h2>Step 1 &mdash; Downgrade</h2>
+    <p class="hint">Click the items you want to trade away &mdash; target boxes appear once you pick
+       something. Values come from Rolimons automatically.</p>
+    <div class="grid" id="downCards"></div>
+    <div class="row" style="margin-top:14px">
+      <button class="btn btn-ghost" onclick="loadInventory({force:true}).then(renderCards)">Refresh</button>
+      <button class="btn btn-ghost" onclick="show(2)" style="margin-left:auto">Next</button>
+    </div>
+    <div class="hint" id="comboNote"></div>
+  </section>
+
+  <!-- STEP 2: upgrade -->
+  <section class="view" id="v2">
+    <h2>Step 2 &mdash; Upgrade</h2>
+    <p class="hint">Optionally type an override value per item (blank = real Rolimons value).
+       Press <b>&#10005;</b> to exclude an item from UPGRADE generation this session
+       (all its copies; resets when the app closes).</p>
+    <div class="row" style="margin-bottom:10px">
+      <label class="hint" style="margin-bottom:0">Robux you offer
+        <input id="upRobux" type="number" min="0" style="width:90px;margin-left:6px" onchange="pushUpgradeCfg()"></label>
+      <label class="hint" style="margin-bottom:0;margin-left:18px">Robux group size
+        <input id="upRobuxGroup" type="number" min="1" style="width:80px;margin-left:6px" onchange="pushUpgradeCfg()"></label>
+    </div>
+    <table class="inv"><thead><tr><th>Item</th><th>Serial</th><th>RAP</th><th>Value</th><th>Override value</th><th></th></tr></thead>
+      <tbody id="invBody"></tbody></table>
+    <div class="nav">
+      <button class="btn btn-ghost" onclick="show(1)">Back</button>
+      <button class="btn btn-ghost" onclick="loadInventory({force:true}).then(renderInv)">Refresh</button>
+      <button class="btn btn-ghost" style="margin-left:auto" onclick="clearUpgrades()">Clear upgrades</button>
+      <button class="btn btn-ok" id="upgradeBtn" onclick="runUpgrade()">Generate upgrades</button>
+      <button class="btn btn-ghost" onclick="show(3)">Next</button>
+    </div>
+    <div class="hint" id="upgradeNote"></div>
+  </section>
+
+  <!-- STEP 3: review/edit -->
+  <section class="view" id="v3">
+    <h2>Step 3 &mdash; Review &amp; edit trades</h2>
+    <p class="hint">Remove rows you don't want, add a custom trade, rename groups inline.</p>
+    <input id="reviewSearch" type="text" placeholder="Search trades..."
+           oninput="filterReview()">
+    <div id="reviewList"></div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn btn-ghost" onclick="addCustomTrade()">+ Add custom trade</button>
+      <button class="btn btn-warn" onclick="clearTrades()">Clear trades</button>
+      <button class="btn btn-primary" onclick="queueAll()">Next</button>
+    </div>
+    <div class="nav"><button class="btn btn-ghost" onclick="show(2)">Back</button></div>
+  </section>
+
+  <!-- STEP 4: send -->
+  <section class="view" id="v4">
+    <h2>Step 4 &mdash; Send</h2>
+    <p class="hint">Fresh fetch of everything you own. Click a slot to toggle its
+       session blacklist (grey = never offered this run).</p>
+    <div class="grid" id="sendStrip"></div>
+    <div class="status-line" id="sendStatus" style="margin-top:12px">idle</div>
+    <div class="row" style="align-items:center;margin-bottom:10px">
+      <button class="btn btn-ok" id="startBtn" onclick="startSend()">Start send</button>
+      <button id="stopBtn" class="btn btn-warn" onclick="stopSend()">Stop</button>
+      <label class="hint" style="margin-bottom:0;margin-left:6px">Max trades / run
+        <input id="capInput" type="number" min="1" style="width:80px;margin-left:6px;height:32px;padding:0 8px" placeholder="no limit" onchange="pushCapCfg()"></label>
+      <label class="hint" style="margin-bottom:0;margin-left:6px">
+        <input id="capFromFile" type="checkbox" onchange="pushCapCfg()"> Count history towards the cap</label>
+      <button class="btn btn-ghost" style="padding:8px 10px" onclick="clearSentTrades()" title="Empty sent_trades.json (stale trade set)">Delete sent history</button>
+      <button class="btn btn-ghost" style="padding:8px 10px" onclick="exportDrops()">Export drops/excluded</button>
+      <div class="viewtoggle" style="margin-left:auto">
+        <button id="vtCards" class="on" onclick="setSendView('cards')">Cards</button>
+        <button id="vtLog" onclick="setSendView('log')">Log</button>
+      </div>
+    </div>
+    <div id="cardsView">
+      <div class="status-line" id="jobPhase">Press Start send &mdash; candidate cards appear here.</div>
+      <div class="chips" id="runReport" style="display:none"></div>
+      <div class="cells-grid" id="cellsGrid"></div>
+    </div>
+    <div class="logbox" id="logBox" style="display:none"></div>
+    <div class="nav"><button class="btn btn-ghost" onclick="show(1)">Restart wizard</button></div>
+  </section>
+</main>
+
+<!-- full config editor -->
+<div class="modal-back" id="settingsOverlay">
+  <div class="modal">
+    <h3>&#9881; Settings &mdash; data\config.json</h3>
+    <p class="hint">Blank credential fields are left unchanged. Lists are one entry per line.</p>
+    <div id="settingsBody"></div>
+    <div class="hint" id="settingsStatus"></div>
+    <div class="nav">
+      <button class="btn btn-ghost" onclick="closeSettings()">Close</button>
+      <button class="btn btn-ok" onclick="saveSettings()">Save settings</button>
+    </div>
+  </div>
+</div>
+
+<!-- setup save popup -->
+<div class="modal-back" id="saveOverlay">
+  <div class="modal">
+    <h3 id="saveModalTitle">Save setup</h3>
+    <div class="field" id="saveExistingWrap"><span>Replace an existing save</span>
+      <select id="saveExistingSel" style="width:100%" onchange="pickExistingSave(this)"><option value="">(none)</option></select></div>
+    <div class="field"><span>Name</span><input type="text" id="saveNameInput" onkeydown="if(event.key==='Enter')confirmSaveModal()" /></div>
+    <div class="hint" id="saveMsg"></div>
+    <div class="row" style="justify-content:flex-end;margin:0">
+      <button class="btn btn-ghost" onclick="closeSaveModal()">Cancel</button>
+      <button class="btn btn-ok" id="saveModalOk" onclick="confirmSaveModal()">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- setup load popup -->
+<div class="modal-back" id="loadOverlay">
+  <div class="modal">
+    <h3>Load setup</h3>
+    <div class="field"><span>Save file</span><select id="saveSel" style="width:100%"></select></div>
+    <div class="hint" id="loadMsg"></div>
+    <div class="row" style="justify-content:space-between;margin:0">
+      <button class="btn btn-ghost" onclick="closeLoadModal()">Close</button>
+      <button class="btn btn-ghost" onclick="renameSave()">Rename</button>
+      <button class="btn btn-ok" onclick="applySave()">Load</button>
+    </div>
+    <div class="row" style="margin:8px 0 0">
+      <button class="btn btn-warn" style="width:100%" onclick="deleteSave()">Delete</button>
+    </div>
+  </div>
+</div>
+
+<!-- combo totals popup - opens when a card is clicked -->
+<div class="modal-back" id="targetModal">
+  <div class="modal">
+    <h3>Combo totals</h3>
+    <div class="field"><span>2-item combo total (blank = skip)</span><input type="text" id="t2" onkeydown="return numOnly(event)" /></div>
+    <div class="field"><span>3-item combo total (blank = skip)</span><input type="text" id="t3" onkeydown="return numOnly(event)" /></div>
+    <div class="field"><span>4-item combo total (blank = skip)</span><input type="text" id="t4" onkeydown="return numOnly(event)" /></div>
+    <div class="row" style="justify-content:flex-end;margin:0">
+      <button class="btn btn-ghost" onclick="closeTargets()">Cancel</button>
+      <button class="btn btn-primary" id="comboGenBtn" onclick="runCombo()">Generate combos</button>
+    </div>
+  </div>
+</div>
+
+<!-- custom trade popup -->
+<div class="modal-back" id="customModal">
+  <div class="modal">
+    <h3>Add custom trade</h3>
+    <div class="field"><span>Group name</span><input type="text" id="cName" /></div>
+    <div class="field"><span>Offer item ids (comma separated)</span><input type="text" id="cOffer" /></div>
+    <div class="field"><span>Require item ids (comma separated)</span><input type="text" id="cRequire" /></div>
+    <div class="field"><span>Robux you offer (blank = 0)</span><input type="text" id="cRobux" onkeydown="return numOnly(event)" /></div>
+    <div class="row" style="justify-content:flex-end;margin:0">
+      <button class="btn btn-ghost" onclick="$('customModal').classList.remove('open')">Cancel</button>
+      <button class="btn btn-primary" onclick="saveCustomTrade()">Add trade</button>
+    </div>
+  </div>
+</div>
+
+<!-- startup / still-held warning popup -->
+<div class="modal-back" id="warnModal">
+  <div class="modal">
+    <h3 id="warnTitle">Startup warning</h3>
+    <div class="field" id="warnBody" style="color:var(--muted);font-size:13px;line-height:1.6"></div>
+    <div class="row" style="justify-content:flex-end;margin:0">
+      <button class="btn btn-ok" id="warnCapBtn" style="display:none" onclick="capFitAnswer()"></button>
+      <button class="btn btn-ok" onclick="answerWarning('proceed')">Start anyway</button>
+      <button class="btn btn-ghost" id="warnWaitBtn" onclick="answerWarning('wait')">Wait it out</button>
+      <button class="btn btn-warn" onclick="answerWarning('cancel')">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+let toastT = null;
+function toast(msg){
+  const t = $("toast");
+  t.textContent = msg;
+  t.style.display = "block";
+  clearTimeout(toastT);
+  toastT = setTimeout(()=>{ t.style.display = "none"; }, 5000);
+}
+const iclockSVG = '<svg class="iclock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>';
+const state = { gate:[], inv:[], results:[], queue:[], pollTimer:null };
+let pendingAsset = null;
+let comboTargets = {2:"",3:"",4:""}; // last GENERATED totals (inputs clear per item)
+let comboTargetsByItem = {}; // per-anchor last totals (right-click popup prefill)
+let comboView = false; // right-click popup: Cancel must NOT deselect the item
+function numOnly(e){
+  if(e.ctrlKey || e.metaKey || e.altKey) return true; // let copy/paste/select-all through
+  return /^[0-9]$/.test(e.key) || ["Backspace","Delete","ArrowLeft","ArrowRight","Tab","Home","End","Enter"].includes(e.key);
+}
+
+const STEPS = ["Downgrade","Upgrade","Review","Send"];
+function renderSteps(cur){
+  $("steps").innerHTML = STEPS.map((s,i)=>
+    `<span class="step-tab ${i+1===cur?'active':i+1<cur?'done':''}">${i+1} ${s}</span>`).join("");
+}
+function show(n){
+  document.querySelectorAll(".view").forEach(v=>v.classList.remove("active"));
+  $("v"+n).classList.add("active");
+  renderSteps(n);
+  if(n===2){ loadInventory().then(renderInv); syncQuickSettings(); }
+  if(n===3) renderReview();
+  // adopt a running send when landing on step 4 (e.g. after a reload)
+  if(n===4){ loadGate(); syncQuickSettings(); if(!state.pollTimer) state.pollTimer = setInterval(pollSend, 1000); pollSend(); }
+}
+
+/* ---- quick settings (edit right before generate/send; live config) ---- */
+let quickCfg = null;
+async function syncQuickSettings(){
+  try{
+    const cfg = await (await fetch("/api/config?full=1")).json();
+    quickCfg = cfg;
+    if(cfg.finders && cfg.finders.upgrade){
+      $("upRobux").value = cfg.finders.upgrade.robux ?? 0;
+      $("upRobuxGroup").value = cfg.finders.upgrade.robux_group_amount ?? 100;
+    }
+    const tl = cfg.trading_limits || {};
+    $("capInput").value = tl.max_trades_sent ?? "";
+    $("capFromFile").checked = !!tl.max_trades_from_file;
+  }catch(e){}
+}
+async function pushUpgradeCfg(){
+  if(!quickCfg || !quickCfg.finders || !quickCfg.finders.upgrade) await syncQuickSettings();
+  if(!quickCfg || !quickCfg.finders || !quickCfg.finders.upgrade) return;
+  const up = JSON.parse(JSON.stringify(quickCfg.finders.upgrade));
+  up.robux = Number($("upRobux").value) || 0;
+  up.robux_group_amount = Number($("upRobuxGroup").value) || 100;
+  quickCfg.finders.upgrade = up;
+  try{
+    await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({finders:{upgrade:up}})});
+  }catch(e){}
+}
+async function pushCapCfg(){
+  const raw = String($("capInput").value).trim();
+  // blank = unlimited (null); a typed 0/negative would permanent-stop every
+  // run, so floor it at 1
+  const n = Number(raw);
+  const max = raw==="" ? null : (Number.isFinite(n) ? Math.max(1, n) : null);
+  try{
+    await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({trading_limits:{max_trades_sent:max,
+        max_trades_from_file:$("capFromFile").checked}})});
+  }catch(e){}
+}
+
+/* ---- instance fetch shared by inventory + send strip ---- */
+async function fetchInstances(quiet){
+  const uid = state.userId;
+  if(!uid){ if(!quiet) toast("User id unknown yet - let the extension sync once (or set it in config), then try again."); return null; }
+  let r, data;
+  try {
+    r = await fetch(`/api/gate?user_id=${uid}`);
+    data = await r.json();
+  } catch(e){
+    if(!quiet) toast(`Fetch failed: ${e}`);
+    return null;
+  }
+  if(!r.ok){ if(!quiet) toast(data.error || `Fetch HTTP ${r.status}`); return null; }
+  const list = data.instances || [];
+  if(!list.length && !quiet){
+    toast("No tradable instances returned. Your cookie may be invalid/expired or this account owns no tradeable items.");
+  }
+  return list;
+}
+function cardHTML(i, onclickExpr, extraClass=""){
+  return `
+    <div class="card ${i.hard_excluded?'excluded':''} ${extraClass}" data-ccid="${i.ccid}" data-asset="${i.asset_id??""}"
+         onclick="${onclickExpr}">
+      <div class="cimg">
+        ${i.image_url?`<img alt="" src="${esc(i.image_url)}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:''}
+        <div class="ph">&#127913;</div>
+        ${i.is_on_hold?`<div class="cbadge hold" title="On hold">${iclockSVG}</div>`:''}
+        <div class="ckmark"><svg viewBox="0 0 12 12"><path d="M1.5 6l3 3 6-6" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      </div>
+      <div class="cbody">
+        <div class="cname" title="${esc(i.name)}">${esc(i.name)}</div>
+        <div class="crow"><span>Serial</span><b>${i.serial_number ?? "-"}</b></div>
+        <div class="crow"><span>RAP</span><b>${fmt(i.rap)}</b></div>
+        <div class="crow"><span>Value</span><b>${fmt(i.value)}</b></div>
+      </div>
+    </div>`;
+}
+async function toggleHard(ccid, cardEl){
+  const excluded = !cardEl.classList.contains("excluded");
+  try {
+    const r = await fetch("/api/gate/exclusion",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({ccid,excluded,scope:"hard"})});
+    if(!r.ok){ toast(`Blacklist update failed (HTTP ${r.status}) - card left unchanged.`); return; }
+  } catch(e){ return; }
+  cardEl.classList.toggle("excluded",excluded);
+}
+
+/* ---- send-step strip (session hard blacklist) ---- */
+async function loadGate(force=false, quiet=false){
+  if(state.gate.length && !force){ renderGrid("sendStrip"); return; }
+  const list = await fetchInstances(quiet);
+  if(list===null) return;
+  state.gate = list;
+  renderGrid("sendStrip");
+}
+function renderGrid(elId, list=state.gate){
+  $(elId).innerHTML =
+    list.map(i=>cardHTML(i, `toggleHard('${i.ccid}',this)`)).join("")
+    || '<p class="hint">No tradable instances found.</p>';
+}
+
+/* ---- inventory: state.inv holds EVERY physical copy ---- */
+async function loadInventory(opts){
+  const {force=false, quiet=false} = opts || {};
+  if(state.inv.length && !force) return;
+  const uid = state.userId;
+  if(!uid){
+    if(!quiet) toast("User id unknown yet - let the extension sync once (or set it in config), then try again.");
+    return;
+  }
+  const list = await fetchInstances(quiet);
+  if(list===null) return;
+  const prevVal = new Map(state.inv.map(i=>[String(i.asset_id), i.value_typed||""]));
+  const prevSel = new Set(state.inv.filter(i=>i.selected).map(i=>String(i.asset_id)));
+  state.inv = list.map((i,idx)=>({
+    idx, asset_id:i.asset_id, name:i.name, acronym:i.acronym||"", rap:i.rap, value:i.value,
+    ccid:i.ccid, serial_number:i.serial_number, is_on_hold:i.is_on_hold,
+    upgrade_excluded:!!i.upgrade_excluded, hard_excluded:!!i.hard_excluded,
+    image_url:i.image_url||"", value_typed:prevVal.get(String(i.asset_id))||"",
+    selected:prevSel.has(String(i.asset_id))
+  }));
+  if(!state.inv.length && !quiet){ toast("No tradable instances returned - nothing to work with."); }
+}
+function itemGroups(){
+  const groups = new Map();
+  for(const i of state.inv){
+    const key = String(i.asset_id);
+    if(!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(i);
+  }
+  return groups;
+}
+function renderCards(){
+  const groups = itemGroups();
+  $("downCards").innerHTML = [...groups.entries()].map(([asset,copies])=>{
+    const first = copies[0];
+    const sel = copies.some(c=>c.selected);
+    const held = copies.filter(c=>c.is_on_hold).length;
+    const badge = `${copies.length>1?`<div class="cbadge" title="${copies.length} copies">${copies.length}x</div>`:""}${held?`<div class="cbadge hold" title="${held} on hold">${held}x${iclockSVG}</div>`:""}`;
+    return `
+    <div class="card ${sel?'selected':''} ${held===copies.length?'allheld':''}" data-asset="${esc(asset)}" onclick="toggleSel('${esc(asset)}',this)" oncontextmenu="comboFor('${esc(asset)}');return false;">
+      <div class="cimg">
+        ${first.image_url?`<img alt="" src="${esc(first.image_url)}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:''}
+        <div class="ph">&#127913;</div>
+        ${badge}
+        <div class="ckmark"><svg viewBox="0 0 12 12"><path d="M1.5 6l3 3 6-6" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      </div>
+      <div class="cbody">
+        <div class="cname" title="${esc(first.name)}">${esc(first.name)}</div>
+        <div class="crow"><span>Serial</span><b>${first.serial_number ?? "-"}</b></div>
+        <div class="crow"><span>RAP</span><b>${fmt(first.rap)}</b></div>
+        <div class="crow"><span>Value</span><b>${fmt(first.value)}</b></div>
+      </div>
+    </div>`;
+  }).join("") || '<p class="hint">No items.</p>';
+}
+function toggleSel(asset, el){
+  const copies = state.inv.filter(c=>String(c.asset_id)===asset);
+  const selected = !copies[0].selected;
+  for(const c of copies) c.selected = selected;
+  if(!selected){
+    state.results = state.results.filter(r=>!(r.path==="downgrade" && String(r.base_id)===asset));
+    noteCombo(state.results.filter(r=>r.path==="downgrade").length);
+    updateGenCount();
+  }
+  renderCards();
+  if(selected){ pendingAsset = asset; $("targetModal").classList.add("open"); }
+}
+function clearTargets(){
+  $("t2").value = ""; $("t3").value = ""; $("t4").value = "";
+}
+function closeTargets(){
+  if(!comboView && pendingAsset !== null){
+    for(const c of state.inv) if(String(c.asset_id)===pendingAsset) c.selected = false;
+    pendingAsset = null;
+    renderCards();
+  }
+  comboView = false;
+  clearTargets();
+  $("targetModal").classList.remove("open");
+}
+function renderInv(){
+  $("invBody").innerHTML = state.inv.map((i)=>{
+    return `<tr class="${i.upgrade_excluded?'row-excluded':''}">
+      <td>${esc(i.name)}${i.is_on_hold?' <span class="badge-hold" title="On hold">&#128336;</span>':''}</td><td>${i.serial_number ?? "-"}</td><td>${fmt(i.rap)}</td><td>${fmt(i.value)}</td>
+      <td><input class="val" type="text" data-asset="${esc(String(i.asset_id))}" value="${esc(i.value_typed)}"
+        ${i.upgrade_excluded?"disabled":""} oninput="overrideSync(this)"></td>
+      <td><button class="btn btn-warn xbtn" title="${i.upgrade_excluded?'include this copy again in upgrades':'exclude this copy from upgrades'}"
+        onclick="exclItem(${i.idx})">${i.upgrade_excluded?'&#8630;':'&#10005;'}</button></td></tr>`;
+  }).join("") || '<p class="hint">No items.</p>';
+}
+function overrideSync(inputEl){
+  const asset = inputEl.dataset.asset;
+  for(const c of state.inv){
+    if(String(c.asset_id)===asset){ c.value_typed = inputEl.value; }
+  }
+  document.querySelectorAll(`#invBody input.val[data-asset="${CSS.escape(asset)}"]`).forEach(el=>{
+    if(el!==inputEl) el.value = inputEl.value;
+  });
+}
+async function exclItem(idx){
+  const target = state.inv.find(c=>c.idx===idx);
+  if(!target || !target.ccid){ return; }
+  const excluded = !target.upgrade_excluded;
+  try {
+    const r = await fetch("/api/gate/exclusion",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({ccids:[target.ccid],excluded,scope:"upgrade"})});
+    if(!r.ok){ toast(`Exclusion update failed (HTTP ${r.status}) - row left unchanged.`); return; }
+  } catch(e){ return; }
+  target.upgrade_excluded = excluded;
+  renderInv();
+}
+
+let genBusy = false; // one generation at a time (double-click guard, not a rate-limit need)
+function setGenBusy(b){
+  for(const id of ["comboGenBtn","upgradeBtn"]){
+    const el = $(id); if(el) el.disabled = b;
+  }
+}
+/* right-click a SELECTED downgrade cell: view/re-run its combo popup without toggling selection */
+function comboFor(asset){
+  const copies = state.inv.filter(c=>String(c.asset_id)===asset);
+  if(!copies.some(c=>c.selected)) return;
+  comboView = true;
+  pendingAsset = asset;
+  const t = comboTargetsByItem[String(asset)] || {2:"",3:"",4:""};
+  $("t2").value = t[2] ?? "";
+  $("t3").value = t[3] ?? "";
+  $("t4").value = t[4] ?? "";
+  $("targetModal").classList.add("open");
+}
+async function runCombo(){
+  if(pendingAsset === null){ toast("Click an item first"); return; }
+  if(genBusy) return;
+  const anchor = pendingAsset;
+  const anchorName = (state.inv.find(i=>String(i.asset_id)===String(anchor))||{}).name || "item";
+  const targets = {2:$("t2").value,3:$("t3").value,4:$("t4").value};
+  comboTargets = {...targets};
+  comboTargetsByItem[String(anchor)] = {...targets};
+  for(const v of Object.values(targets)){
+    if(v.trim()!=="" && !/^\d+$/.test(v.trim())){ toast("Combo totals must be numbers"); return; }
+  }
+  const num = k => { const v = targets[k].trim(); return v === "" ? null : Number(v); };
+  const n2 = num(2), n3 = num(3), n4 = num(4);
+  const odd = [];
+  if(n2 !== null && n3 !== null && n2 > n3) odd.push(`2-item total (${n2}) > 3-item total (${n3})`);
+  if(n2 !== null && n4 !== null && n2 > n4) odd.push(`2-item total (${n2}) > 4-item total (${n4})`);
+  if(n3 !== null && n4 !== null && n3 > n4) odd.push(`3-item total (${n3}) > 4-item total (${n4})`);
+  if(odd.length && !(await askOk("Odd combo targets:\n" + odd.join("\n") + "\n\nGenerate anyway?", "Generate"))) return;
+  pendingAsset = null;
+  comboView = false;
+  clearTargets();
+  $("targetModal").classList.remove("open");  // close instantly; generation runs below
+  genBusy = true; setGenBusy(true);
+  $("comboNote").textContent = `Generating combos for ${anchorName}...`;
+  try{
+    const r = await fetch("/api/combo/generate",{method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({anchor_asset_id:anchor, targets})});
+    if(!r.ok){ $("comboNote").textContent = "Generation failed: "+((await r.json()).error||"unknown error"); return; }
+    const made = (await r.json()).results.map(x=>({path:"downgrade", base_id:x.base_id, group_name:x.group_name,
+      payload:{anchor_asset_id:x.base_id, item_ids:x.item_ids, size:x.size, total_value:x.total_value}, detail:
+      `Give: ${x.base_name} (${fmt(x.anchor_value)}) | Get: ${countNames(x.item_names)} (${fmt(x.total_value)}) | Overpay: ${pctStr(x.overpay_pct)} | AvgDemand: ${fmt(x.avg_demand)} | RAP: ${fmt(x.give_rap)}`}));
+    state.results = state.results.filter(x=>!(x.path==="downgrade" && String(x.base_id)===String(anchor))).concat(made);
+    const n = state.results.filter(x=>x.path==="downgrade").length;
+    const s = made.length>1?"s":"";
+    $("comboNote").textContent = !made.length ? "No combos for these values."
+      : n>made.length ? `✓ ${made.length} new combo trade${s} — ${n} total ready to review.`
+      : `✓ ${made.length} combo trade${s} ready.`;
+    updateGenCount();
+    if($("v3").classList.contains("active")) renderReview();
+  } finally { genBusy = false; setGenBusy(false); }
+}
+async function runUpgrade(){
+  if(genBusy) return;
+  const uid = state.userId;
+  if(!uid){ $("upgradeNote").textContent = "User id unknown - let the extension sync once, then try again."; return; }
+  const overrides = {};
+  for(const i of state.inv){
+    const v = String(i.value_typed).trim();
+    if(v === "" || i.upgrade_excluded) continue;
+    const n = Number(v);
+    if(!isFinite(n)){ $("upgradeNote").textContent = `Override "${v}" for ${i.name||i.asset_id} is not a number.`; return; }
+    overrides[String(i.asset_id)] = n;
+  }
+  genBusy = true; setGenBusy(true);
+  $("upgradeNote").textContent = "Generating upgrades...";
+  try{
+    await pushUpgradeCfg();
+    const r = await fetch("/api/upgrade/generate",{method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({user_id:Number(uid), value_overrides:overrides})});
+    if(!r.ok){ $("upgradeNote").textContent = "Generation failed: "+((await r.json()).error||"unknown error"); return; }
+    const made = (await r.json()).results.map(x=>({path:"upgrade", group_name:x.group_name,
+      payload:{get_id:x.get_id, give_ids:x.give_ids, robux_added:x.robux_added|0}, detail:
+      `Give: ${countNames(x.give_names)}${(x.robux_added|0)>0?`, Robux ${x.robux_added|0}`:""} (${fmt(x.give_value)}) | Get: ${x.get_name} (${fmt(x.get_value)}) | Overpay: ${(x.overpay_pct*100).toFixed(2)}% | AvgDemand: ${fmt(x.avg_demand)} | RAP: ${fmt(x.give_rap)}`}));
+    state.results = state.results.filter(x=>x.path!=="upgrade").concat(made);
+    noteUpgrade(made.length);
+    updateGenCount();
+    if($("v3").classList.contains("active")) renderReview();
+  } finally { genBusy = false; setGenBusy(false); }
+}
+
+/* ---- review ---- */
+function noteCombo(n){ $("comboNote").textContent = n ? `Generated ${n} downgrade trade${n>1?"s":""}.` : "No combos for these values."; }
+function noteUpgrade(n){ $("upgradeNote").textContent = n ? `Generated ${n} upgrade trade${n>1?"s":""}.` : "No upgrades found."; }
+function pathBadge(p){
+  if(p==="upgrade") return '<span class="badge-path up">Up</span>';
+  if(p==="custom")  return '<span class="badge-path custom">Custom</span>';
+  return '<span class="badge-path down">Down</span>';
+}
+function countNames(names){
+  const c = {};
+  for(const n of (names||[])) c[n] = (c[n]||0)+1;
+  return Object.keys(c).map(n => c[n]>1 ? `${n} x ${c[n]}` : n).join(", ");
+}
+function pctStr(p){ return (p===null||p===undefined) ? "-" : (p*100).toFixed(2)+"%"; }
+function renderReview(){
+  updateGenCount();
+  $("reviewList").innerHTML = state.results.map((t,i)=>`
+    <div class="trade-row">
+      <span class="tline">${i+1}.</span>
+      ${pathBadge(t.path)}
+      <input class="rn" type="text" value="${esc(t.group_name)}"
+        oninput="state.results[${i}].group_name=this.value">
+      <div class="tdetail">${esc(t.detail)}</div>
+      <button class="btn btn-ghost btn-x" onclick="state.results.splice(${i},1);renderReview()">&#10005;</button>
+    </div>`).join("") || '<p class="hint">Nothing generated yet.</p>';
+  filterReview();
+}
+function filterReview(){
+  const q = $("reviewSearch").value.toLowerCase();
+  for(const row of $("reviewList").children){
+    const inp = row.querySelector("input.rn");
+    const text = (row.textContent + " " + (inp ? inp.value : "")).toLowerCase();
+    row.style.display = (!q || text.includes(q)) ? "" : "none";
+  }
+}
+function addCustomTrade(){
+  $("cName").value = ""; $("cOffer").value = ""; $("cRequire").value = ""; $("cRobux").value = "";
+  $("customModal").classList.add("open");
+}
+function clearTrades(){
+  state.results = [];
+  updateGenCount();
+  pendingAsset = null;
+  $("targetModal").classList.remove("open");
+  for(const c of state.inv) c.selected = false;
+  renderCards();
+  noteCombo(0);
+  noteUpgrade(0);
+  renderReview();
+}
+function saveCustomTrade(){
+  const name = $("cName").value.trim();
+  const offerIds = $("cOffer").value.split(",").map(s=>s.trim()).filter(Boolean);
+  const requireIds = $("cRequire").value.split(",").map(s=>s.trim()).filter(Boolean);
+  const robuxRaw = $("cRobux").value.trim();
+  if(!name || !offerIds.length || !requireIds.length){
+    toast("Custom trades need a group name, at least one offer id and one require id"); return;
+  }
+  if(robuxRaw !== "" && !/^\d+$/.test(robuxRaw)){ toast("Robux must be a number"); return; }
+  const offer = {}; for(const id of offerIds) offer[id] = 1;
+  const require = {}; for(const id of requireIds) require[id] = 1;
+  state.results.push({path:"custom", group_name:name,
+    payload:{offer, require, offer_robux:Number(robuxRaw)||0},
+    detail:`custom | offer ${offerIds.join(",")} | require ${requireIds.join(",")} | robux ${Number(robuxRaw)||0}`});
+  $("customModal").classList.remove("open");
+  renderReview();
+}
+function queueAll(){
+  state.queue = state.queue.concat(state.results.splice(0));
+  saveQueue().then(ok=>{ if(ok){ renderReview(); show(4); } });
+}
+
+/* ---- staged trades (in-memory; the sender consumes these) ---- */
+async function saveQueue(){
+  const r = await fetch("/api/queue",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({queue:state.queue})});
+  if(!r.ok) toast("Staging trades failed (HTTP "+r.status+") - staying on Review.");
+  return r.ok;
+}
+
+/* ---- send ---- */
+let sendView = "cards";
+async function exportDrops(){
+  try{
+    const r = await fetch('/api/export/save',{method:'POST'});
+    const j = await r.json().catch(()=>({}));
+    if(!r.ok){ $("sendStatus").textContent = 'Export failed: '+(j.error||('HTTP '+r.status)); return; }
+    $("sendStatus").textContent = 'Exported to '+j.path+' ✓';
+  }catch(e){ $("sendStatus").textContent = 'Export failed: '+e; }
+}
+function setSendView(v){
+  sendView = v;
+  $("vtCards").classList.toggle("on", v==="cards");
+  $("vtLog").classList.toggle("on", v==="log");
+  $("cardsView").style.display = v==="cards" ? "" : "none";
+  $("logBox").style.display = v==="log" ? "" : "none";
+}
+const ST_LABEL = {queued:"Queued", sending:"Sending…", retry:"Retrying", sent:"Sent ✓",
+                  dryrun:"[DRY] would send", skipped:"Skipped", failed:"Failed", dim:"—"};
+async function startSend(){
+  await pushCapCfg();
+  const r = await fetch("/api/send/start",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({})});
+  if(!r.ok){ $("sendStatus").textContent = "Start failed: "+((await r.json()).error||"unknown error"); }
+  // poll regardless: a 409 "already running" still needs a live view (reload adoption)
+  if(!state.pollTimer) state.pollTimer = setInterval(pollSend, 1000);
+  pollSend();
+}
+async function clearSentTrades(){
+  if(!(await askOk("Delete sent_trades.json? Clears the trade history used for session dedup.", "Delete"))) return;
+  try{
+    const r = await fetch("/api/sent-trades/clear",{method:"POST"});
+    if(!r.ok){ $("sendStatus").textContent = "Delete failed: "+((await r.json()).error||("HTTP "+r.status)); return; }
+    $("sendStatus").textContent = "sent_trades.json cleared ✓";
+  }catch(e){ $("sendStatus").textContent = "Delete failed: "+e; }
+}
+let logPin = null; // absolute line index pinned by a clickable-error jump (blocks live tail)
+async function stopSend(){
+  await fetch("/api/send/stop",{method:"POST"});
+  $("stopBtn").textContent = "Stopping…";
+}
+async function jumpToLog(i){
+  setSendView("log");
+  const l = await (await fetch(`/api/log?start=${Math.max(0,i-5)}`)).json();
+  const box = $("logBox");
+  logPin = i;
+  box.innerHTML = `<button class="btn btn-x livebtn" onclick="logPin=null">back to live</button>` +
+    l.lines.map((ln,k)=>`<div class="logline${((l.start??0)+k)===i?" hl":""}">${esc(ln)}</div>`).join("");
+  const el = box.querySelector(".logline.hl");
+  if(el) el.scrollIntoView({block:"center"});
+}
+async function pollSend(){
+  const s = await (await fetch("/api/send/status")).json();
+  $("startBtn").disabled = !!s.running;
+  $("stopBtn").disabled = !s.running;
+  if(!s.running){ const b=$("stopBtn"); if(b.textContent!=="Stop") b.textContent="Stop"; }
+  $("sendStatus").textContent =
+    `${s.running?"RUNNING":"stopped"} | sent ${s.trades_sent??0} | 24h: ${s.trades_24h??0}/${s.cap_24h??100}${s.summary?` | ${s.summary}`:""}${s.last_error?" | last error: "+s.last_error:""}`;
+  if(sendView === "cards") await renderJobs();
+  else if(logPin === null){
+    try{ renderWarning(await (await fetch("/api/send/jobs")).json()); }catch(e){}
+    const l = await (await fetch("/api/log?n=200")).json();
+    const box = $("logBox");
+    const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 50;
+    box.innerHTML = l.lines.map((ln,i)=>`<div class="logline">${esc(ln)}</div>`).join("");
+    if(nearBottom) box.scrollTop = box.scrollHeight;
+  }
+  if(!s.running && state.pollTimer){ clearInterval(state.pollTimer); state.pollTimer=null; if(sendView==="cards") renderJobs(); }
+}
+const PHASE_TEXT = {setup:"Fetching inventory & resolving item names…",
+                    searching:"Finding candidate owners…",
+                    ready:"Candidates ready - building cards…",
+                    sending:"Sending trades…"};
+async function renderJobs(){
+  let j;
+  try { j = await (await fetch("/api/send/jobs")).json(); } catch(e){ return; }
+  renderWarning(j);
+  const done = j.phase === "done";
+  const rep = j.report || [];
+  if(done && rep.length){
+    $("runReport").style.display = "";
+    const sent = rep.reduce((a,r)=>a+(r.sent||0),0);
+    const failed = rep.reduce((a,r)=>a+(r.failed||0),0);
+    const skipped = rep.reduce((a,r)=>a+(r.skipped||0),0);
+    $("runReport").innerHTML = `Sent ${sent} trade${sent===1?"":"s"}`
+      + (failed?` · ${failed} failed`:"") + (skipped?` · ${skipped} skipped`:"");
+  } else { $("runReport").style.display = "none"; $("runReport").innerHTML = ""; }
+  $("jobPhase").textContent = done
+    ? (j.summary || "Finished")
+    : `${j.summary || PHASE_TEXT[j.phase] || ""} · sent ${j.sent??0} / ${j.cells.length} candidates`;
+  const grid = $("cellsGrid");
+  if(!j.cells.length && !done && j.phase!=="idle"){
+    grid.innerHTML = "";
+    return;
+  }
+  const cards = j.cells.map((c,i)=>{
+    const av = (j.avatars||{})[c.user_id];
+    const all = c.trades;
+    // 5-row window: [current-1 .. current+3], current = active row (else last terminal)
+    let cur = all.findIndex(t=>t.status==="sending"||t.status==="retry");
+    if(cur < 0) for(let k=all.length-1;k>=0;k--){ if(["sent","failed","skipped","dryrun"].includes(all[k].status)){ cur=k; break; } }
+    if(cur < 0) cur = 0;
+    const from = Math.max(0, Math.min(cur-1, all.length-5));
+    const to = Math.min(all.length, from+5);
+    const rows = all.slice(from,to).map(t=>{
+      const clickable = t.log_line != null;
+      return `<div class="trow" ${clickable?`style="cursor:pointer" title="show in log" onclick="jumpToLog(${t.log_line})"`:""}>
+        <span class="badge-st st-${t.status}">${ST_LABEL[t.status]||t.status}</span>
+        <span>${esc(t.name)}</span>
+        <span class="tdesc">${esc(t.desc)}</span>
+        ${t.detail?`<span class="tdet" ${clickable?`style="text-decoration:underline dotted" onclick="event.stopPropagation();jumpToLog(${t.log_line})"`:""}>${esc(t.detail)}</span>`:""}
+      </div>`;}).join("");
+    const hint = all.length>5 ? `<div class="thint">${from+1}–${to} of ${all.length}</div>` : "";
+    return `<div class="cell ${c.state}">
+      <span class="rank">#${i+1}</span>
+      <div class="avatar">${av?`<img src="${esc(av)}" alt="">`:""}</div>
+      <div class="cbody">
+        <div class="uname">${esc(c.username)}</div>
+        <div class="uinfo">oldest item: ${Number(c.oldest_days).toFixed(1)} days</div>
+        ${rows}${hint}
+      </div>
+    </div>`;
+  });
+  // 5-cell window: [previous, current, next 3] - current = active cell,
+  // else first queued (keeps the window parked during between-user waits)
+  const activeIndex = j.cells.findIndex(c=>c.state==="active");
+  const anchor = activeIndex >= 0 ? activeIndex : j.cells.findIndex(c=>c.state==="queued");
+  let from = 0, to = Math.min(cards.length, 5);
+  if(anchor >= 0){ from = Math.max(0, anchor-1); to = Math.min(cards.length, from+5); }
+  grid.innerHTML = cards.slice(from,to).join("")
+    + (cards.length>5 ? `<div class="thint" style="grid-column:1/-1">${from+1}–${to} of ${cards.length} users</div>` : "");
+}
+
+/* ---- warning popup (Auto startup wait / still-held) ---- */
+let warnShown = false;
+function fmtWait(min){
+  if(min == null) return "calculating…";
+  const m = Math.round(min);
+  return m >= 60 ? `${Math.floor(m/60)}h ${m%60}m` : `${m}m`;
+}
+let warnCapFit = null;
+function renderWarning(j){
+  const m = j && j.modal;
+  if(m){
+    if(m.kind === "startup"){
+      $("warnTitle").textContent = "Long startup wait";
+      $("warnBody").innerHTML =
+        `Hold wait: ${m.hold_wait_min == null ? "none" : fmtWait(m.hold_wait_min)}<br>` +
+        `24h trade cap wait: ${m.cap_wait_min == null ? "none" : fmtWait(m.cap_wait_min)}<br><br>` +
+        `Final wait is the larger of the two.`;
+      warnCapFit = m.cap_fit;
+      if(warnCapFit != null && warnCapFit > 0){
+        const afterHolds = (m.hold_wait_min || 0) > 0;
+        $("warnCapBtn").style.display = "";
+        $("warnCapBtn").textContent = afterHolds
+          ? `Send up to ${warnCapFit} when holds clear`
+          : `Send up to ${warnCapFit} now`;
+      } else {
+        $("warnCapBtn").style.display = "none";
+      }
+    } else {
+      $("warnTitle").textContent = "Items still on hold";
+      $("warnBody").innerHTML = "Held copies are still on hold at the predicted clear time.";
+      $("warnCapBtn").style.display = "none";
+    }
+    $("warnWaitBtn").style.display = m.can_wait ? "" : "none";
+  }
+  if(!!m !== warnShown){ $("warnModal").classList.toggle("open", !!m); warnShown = !!m; }
+}
+async function capFitAnswer(){
+  // sets the cap in the config (the running bot re-reads it live), then
+  // answers the popup - the hold wait is NOT skipped
+  try{
+    await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({trading_limits:{max_trades_sent:warnCapFit}})});
+  }catch(e){}
+  quickCfg = null; syncQuickSettings();
+  answerWarning("cap_fit");
+}
+async function answerWarning(a){
+  try{ await fetch("/api/send/hold-warning",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({answer:a})}); }catch(e){}
+}
+
+/* ---- utils ---- */
+function esc(s){ return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function fmt(n){ return (n===null||n===undefined||n===-1||n==="-1") ? "-" : Number(n).toLocaleString(); }
+/* prefill user id from config (kept fresh by the credential-sync extension);
+   wait up to 10s for the extension to sync it, then prewarm both grids so
+   tab opens render instantly instead of waiting on a live /api/gate call */
+(async () => {
+  for (let t = 0; t < 20 && !state.userId; t++) {
+    await new Promise(r => setTimeout(r, 500));
+    try {
+      const c = await (await fetch("/api/config")).json();
+      state.userId = String((c.app && c.app.user_id) || "");
+    } catch(e) {}
+  }
+  loadInventory({quiet:true}).then(renderCards);
+  loadGate(false, true);
+})();
+renderSteps(1);
+
+/* ---- setup save/load (data\saves) ---- */
+function updateGenCount(){
+  const n = state.results.length;
+  $("genCount").textContent = n ? `${n} trade${n===1?"":"s"} generated` : "";
+}
+let saveMode = "save", renameSrc = null;
+function openSaveModal(mode, src){
+  saveMode = mode || "save"; renameSrc = src || null;
+  $("saveModalTitle").textContent = saveMode === "rename" ? "Rename save" : "Save setup";
+  $("saveModalOk").textContent = saveMode === "rename" ? "Rename" : "Save";
+  $("saveNameInput").disabled = false;
+  $("saveNameInput").value = src || "";
+  $("saveMsg").textContent = "";
+  const wrap = $("saveExistingWrap");
+  wrap.style.display = saveMode === "rename" ? "none" : "";
+  if(saveMode !== "rename"){
+    $("saveExistingSel").innerHTML = "<option value=''>(none)</option>";
+    fetch("/api/saves").then(r=>r.json()).then(d=>{
+      $("saveExistingSel").innerHTML =
+        "<option value=''>(none)</option>" +
+        (d.saves || []).map(s=>`<option value="${esc(s.name)}"${s.name===$("saveNameInput").value?" selected":""}>${esc(s.name)}</option>`).join("");
+    }).catch(()=>{});
+  }
+  $("saveOverlay").classList.add("open");
+  $("saveNameInput").focus();
+}
+function pickExistingSave(sel){
+  const inp = $("saveNameInput");
+  if(sel.value){ inp.value = sel.value; inp.disabled = true; }
+  else { inp.disabled = false; }
+}
+function closeSaveModal(){ $("saveOverlay").classList.remove("open"); }
+async function confirmSaveModal(){
+  const name = $("saveNameInput").value.trim();
+  if(!name){ $("saveMsg").textContent = "Enter a name."; return; }
+  try {
+    let r;
+    if(saveMode === "rename"){
+      r = await fetch("/api/saves/rename",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({from:renameSrc, to:name})});
+    } else {
+      if(!state.inv.length){ $("saveMsg").textContent = "Inventory not loaded yet."; return; }
+      const assets = {};
+      for(const i of state.inv) assets[String(i.asset_id)] = i.value_typed || "";
+      const combo_targets = {2:comboTargets[2], 3:comboTargets[3], 4:comboTargets[4]};
+      const selected = [...new Set(state.inv.filter(i=>i.selected).map(i=>String(i.asset_id)))];
+      const upgrade_excluded = state.inv.filter(i=>i.upgrade_excluded && i.ccid).map(i=>i.ccid);
+      r = await fetch("/api/saves",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({name, data:{version:4, created:Date.now(), assets, combo_targets,
+          combo_targets_by_item:comboTargetsByItem, selected, upgrade_excluded}})});
+    }
+    if(!r.ok){ $("saveMsg").textContent = (await r.json().catch(()=>({}))).error || `Failed (HTTP ${r.status}).`; return; }
+  } catch(e){ $("saveMsg").textContent = "Failed: "+e; return; }
+  closeSaveModal();
+  if(saveMode === "rename") openLoadModal();
+}
+async function openLoadModal(){
+  $("loadMsg").textContent = "Loading…";
+  $("saveSel").innerHTML = "<option value=''>…</option>";
+  $("loadOverlay").classList.add("open");
+  try {
+    const r = await fetch("/api/saves");
+    const saves = ((await r.json()).saves || [])
+      .sort((a,b)=>(a.created||0)-(b.created||0)); // oldest first, newest at the bottom
+    $("saveSel").innerHTML = saves.map(s=>{
+      const age = saveAge(s.created);
+      return `<option value="${esc(s.name)}">${esc(s.name)}${age?` · ${age}`:""}</option>`;
+    }).join("") || "<option value=''>No saves yet</option>";
+    $("loadMsg").textContent = "";
+  } catch(e){ $("loadMsg").textContent = "Load failed: "+e; }
+}
+function saveAge(ms){
+  if(!ms || ms <= 0) return "";
+  const s = (Date.now() - ms) / 1000;
+  if(s < 3600) return `${Math.max(1, Math.round(s/60))}m`;
+  if(s < 172800) return `${Math.round(s/3600)}h`;
+  if(s < 5184000) return `${Math.round(s/86400)}d`;
+  return `${Math.round(s/2592000)}mo`;
+}
+/* in-app confirm dialog (window.confirm is dead in the embedded browser) */
+function appConfirm(msg, buttons){
+  return new Promise(resolve=>{
+    const back = document.createElement("div");
+    back.className = "modal-back open";
+    back.innerHTML =
+      `<div class="modal" style="width:auto;max-width:420px">
+         <p style="white-space:pre-line;margin:0">${esc(msg)}</p>
+         <div class="row" style="justify-content:flex-end;margin-top:14px"></div>
+       </div>`;
+    const row = back.querySelector(".row");
+    let done = false;
+    const finish = v => { if(done) return; done = true; back.remove(); resolve(v); };
+    for(const b of buttons){
+      const el = document.createElement("button");
+      el.className = "btn " + (b.cls || "btn-ghost");
+      el.textContent = b.label;
+      el.onclick = () => finish(b.value);
+      row.appendChild(el);
+    }
+    back.onclick = e => { if(e.target === back) finish(null); };
+    document.body.appendChild(back);
+  });
+}
+const askOk = (msg, okLabel="OK") =>
+  appConfirm(msg, [{label:"Cancel", value:false},{label:okLabel, value:true, cls:"btn-ok"}]);
+
+function closeLoadModal(){ $("loadOverlay").classList.remove("open"); }
+function renameSave(){ const n = $("saveSel").value; if(n) openSaveModal("rename", n); }
+async function deleteSave(){
+  const name = $("saveSel").value;
+  if(!name || !(await askOk(`Delete save "${name}"?`, "Delete"))) return;
+  try {
+    const r = await fetch(`/api/saves/${encodeURIComponent(name)}`,{method:"DELETE"});
+    if(!r.ok){ toast(`Delete failed (HTTP ${r.status}).`); return; }
+  } catch(e){ toast("Delete failed: "+e); return; }
+  openLoadModal();
+}
+async function applySave(){
+  const name = $("saveSel").value;
+  if(!name) return;
+  let data;
+  try {
+    const r = await fetch(`/api/saves/${encodeURIComponent(name)}`);
+    if(!r.ok){ $("loadMsg").textContent = `Load failed (HTTP ${r.status}).`; return; }
+    data = await r.json();
+  } catch(e){ $("loadMsg").textContent = "Load failed: "+e; return; }
+  const assets = data.assets || {};
+  const cur = new Set(state.inv.map(i=>String(i.asset_id)));
+  const ids = Object.keys(assets);
+  const missing = ids.filter(a=>!cur.has(a));
+  if(missing.length){
+    const choice = await appConfirm(
+      `${missing.length} of ${ids.length} items from this save are no longer in your inventory.\nApply the rest anyway?`,
+      [{label:"Delete save", value:"delete", cls:"btn-warn"},
+       {label:"Cancel", value:null},
+       {label:"Apply anyway", value:"apply", cls:"btn-ok"}]);
+    if(choice === "delete"){
+      try { await fetch(`/api/saves/${encodeURIComponent(name)}`,{method:"DELETE"}); } catch(e){}
+      openLoadModal();
+    }
+    if(choice !== "apply") return;
+  }
+  const byId = new Map(state.inv.map(i=>[String(i.asset_id), i]));
+  for(const [a,v] of Object.entries(assets)){
+    const it = byId.get(a);
+    if(it) it.value_typed = v;
+  }
+  // v1 saves carry values only - selection/blacklist/targets untouched for those
+  const hasTargets = !!data.combo_targets;
+  const hasSel = Array.isArray(data.selected);
+  const hasExcl = Array.isArray(data.upgrade_excluded);
+  if(hasTargets) clearTargets();
+  if(hasSel) for(const i of state.inv) i.selected = false;
+  if(hasExcl){
+    const exclSet = new Set(data.upgrade_excluded);
+    const reInclude = state.inv.filter(i=>i.upgrade_excluded && !exclSet.has(i.ccid)).map(i=>i.ccid);
+    const reExclude = state.inv.filter(i=>!i.upgrade_excluded && exclSet.has(i.ccid)).map(i=>i.ccid);
+    let exclFails = 0;
+    for(const ccid of reInclude.concat(reExclude)){
+      try {
+        const r = await fetch("/api/gate/exclusion",{method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({ccids:[ccid],excluded:exclSet.has(ccid),scope:"upgrade"})});
+        if(!r.ok) exclFails++;
+      } catch(e){ exclFails++; }
+    }
+    if(exclFails) toast(`${exclFails} blacklist update(s) failed - reload inventory to confirm what stuck.`);
+    for(const i of state.inv) if(i.ccid) i.upgrade_excluded = exclSet.has(i.ccid);
+  }
+  if(hasSel){
+    const selSet = new Set(data.selected);
+    for(const i of state.inv) i.selected = selSet.has(String(i.asset_id));
+  }
+  if(hasTargets){
+    $("t2").value = data.combo_targets[2] ?? "";
+    $("t3").value = data.combo_targets[3] ?? "";
+    $("t4").value = data.combo_targets[4] ?? "";
+    comboTargets = {2:$("t2").value, 3:$("t3").value, 4:$("t4").value};
+  }
+  if(data.combo_targets_by_item && typeof data.combo_targets_by_item === "object"){
+    comboTargetsByItem = data.combo_targets_by_item;
+  }
+  closeLoadModal();
+  renderInv(); renderCards();
+  updateGenCount();
+  show(1);
+  const applied = ids.filter(a=>byId.has(a) && String(assets[a]).trim()!=="").length;
+  const selCount = new Set(state.inv.filter(i=>i.selected).map(i=>String(i.asset_id))).size;
+  const blackCount = state.inv.filter(i=>i.upgrade_excluded).length;
+  $("genCount").textContent =
+    `Loaded "${name}" — ${applied} override${applied===1?"":"s"}` +
+    (hasSel?`, ${selCount} selected`:"") + (hasExcl?`, ${blackCount} blacklisted`:"") +
+    (missing.length?`, ${missing.length} not in inventory`:"");
+  setTimeout(updateGenCount, 3000);
+  autoGenerate();
+}
+
+/* input-only saves: regenerate trades from the restored setup (nothing cached) */
+async function autoGenerate(){
+  const sel = [...new Set(state.inv.filter(i=>i.selected).map(i=>String(i.asset_id)))];
+  for(const asset of sel){
+    const t = comboTargetsByItem[String(asset)];
+    if(!t) continue;
+    pendingAsset = asset;
+    $("t2").value = t[2] ?? "";
+    $("t3").value = t[3] ?? "";
+    $("t4").value = t[4] ?? "";
+    await runCombo();
+  }
+  pendingAsset = null;
+  $("targetModal").classList.remove("open");
+  await runUpgrade();
+  renderReview();
+  show(3);
+}
+function clearUpgrades(){
+  state.results = state.results.filter(x=>x.path!=="upgrade");
+  $("upgradeNote").textContent = "Upgrade trades cleared.";
+  updateGenCount();
+  if($("v3").classList.contains("active")) renderReview();
+}
+
+/* ---- settings editor ---- */
+const SET_GROUPS = [
+  ["Roblox", ["app.user_id"]],
+  ["Credentials", ["credentials.roblox_cookie","credentials.opt_secret","credentials.roblox_cloud_api_key","rolimons.roli_data","rolimons.roli_verification"]],
+  ["Discord", ["discord.webhook_url"]],
+  ["Drop detection", ["drop_detection.enabled","drop_detection.drop_whitelist","drop_detection.max_value_threshold","drop_detection.price_ranges"]],
+  ["Downgrade", ["finders.combo.blacklisted_ids","finders.combo.whitelisted_ids","finders.combo.max_item_value","finders.combo.exclude_bundles","finders.combo.include_unassigned_demand"]],
+  ["Upgrade", ["finders.upgrade.robux_tolerance_pct","finders.upgrade.upgrade_targets","finders.upgrade.blacklisted_ids","finders.upgrade.whitelisted_ids","finders.upgrade.include_unassigned_demand","finders.upgrade.exclude_bundles","finders.upgrade.max_target_value","finders.upgrade.prioritize_rap_over_demand","finders.upgrade.max_item_percentage"]],
+  ["Sender", ["trading_limits.only_one_trade_per_tradegroup","delays.start_time_delay_minutes","delays.between_trade_types_seconds","delays.between_users_seconds","delays.disable_startup_warnings","filters.owned_since_min_days","filters.owned_since_max_days","filters.last_online_max_days"]]
+];
+const SET_LABELS = {
+  "app.user_id":"Roblox USERID",
+  "credentials.roblox_cookie":"Roblox cookie (.ROBLOSECURITY)",
+  "credentials.opt_secret":"2FA secret (opt_secret)",
+  "credentials.roblox_cloud_api_key":"Cloud API key",
+  "rolimons.roli_data":"Rolimons _RoliData",
+  "rolimons.roli_verification":"Rolimons _RoliVerification",
+  "discord.webhook_url":"Discord webhook URL",
+  "drop_detection.enabled":"Enabled",
+  "drop_detection.drop_whitelist":"Whitelist (item ids)",
+  "drop_detection.max_value_threshold":"Only check items under this value",
+  "drop_detection.price_ranges":"Tolerance by value range",
+  "finders.combo.blacklisted_ids":"Never receive these item ids",
+  "finders.combo.whitelisted_ids":"Only make combos WITH these item ids (blank = all valued)",
+  "finders.combo.max_item_value":"Max single received item value (blank = no limit)",
+  "finders.combo.exclude_bundles":"Exclude bundles",
+  "finders.combo.include_unassigned_demand":"Include RAP Items",
+  "finders.upgrade.robux_tolerance_pct":"Robux tolerance %",
+  "finders.upgrade.upgrade_targets":"Upgrade targets (% windows)",
+  "finders.upgrade.upgrade_targets.3_items":"3 Item OP Range",
+  "finders.upgrade.upgrade_targets.4_items":"4 Item OP Range",
+  "finders.upgrade.blacklisted_ids":"Never upgrade TO these item ids",
+  "finders.upgrade.whitelisted_ids":"Only upgrade TO these item ids (blank = any)",
+  "finders.upgrade.include_unassigned_demand":"Include RAP Items",
+  "finders.upgrade.exclude_bundles":"Exclude bundles",
+  "finders.upgrade.max_target_value":"Max target value",
+  "finders.upgrade.prioritize_rap_over_demand":"Prioritize RAP over demand",
+  "finders.upgrade.max_item_percentage":"Max single item % of trade",
+  "trading_limits.only_one_trade_per_tradegroup":"One trade per group",
+  "delays.start_time_delay_minutes":"Start delay (minutes, or Auto)",
+  "delays.between_trade_types_seconds":"Delay between trade types (s)",
+  "delays.between_users_seconds":"Delay between users (s)",
+  "delays.disable_startup_warnings":"Disable startup warnings (auto-resolve)",
+  "filters.owned_since_min_days":"Owned at least (days)",
+  "filters.owned_since_max_days":"Owned at most (days)",
+  "filters.last_online_max_days":"Last online within (days)"
+};
+function setGet(path){
+  return path.split(".").reduce((o,k)=>(o==null?undefined:o[k]), state.settingsCfg);
+}
+function addRangeRow(){
+  const host = document.querySelector("#settingsBody #rangeRows");
+  if(!host) return;
+  host.insertAdjacentHTML("beforeend", rangeRow("", ""));
+}
+function rangeRow(range, buf){
+  return `<div class="setrow rngrow"><label>Buffer for <input type="text" data-kind="range" value="${esc(range)}"></label>
+    <input class="rbuf" type="text" data-kind="buffer" placeholder="buffer" value="${esc(buf)}">
+    <button class="btn btn-ghost" onclick="this.closest('.rngrow').remove()">X</button></div>`;
+}
+function openSettings(){
+  fetch("/api/config?full=1").then(r=>r.json()).then(cfg=>{
+    state.settingsCfg = cfg;
+    $("settingsBody").innerHTML = SET_GROUPS.map(([title, paths])=>
+      `<details><summary>${esc(title)}</summary>${paths.map(p=>{
+        if(p==="drop_detection.price_ranges"){
+          const pr = setGet(p) || {};
+          const rows = Object.entries(pr).map(([k,v])=>{
+            const m = k.split("-"); return {lo:Number(m[0]), hi:Number(m[1]), buf:v};
+          }).sort((a,b)=>a.lo-b.lo)
+            .map(r=>rangeRow(`${r.lo}-${r.hi}`, String(r.buf))).join("");
+          return `<div id="rangeRows">${rows}</div>
+            <div class="setrow"><label></label><button class="btn btn-ghost" onclick="addRangeRow()">+ Add range</button></div>`;
+        }
+        return editor(p, setGet(p));
+      }).join("")}</details>`
+    ).join("");
+    $("settingsStatus").textContent = "";
+    $("settingsOverlay").classList.add("open");
+  }).catch(()=>{ toast("Could not load settings - config unreadable."); });
+}
+function closeSettings(){ $("settingsOverlay").classList.remove("open"); }
+function editor(path, val){
+  const label = esc(SET_LABELS[path] || path.split(".").pop());
+  if(typeof val === "boolean")
+    return `<div class="setrow"><label>${label}</label><input type="checkbox" data-path="${path}" data-kind="bool" ${val?"checked":""}></div>`;
+  if(Array.isArray(val))
+    return `<div class="setrow"><label>${label}</label><textarea rows="3" data-path="${path}" data-kind="array" placeholder="one per line">${esc(val.join("\n"))}</textarea></div>`;
+  if(val && typeof val === "object"){
+    const entries = Object.entries(val).filter(([k])=>k!=="schema_version");
+    return entries.map(([k,v])=>editor(path?path+"."+k:k, v)).join("");
+  }
+  return `<div class="setrow"><label>${label}</label><input type="text" data-path="${path}" data-kind="scalar" data-wasnum="${typeof val==="number"?1:0}" data-wasnull="${val===null?1:0}" value="${esc(String(val ?? ""))}"></div>`;
+}
+async function saveSettings(){
+  const root = JSON.parse(JSON.stringify(state.settingsCfg));
+  const rngRows = [...document.querySelectorAll("#settingsBody .rngrow")];
+  if(rngRows.length){
+    const pr = {};
+    for(const row of rngRows){
+      const range = row.querySelector('[data-kind="range"]').value.trim();
+      const buf   = row.querySelector('[data-kind="buffer"]').value.trim();
+      if(range==="" && buf==="") continue;
+      const m = range.split("-");
+      const lo = Number(m[0]), hi = m.length===2 ? Number(m[1]) : NaN;
+      if(!Number.isInteger(lo) || !Number.isInteger(hi) ||
+         !Number.isInteger(Number(buf)) || lo > hi){
+        $("settingsStatus").textContent = "Not saved - bad buffer range: \""+range+" "+buf+"\" (use LOW-HIGH plus an integer buffer)";
+        return;
+      }
+      pr[lo+"-"+hi] = Number(buf);
+    }
+    let dd = root.drop_detection || (root.drop_detection = {});
+    dd.price_ranges = pr;
+  }
+  const badFields = [];
+  document.querySelectorAll("#settingsBody [data-path]").forEach(el=>{
+    if(!el.dataset.path) return;
+    let v;
+    if(el.dataset.kind==="bool") v = el.checked;
+    else if(el.dataset.kind==="array") v = el.value.split("\n").map(s=>s.trim()).filter(Boolean).map(s=>/^-?\d+$/.test(s)?Number(s):s);
+    else {
+      const raw = el.value.trim();
+      if(el.dataset.wasnum==="1"){
+        if(raw==="") return; // blank numeric = leave unchanged
+        if(el.dataset.path==="delays.start_time_delay_minutes" && /^auto$/i.test(raw)) v = "Auto";
+        else {
+          v = Number(raw);
+          // forEach return skips only this field: collect it so the save
+          // below is refused instead of silently dropping the edit
+          if(!isFinite(v)){ badFields.push(el.dataset.path+": \""+raw+"\" must be a number"+(el.dataset.path==="delays.start_time_delay_minutes"?" or 'Auto'":"")); return; }
+        }
+      }
+      else if(el.dataset.wasnull==="1")
+        v = raw==="" ? null : (/^-?\d+$/.test(raw) ? Number(raw) : el.value);
+      else v = el.value;
+    }
+    const parts = el.dataset.path.split(".");
+    let node = root;
+    for(let i=0;i<parts.length-1;i++) node = node[parts[i]];
+    node[parts[parts.length-1]] = v;
+  });
+  if(badFields.length){
+    $("settingsStatus").textContent = "Not saved - fix these fields: " + badFields.join("; ");
+    return;
+  }
+  try{
+    const r = await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(root)});
+    $("settingsStatus").textContent = r.ok ? "Saved." : `Save failed (HTTP ${r.status}).`;
+    quickCfg = null; syncQuickSettings();
+  }catch(e){ $("settingsStatus").textContent = "Save failed: "+e; }
+}
+</script>
+</body>
+</html>
