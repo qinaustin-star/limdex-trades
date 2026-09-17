@@ -204,10 +204,13 @@ def create_app():
 
     @app.get("/")
     def index():
-        theme = _build_context()["cfg"].get("app", {}).get("theme")
-        if theme not in ("auto", "light", "dark"):
-            theme = "auto"
-        resp = make_response(render_template("index.html", theme=theme))
+        appcfg = _build_context()["cfg"].get("app", {})
+        theme = appcfg.get("theme")
+        if theme not in ("light", "dark", "glass"):
+            theme = "glass" if appcfg.get("glass") else "dark"
+        resp = make_response(render_template("index.html",
+                                             theme="dark" if theme == "glass" else theme,
+                                             glass=(theme == "glass" or bool(appcfg.get("glass")))))
         resp.headers["Cache-Control"] = "no-store"
         return resp
 
