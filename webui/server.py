@@ -25,6 +25,7 @@ _lock = threading.Lock()
 # gate_toggle and the export read it on other Flask threads.
 _gate_lock = threading.Lock()
 
+
 def _queue_to_groups(entries):
     """Bridge wizard queue -> executor trade groups (name|offer|require schema).
 
@@ -203,13 +204,10 @@ def create_app():
 
     @app.get("/")
     def index():
-        appcfg = _build_context()["cfg"].get("app", {})
-        theme = appcfg.get("theme")
-        legacy_glass = theme == "glass"  # pre-toggle configs stored the theme as "glass"
-        if theme not in ("light", "dark"):
-            theme = "dark"
-        resp = make_response(render_template("index.html", theme=theme,
-                                             glass=(legacy_glass or bool(appcfg.get("glass")))))
+        theme = _build_context()["cfg"].get("app", {}).get("theme")
+        if theme not in ("auto", "light", "dark"):
+            theme = "auto"
+        resp = make_response(render_template("index.html", theme=theme))
         resp.headers["Cache-Control"] = "no-store"
         return resp
 

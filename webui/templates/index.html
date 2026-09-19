@@ -1,26 +1,26 @@
 ﻿<!DOCTYPE html>
-<html lang="en" data-theme-pref="{{ theme }}" data-skin="{{ 'glass' if glass else '' }}">
+<html lang="en" data-theme-pref="{{ theme|default('auto') }}">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Unified App</title>
   <script>
   (function(){
-    var p=document.documentElement.dataset.themePref;
-    document.documentElement.dataset.theme=p==="light"?"light":"dark";
+    var p=document.documentElement.dataset.themePref||"auto";
+    var dark=p==="dark"||(p==="auto"&&window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.dataset.theme=dark?"dark":"light";
   })();
   </script>
   <style>
     :root, [data-theme="dark"] {
-      --bg:#1a1a1c; --panel:#242426; --card:#2a2a2d; --card-hover:#303033;
+      --bg:#000; --panel:#1d1d1f; --card:#272729; --card-hover:#2a2a2c;
       --border:#38383a; --accent:#2997ff; --accent2:#0077ed; --selected:#0a2f52;
       --hold:#ffd60a; --warn:#ff9f0a; --ok:#30d158; --text:#f5f5f7; --muted:#86868b;
       --fill:#0071e3; --on-fill:#fff; --link-soft:#9cc3ff; --sent:#7fd6a4; --fail:#ff8a8a;
-      --sunken:#151517; --avatar:#1f1f22; --hairline:#2c2c30; --line:#57575e;
-      --card-hover-border:#4a4a52; --tint-warm:#3a2f1e; --scrim:rgba(0,0,0,.55);
+      --sunken:#14151a; --avatar:#15161b; --hairline:#262a34; --line:#4a5065;
+      --card-hover-border:#555a6e; --tint-warm:#3a2f1e; --scrim:rgba(0,0,0,.55);
       --hl-bg:#3b2f10; --hl-line:#b8860b;
       --toast-bg:#3a2323; --toast-line:#a33; --toast-text:#ffd9d9;
-      --btn-ok:#1d7a34; --btn-warn:#c93400;
       --mono:ui-monospace,"SF Mono","Cascadia Mono",Consolas,"Liberation Mono",monospace;
       --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Helvetica,Arial,sans-serif;
     }
@@ -33,47 +33,12 @@
       --card-hover-border:#c8c8cd; --tint-warm:#fdf3d9; --scrim:rgba(0,0,0,.3);
       --hl-bg:#fff4d6; --hl-line:#c78f00;
       --toast-bg:#fdecec; --toast-line:#e08585; --toast-text:#a80d0d;
-      --btn-ok:#24913f; --btn-warn:#d95100;
     }
-    /* glass: the OS acrylic supplies the blur; the page supplies the theme
-       colour over it (DWM never re-reads its tint at runtime, so the theme
-       cannot live in the accent policy) */
-    html[data-skin="glass"] body { background:var(--glass-tint,rgba(0,0,0,.42)); }
-    html[data-skin="glass"] { background:transparent; }
-    /* while the window is being dragged the OS swaps the costly acrylic for a
-       cheap soft blur; the noise+tint veil below masks the difference until
-       acrylic snaps back on release (see _glass_drag_mode in main.py) */
-    /* drag veil (4-layer Progressive-Acrylic recipe): shown only while the OS is
-       on the cheap soft-blur accent during a drag - luminosity neutral + tint +
-       noise(overlay) mask the difference until acrylic snaps back on release */
-    #dragveil { position:fixed; inset:0; z-index:-1; opacity:0; pointer-events:none;
-      background-color:rgba(0,0,0,.28); transition:opacity .12s; }
-    #dragveil::before { content:""; position:absolute; inset:0;
-      background:linear-gradient(rgba(0,113,227,.05),rgba(0,113,227,.05)),rgba(120,120,130,.10); }
-    #dragveil::after { content:""; position:absolute; inset:0; opacity:.05; mix-blend-mode:overlay;
-      background:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/><feColorMatrix type='saturate' values='0'/></filter><rect width='160' height='160' filter='url(%23n)' opacity='1'/></svg>") repeat; }
-    html[data-theme="light"] #dragveil { background-color:rgba(255,255,255,.22); }
-    html[data-theme="light"] #dragveil::before { background:linear-gradient(rgba(0,113,227,.04),rgba(0,113,227,.04)),rgba(255,255,255,.14); }
-    html[data-theme="light"] #dragveil::after { opacity:.04; }
-    html[data-skin="glass"].glass-drag #dragveil { opacity:1; }
-    html[data-skin="glass"][data-theme="dark"] {
-      --glass-tint:rgba(0,0,0,.35);
-      --panel:rgba(30,30,36,.72); --card:rgba(255,255,255,.06); --card-hover:rgba(255,255,255,.10);
-      --border:rgba(255,255,255,.14); --card-hover-border:rgba(255,255,255,.24);
-      --sunken:rgba(0,0,0,.30); --avatar:rgba(255,255,255,.07); --hairline:rgba(255,255,255,.09); }
-    html[data-skin="glass"][data-theme="light"] {
-      --glass-tint:rgba(255,255,255,.45);
-      --panel:rgba(255,255,255,.70); --card:rgba(255,255,255,.55); --card-hover:rgba(255,255,255,.72);
-      --border:rgba(0,0,0,.10); --card-hover-border:rgba(0,0,0,.18);
-      --sunken:rgba(255,255,255,.45); --avatar:rgba(0,0,0,.05); --hairline:rgba(0,0,0,.06); }
-    html[data-skin="glass"] .modal, html[data-skin="glass"] #toast {
-      backdrop-filter:blur(20px) saturate(180%); -webkit-backdrop-filter:blur(20px) saturate(180%); }
-    html[data-skin="glass"] header { border-bottom-color:rgba(255,255,255,.10); }
-    html[data-skin="glass"] .modal { border-radius:20px;
-      box-shadow:inset 0 1px 0 rgba(255,255,255,.20), 0 24px 60px rgba(0,0,0,.40); }
-    html[data-skin="glass"] .btn, html[data-skin="glass"] .step-tab { border-radius:999px; }
-    html[data-skin="glass"] .card { box-shadow:inset 0 1px 0 rgba(255,255,255,.08); }
-    html[data-skin="glass"] .card:hover { box-shadow:inset 0 1px 0 rgba(255,255,255,.14); }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { background:var(--bg); color:var(--text); font-family:var(--sans); min-height:100vh; }
+    header { background:var(--panel); border-bottom:1px solid var(--border); padding:14px 152px 14px 24px;
+             display:flex; align-items:center; gap:20px; position:sticky; top:0; z-index:100;
+             cursor:default; user-select:none; }
     .winbtns { position:absolute; top:50%; transform:translateY(-50%); right:8px; display:flex; gap:4px; }
     .winbtn { width:42px; height:32px; display:inline-flex; align-items:center; justify-content:center;
               background:transparent; border:0; border-radius:6px; color:var(--muted); padding:0;
@@ -81,11 +46,6 @@
               line-height:1; cursor:pointer; }
     .winbtn:hover { background:var(--card-hover); color:var(--text); }
     .winbtn.close:hover { background:#e81123; color:#fff; }
-    * { box-sizing:border-box; margin:0; padding:0; }
-    body { background:var(--bg); color:var(--text); font-family:var(--sans); min-height:100vh; }
-    header { background:var(--panel); border-bottom:1px solid var(--border); padding:14px 152px 14px 24px;
-             display:flex; align-items:center; gap:20px; position:sticky; top:0; z-index:100;
-             cursor:default; user-select:none; }
     header h1 { font-size:16px; font-weight:600; letter-spacing:-.01em;
                 color:var(--text); white-space:nowrap; font-family:var(--sans); }
     .steps { display:flex; gap:6px; flex:1; flex-wrap:wrap; }
@@ -104,8 +64,8 @@
     input:disabled, select:disabled { opacity:.5; cursor:not-allowed; }
     .btn-primary { background:var(--fill); color:var(--on-fill); }
     .btn-primary:hover:not(:disabled) { background:var(--accent2); }
-    .btn-ok { background:var(--btn-ok); color:#fff; }
-    .btn-warn { background:var(--btn-warn); color:#fff; }
+    .btn-ok { background:var(--ok); color:#fff; }
+    .btn-warn { background:var(--warn); color:#fff; }
     .btn-ghost { background:transparent; color:var(--muted); border:1px solid var(--border); }
     .btn-ghost:hover:not(:disabled) { color:var(--text); border-color:var(--muted); }
     input[type=text],input[type=number],select {
@@ -255,7 +215,6 @@ tr.row-excluded td { opacity:.4; }
   </style>
 </head>
 <body>
-<div id="dragveil"></div>
 <header>
   <h1>Unified App</h1>
   <div class="steps" id="steps"></div>
@@ -263,7 +222,7 @@ tr.row-excluded td { opacity:.4; }
   <button class="btn btn-ghost" onclick="openSaveModal()" title="Save current item values"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg> Save</button>
   <button class="btn btn-ghost" onclick="openLoadModal()" title="Load a saved setup"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg> Load</button>
   <button class="btn btn-ghost" onclick="openSettings()" title="Edit config">&#9881; Settings</button>
-  <button class="btn btn-ghost" id="themeBtn" onclick="cycleTheme()" title="Theme: dark"><span id="themeLbl">&#9790; Dark</span></button>
+  <button class="btn btn-ghost" id="themeBtn" onclick="cycleTheme()" title="Theme: auto"><span id="themeLbl">&#9684; Auto</span></button>
   <span class="winbtns">
     <button class="winbtn" onclick="winMin()" title="Minimize">&#xE921;</button>
     <button class="winbtn" id="winMaxBtn" onclick="winMax()" title="Maximize">&#xE922;</button>
@@ -1052,18 +1011,17 @@ async function answerWarning(a){
 function esc(s){ return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function fmt(n){ return (n===null||n===undefined||n===-1||n==="-1") ? "-" : Number(n).toLocaleString(); }
 function applyTheme(){
-  var p = document.documentElement.dataset.themePref;
-  document.documentElement.dataset.theme = p === "light" ? "light" : "dark";
-  $("themeLbl").textContent = p === "light" ? "\u2600 Light" : "\u263E Dark";
-  $("themeBtn").title = "Theme: " + (p === "light" ? "light" : "dark");
+  var p = document.documentElement.dataset.themePref || "auto";
+  var dark = p === "dark" || (p === "auto" && window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  $("themeLbl").textContent = p === "auto" ? "\u25D0 Auto" : p === "light" ? "\u2600 Light" : "\u263E Dark";
+  $("themeBtn").title = "Theme: " + p + " (click to cycle)";
 }
 function cycleTheme(){
-  var next = document.documentElement.dataset.themePref === "light" ? "dark" : "light";
+  var order = ["auto", "light", "dark"];
+  var p = document.documentElement.dataset.themePref || "auto";
+  var next = order[(order.indexOf(p) + 1) % 3];
   document.documentElement.dataset.themePref = next;
-  applyTheme();
-  fetch("/api/config", {method:"POST", headers:{"Content-Type":"application/json"},
-                        body:JSON.stringify({app:{theme:next}})}).catch(function(){});
-}
 applyTheme();
 /* custom title bar - the window is frameless, so min/max/close/drag/resize are ours */
 function winApi(){ return (window.pywebview && window.pywebview.api) || null; }
@@ -1104,6 +1062,13 @@ function winClose(){ var a = winApi(); if(a) a.close(); }
     document.body.appendChild(d);
   });
 })();
+  fetch("/api/config", {method:"POST", headers:{"Content-Type":"application/json"},
+                        body:JSON.stringify({app:{theme:next}})}).catch(function(){});
+}
+if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function(){
+  if ((document.documentElement.dataset.themePref || "auto") === "auto") applyTheme();
+});
+applyTheme();
 /* prefill user id from config (kept fresh by the credential-sync extension);
    wait up to 10s for the extension to sync it, then prewarm both grids so
    tab opens render instantly instead of waiting on a live /api/gate call */
@@ -1343,7 +1308,6 @@ function clearUpgrades(){
 
 /* ---- settings editor ---- */
 const SET_GROUPS = [
-  ["Appearance", ["app.glass"]],
   ["Roblox", ["app.user_id"]],
   ["Credentials", ["credentials.roblox_cookie","credentials.opt_secret","credentials.roblox_cloud_api_key","rolimons.roli_data","rolimons.roli_verification"]],
   ["Discord", ["discord.webhook_url"]],
@@ -1353,7 +1317,6 @@ const SET_GROUPS = [
   ["Sender", ["trading_limits.only_one_trade_per_tradegroup","delays.start_time_delay_minutes","delays.between_trade_types_seconds","delays.between_users_seconds","delays.disable_startup_warnings","filters.owned_since_min_days","filters.owned_since_max_days","filters.last_online_max_days"]]
 ];
 const SET_LABELS = {
-  "app.glass":"Liquid Glass (applies after restart)",
   "app.user_id":"Roblox USERID",
   "credentials.roblox_cookie":"Roblox cookie (.ROBLOSECURITY)",
   "credentials.opt_secret":"2FA secret (opt_secret)",
@@ -1492,7 +1455,6 @@ async function saveSettings(){
   try{
     const r = await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(root)});
     $("settingsStatus").textContent = r.ok ? "Saved." : `Save failed (HTTP ${r.status}).`;
-    if(r.ok) document.documentElement.dataset.skin = root.app && root.app.glass ? "glass" : "";
     quickCfg = null; syncQuickSettings();
   }catch(e){ $("settingsStatus").textContent = "Save failed: "+e; }
 }

@@ -95,7 +95,7 @@ _DEFAULTS = {
         },
     },
     "discord": {"webhook_url": ""},
-    "app": {"user_id": None, "glass": False},
+    "app": {"user_id": None},
 }
 
 
