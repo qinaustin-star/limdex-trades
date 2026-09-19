@@ -14,9 +14,31 @@ import time
 from webui.server import create_app
 
 
+class _Tee:
+    """Writes to every stream it is given, ignoring a dead one."""
+
+    def __init__(self, *streams):
+        self._streams = streams
+
+    def write(self, data):
+        for s in self._streams:
+            try:
+                s.write(data)
+            except Exception:
+                pass
+
+    def flush(self):
+        for s in self._streams:
+            try:
+                s.flush()
+            except Exception:
+                pass
+
+
 def _redirect_output_to_log():
-    """Mirror stdout/stderr into app.log NEXT TO THE APP (exe dir or source root).
-    Overwrites every launch ('w') so it always reflects the latest run."""
+    """Mirror stdout/stderr into app.log NEXT TO THE APP (exe dir or source root)
+    AND the live console. Overwrites every launch ('w') so it always reflects
+    the latest run. (A windowed frozen build has no console: file only.)"""
     try:
         if getattr(sys, "frozen", False):
             base = os.path.dirname(sys.executable)
@@ -24,8 +46,8 @@ def _redirect_output_to_log():
             base = os.path.dirname(os.path.abspath(__file__))
         log_path = os.path.join(base, "app.log")
         log_file = open(log_path, "w", buffering=1, encoding="utf-8", errors="replace")
-        sys.stdout = log_file
-        sys.stderr = log_file
+        console = [s for s in (sys.stdout, sys.stderr) if s is not None]
+        sys.stdout = sys.stderr = _Tee(*console, log_file) if console else log_file
         print(f"=== Run started {time.strftime('%Y-%m-%d %H:%M:%S')} ===")
     except Exception:
         pass  # never block startup over logging
