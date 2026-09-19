@@ -20,6 +20,7 @@
       --card-hover-border:#4a4a52; --tint-warm:#3a2f1e; --scrim:rgba(0,0,0,.55);
       --hl-bg:#3b2f10; --hl-line:#b8860b;
       --toast-bg:#3a2323; --toast-line:#a33; --toast-text:#ffd9d9;
+      --btn-ok:#1d7a34; --btn-warn:#c93400;
       --mono:ui-monospace,"SF Mono","Cascadia Mono",Consolas,"Liberation Mono",monospace;
       --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Helvetica,Arial,sans-serif;
     }
@@ -32,33 +33,48 @@
       --card-hover-border:#c8c8cd; --tint-warm:#fdf3d9; --scrim:rgba(0,0,0,.3);
       --hl-bg:#fff4d6; --hl-line:#c78f00;
       --toast-bg:#fdecec; --toast-line:#e08585; --toast-text:#a80d0d;
+      --btn-ok:#24913f; --btn-warn:#d95100;
     }
-    /* frozen window: a capture of whatever is behind the app, painted blurred */
-    #frost { position:fixed; inset:-40px; z-index:-1; opacity:0; pointer-events:none;
-             background:center/cover no-repeat; filter:blur(24px) saturate(170%); }
-    #frost::after { content:""; position:absolute; inset:0; background:rgba(0,0,0,.35); }
-    html[data-skin="glass"] #frost { opacity:1; }
-    html[data-theme="light"][data-skin="glass"] #frost::after { background:rgba(255,255,255,.45); }
-    html[data-skin="glass"] body { background:transparent; }
-    html[data-skin="glass"] { background:var(--bg); }
+    /* glass: the OS acrylic supplies the blur; the page supplies the theme
+       colour over it (DWM never re-reads its tint at runtime, so the theme
+       cannot live in the accent policy) */
+    html[data-skin="glass"] body { background:var(--glass-tint,rgba(0,0,0,.42)); }
+    html[data-skin="glass"] { background:transparent; }
+    /* while the window is being dragged the OS swaps the costly acrylic for a
+       cheap soft blur; the noise+tint veil below masks the difference until
+       acrylic snaps back on release (see _glass_drag_mode in main.py) */
+    /* drag veil (4-layer Progressive-Acrylic recipe): shown only while the OS is
+       on the cheap soft-blur accent during a drag - luminosity neutral + tint +
+       noise(overlay) mask the difference until acrylic snaps back on release */
+    #dragveil { position:fixed; inset:0; z-index:-1; opacity:0; pointer-events:none;
+      background-color:rgba(0,0,0,.28); transition:opacity .12s; }
+    #dragveil::before { content:""; position:absolute; inset:0;
+      background:linear-gradient(rgba(0,113,227,.05),rgba(0,113,227,.05)),rgba(120,120,130,.10); }
+    #dragveil::after { content:""; position:absolute; inset:0; opacity:.05; mix-blend-mode:overlay;
+      background:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/><feColorMatrix type='saturate' values='0'/></filter><rect width='160' height='160' filter='url(%23n)' opacity='1'/></svg>") repeat; }
+    html[data-theme="light"] #dragveil { background-color:rgba(255,255,255,.22); }
+    html[data-theme="light"] #dragveil::before { background:linear-gradient(rgba(0,113,227,.04),rgba(0,113,227,.04)),rgba(255,255,255,.14); }
+    html[data-theme="light"] #dragveil::after { opacity:.04; }
+    html[data-skin="glass"].glass-drag #dragveil { opacity:1; }
     html[data-skin="glass"][data-theme="dark"] {
+      --glass-tint:rgba(0,0,0,.35);
       --panel:rgba(30,30,36,.72); --card:rgba(255,255,255,.06); --card-hover:rgba(255,255,255,.10);
       --border:rgba(255,255,255,.14); --card-hover-border:rgba(255,255,255,.24);
       --sunken:rgba(0,0,0,.30); --avatar:rgba(255,255,255,.07); --hairline:rgba(255,255,255,.09); }
     html[data-skin="glass"][data-theme="light"] {
+      --glass-tint:rgba(255,255,255,.45);
       --panel:rgba(255,255,255,.70); --card:rgba(255,255,255,.55); --card-hover:rgba(255,255,255,.72);
       --border:rgba(0,0,0,.10); --card-hover-border:rgba(0,0,0,.18);
       --sunken:rgba(255,255,255,.45); --avatar:rgba(0,0,0,.05); --hairline:rgba(0,0,0,.06); }
     html[data-skin="glass"] .modal, html[data-skin="glass"] #toast {
       backdrop-filter:blur(20px) saturate(180%); -webkit-backdrop-filter:blur(20px) saturate(180%); }
-    html[data-skin="glass"] header { border-bottom-color:rgba(255,255,255,.10);
-      box-shadow:inset 0 1px 0 rgba(255,255,255,.15), 0 10px 30px rgba(0,0,0,.28); }
+    html[data-skin="glass"] header { border-bottom-color:rgba(255,255,255,.10); }
     html[data-skin="glass"] .modal { border-radius:20px;
       box-shadow:inset 0 1px 0 rgba(255,255,255,.20), 0 24px 60px rgba(0,0,0,.40); }
     html[data-skin="glass"] .btn, html[data-skin="glass"] .step-tab { border-radius:999px; }
     html[data-skin="glass"] .card { box-shadow:inset 0 1px 0 rgba(255,255,255,.08); }
     html[data-skin="glass"] .card:hover { box-shadow:inset 0 1px 0 rgba(255,255,255,.14); }
-    .winbtns { position:absolute; top:6px; right:8px; display:flex; gap:4px; }
+    .winbtns { position:absolute; top:50%; transform:translateY(-50%); right:8px; display:flex; gap:4px; }
     .winbtn { width:42px; height:32px; display:inline-flex; align-items:center; justify-content:center;
               background:transparent; border:0; border-radius:6px; color:var(--muted); padding:0;
               font-family:"Segoe MDL2 Assets","Segoe Fluent Icons",var(--sans); font-size:13px;
@@ -88,8 +104,8 @@
     input:disabled, select:disabled { opacity:.5; cursor:not-allowed; }
     .btn-primary { background:var(--fill); color:var(--on-fill); }
     .btn-primary:hover:not(:disabled) { background:var(--accent2); }
-    .btn-ok { background:var(--ok); color:#fff; }
-    .btn-warn { background:var(--warn); color:#fff; }
+    .btn-ok { background:var(--btn-ok); color:#fff; }
+    .btn-warn { background:var(--btn-warn); color:#fff; }
     .btn-ghost { background:transparent; color:var(--muted); border:1px solid var(--border); }
     .btn-ghost:hover:not(:disabled) { color:var(--text); border-color:var(--muted); }
     input[type=text],input[type=number],select {
@@ -239,7 +255,7 @@ tr.row-excluded td { opacity:.4; }
   </style>
 </head>
 <body>
-<div id="frost"></div>
+<div id="dragveil"></div>
 <header>
   <h1>Unified App</h1>
   <div class="steps" id="steps"></div>
@@ -1044,23 +1060,11 @@ function applyTheme(){
 function cycleTheme(){
   var next = document.documentElement.dataset.themePref === "light" ? "dark" : "light";
   document.documentElement.dataset.themePref = next;
-applyTheme();
+  applyTheme();
   fetch("/api/config", {method:"POST", headers:{"Content-Type":"application/json"},
                         body:JSON.stringify({app:{theme:next}})}).catch(function(){});
 }
 applyTheme();
-/* frost frames come from the app's own capture thread (main.py) */
-function frostTick(){
-  var f = document.getElementById("frost");
-  if(!f) return;
-  if(document.documentElement.dataset.skin !== "glass"){
-    if(f.style.backgroundImage) f.style.backgroundImage = "";
-    return;
-  }
-  f.style.backgroundImage = "url('/api/frost.png?v=" + Date.now() + "')";
-}
-frostTick();
-setInterval(frostTick, 1000);
 /* custom title bar - the window is frameless, so min/max/close/drag/resize are ours */
 function winApi(){ return (window.pywebview && window.pywebview.api) || null; }
 function winMin(){ var a = winApi(); if(a) a.minimize(); }
@@ -1091,7 +1095,7 @@ function winClose(){ var a = winApi(); if(a) a.close(); }
   };
   Object.keys(edges).forEach(function(k){
     var d = document.createElement("div");
-    d.style.cssText = "position:fixed;z-index:5000;background:rgba(255,255,255,.02);" + edges[k];
+    d.style.cssText = "position:fixed;z-index:5000;background:transparent;" + edges[k];
     d.addEventListener("mousedown", function(e){
       if(e.button !== 0) return;
       e.preventDefault();

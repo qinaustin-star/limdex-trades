@@ -25,18 +25,6 @@ _lock = threading.Lock()
 # gate_toggle and the export read it on other Flask threads.
 _gate_lock = threading.Lock()
 
-# Liquid Glass backdrop: main.py's capture thread pushes a downscaled PNG of
-# whatever is behind the window; the page paints it blurred.
-_frost_lock = threading.Lock()
-_frost = {"png": None, "v": 0}
-
-
-def set_frost(png_bytes):
-    with _frost_lock:
-        _frost["png"] = png_bytes
-        _frost["v"] += 1
-
-
 def _queue_to_groups(entries):
     """Bridge wizard queue -> executor trade groups (name|offer|require schema).
 
@@ -226,17 +214,6 @@ def create_app():
         return resp
 
     # ---- config ----
-    @app.get("/api/frost.png")
-    def frost_png():
-        with _frost_lock:
-            png = _frost["png"]
-        if not png:
-            return ("", 204)
-        resp = make_response(png)
-        resp.headers["Content-Type"] = "image/png"
-        resp.headers["Cache-Control"] = "no-store"
-        return resp
-
     @app.get("/api/config")
     def get_config():
         ctx = _build_context()
