@@ -1,13 +1,14 @@
 ﻿<!DOCTYPE html>
-<html lang="en" data-theme-pref="{{ theme }}" data-skin="{{ 'glass' if glass else '' }}">
+<html lang="en" data-theme-pref="{{ theme|default('auto') }}">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Unified App</title>
   <script>
   (function(){
-    var p=document.documentElement.dataset.themePref;
-    document.documentElement.dataset.theme=p==="light"?"light":"dark";
+    var p=document.documentElement.dataset.themePref||"auto";
+    var dark=p==="dark"||(p==="auto"&&window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.dataset.theme=dark?"dark":"light";
   })();
   </script>
   <style>
@@ -33,29 +34,18 @@
       --hl-bg:#fff4d6; --hl-line:#c78f00;
       --toast-bg:#fdecec; --toast-line:#e08585; --toast-text:#a80d0d;
     }
-    html[data-skin="glass"] body { background:rgba(16,16,18,0.45); }
-    html[data-theme="light"][data-skin="glass"] body { background:rgba(255,255,255,0.40); }
-    html[data-skin="glass"][data-theme="dark"] {
-      --panel:rgba(30,30,36,.72); --card:rgba(255,255,255,.06); --card-hover:rgba(255,255,255,.10);
-      --border:rgba(255,255,255,.14); --card-hover-border:rgba(255,255,255,.24);
-      --sunken:rgba(0,0,0,.30); --avatar:rgba(255,255,255,.07); --hairline:rgba(255,255,255,.09); }
-    html[data-skin="glass"][data-theme="light"] {
-      --panel:rgba(255,255,255,.70); --card:rgba(255,255,255,.55); --card-hover:rgba(255,255,255,.72);
-      --border:rgba(0,0,0,.10); --card-hover-border:rgba(0,0,0,.18);
-      --sunken:rgba(255,255,255,.45); --avatar:rgba(0,0,0,.05); --hairline:rgba(0,0,0,.06); }
-    html[data-skin="glass"] header, html[data-skin="glass"] .modal, html[data-skin="glass"] #toast {
-      backdrop-filter:blur(20px) saturate(180%); -webkit-backdrop-filter:blur(20px) saturate(180%); }
-    html[data-skin="glass"] header { border-bottom-color:rgba(255,255,255,.10);
-      box-shadow:inset 0 1px 0 rgba(255,255,255,.15), 0 10px 30px rgba(0,0,0,.28); }
-    html[data-skin="glass"] .modal { border-radius:20px;
-      box-shadow:inset 0 1px 0 rgba(255,255,255,.20), 0 24px 60px rgba(0,0,0,.40); }
-    html[data-skin="glass"] .btn, html[data-skin="glass"] .step-tab { border-radius:999px; }
-    html[data-skin="glass"] .card { box-shadow:inset 0 1px 0 rgba(255,255,255,.08); }
-    html[data-skin="glass"] .card:hover { box-shadow:inset 0 1px 0 rgba(255,255,255,.14); }
     * { box-sizing:border-box; margin:0; padding:0; }
     body { background:var(--bg); color:var(--text); font-family:var(--sans); min-height:100vh; }
-    header { background:var(--panel); border-bottom:1px solid var(--border); padding:14px 24px;
-             display:flex; align-items:center; gap:20px; position:sticky; top:0; z-index:100; }
+    header { background:var(--panel); border-bottom:1px solid var(--border); padding:14px 152px 14px 24px;
+             display:flex; align-items:center; gap:20px; position:sticky; top:0; z-index:100;
+             cursor:default; user-select:none; }
+    .winbtns { position:absolute; top:50%; transform:translateY(-50%); right:8px; display:flex; gap:4px; }
+    .winbtn { width:42px; height:32px; display:inline-flex; align-items:center; justify-content:center;
+              background:transparent; border:0; border-radius:6px; color:var(--muted); padding:0;
+              font-family:"Segoe MDL2 Assets","Segoe Fluent Icons",var(--sans); font-size:13px;
+              line-height:1; cursor:pointer; }
+    .winbtn:hover { background:var(--card-hover); color:var(--text); }
+    .winbtn.close:hover { background:#e81123; color:#fff; }
     header h1 { font-size:16px; font-weight:600; letter-spacing:-.01em;
                 color:var(--text); white-space:nowrap; font-family:var(--sans); }
     .steps { display:flex; gap:6px; flex:1; flex-wrap:wrap; }
@@ -232,7 +222,12 @@ tr.row-excluded td { opacity:.4; }
   <button class="btn btn-ghost" onclick="openSaveModal()" title="Save current item values"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg> Save</button>
   <button class="btn btn-ghost" onclick="openLoadModal()" title="Load a saved setup"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg> Load</button>
   <button class="btn btn-ghost" onclick="openSettings()" title="Edit config">&#9881; Settings</button>
-  <button class="btn btn-ghost" id="themeBtn" onclick="cycleTheme()" title="Theme: dark"><span id="themeLbl">&#9782; Dark</span></button>
+  <button class="btn btn-ghost" id="themeBtn" onclick="cycleTheme()" title="Theme: auto"><span id="themeLbl">&#9684; Auto</span></button>
+  <span class="winbtns">
+    <button class="winbtn" onclick="winMin()" title="Minimize">&#xE921;</button>
+    <button class="winbtn" id="winMaxBtn" onclick="winMax()" title="Maximize">&#xE922;</button>
+    <button class="winbtn close" onclick="winClose()" title="Close">&#xE8BB;</button>
+  </span>
 </header>
 <main>
   <!-- STEP 1: downgrade -->
@@ -1016,21 +1011,63 @@ async function answerWarning(a){
 function esc(s){ return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function fmt(n){ return (n===null||n===undefined||n===-1||n==="-1") ? "-" : Number(n).toLocaleString(); }
 function applyTheme(){
-  var p = document.documentElement.dataset.themePref;
-  document.documentElement.dataset.theme = p === "light" ? "light" : "dark";
-  $("themeLbl").textContent = p === "light" ? "\u2600 Light" : p === "glass" ? "\u25D1 Frost" : "\u263E Dark";
-  $("themeBtn").title = p === "glass" ? "Frost applies after restart" : "Theme: " + p;
+  var p = document.documentElement.dataset.themePref || "auto";
+  var dark = p === "dark" || (p === "auto" && window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  $("themeLbl").textContent = p === "auto" ? "\u25D0 Auto" : p === "light" ? "\u2600 Light" : "\u263E Dark";
+  $("themeBtn").title = "Theme: " + p + " (click to cycle)";
 }
 function cycleTheme(){
-  var order = ["dark", "light", "glass"];
-  var p = document.documentElement.dataset.themePref;
+  var order = ["auto", "light", "dark"];
+  var p = document.documentElement.dataset.themePref || "auto";
   var next = order[(order.indexOf(p) + 1) % 3];
   document.documentElement.dataset.themePref = next;
   applyTheme();
-  document.documentElement.dataset.skin = next === "glass" ? "glass" : "";
   fetch("/api/config", {method:"POST", headers:{"Content-Type":"application/json"},
-                        body:JSON.stringify({app:{theme:next, glass: next === "glass"}})}).catch(function(){});
+                        body:JSON.stringify({app:{theme:next}})}).catch(function(){});
 }
+/* custom title bar - the window is frameless, so min/max/close/drag/resize are ours */
+function winApi(){ return (window.pywebview && window.pywebview.api) || null; }
+function winMin(){ var a = winApi(); if(a) a.minimize(); }
+function winMax(){ var a = winApi(); if(!a) return; var r = a.toggle_maximize();
+  if(r && r.then) r.then(function(m){ var b = document.getElementById("winMaxBtn");
+    if(b) b.innerHTML = m ? "&#xE923;" : "&#xE922;"; }); }
+function winClose(){ var a = winApi(); if(a) a.close(); }
+(function(){
+  var hdr = document.querySelector("header");
+  function chrome(e){ return e.target.closest("button, input, select, textarea, a"); }
+  hdr.addEventListener("mousedown", function(e){
+    if(e.button !== 0 || chrome(e)) return;
+    var a = winApi(); if(a) a.drag();
+  });
+  hdr.addEventListener("dblclick", function(e){
+    if(chrome(e)) return;
+    winMax();
+  });
+  var edges = {
+    top:"left:0;right:0;top:0;height:5px;cursor:ns-resize",
+    bottom:"left:0;right:0;bottom:0;height:5px;cursor:ns-resize",
+    left:"left:0;top:0;bottom:0;width:5px;cursor:ew-resize",
+    right:"right:0;top:0;bottom:0;width:5px;cursor:ew-resize",
+    topleft:"left:0;top:0;width:12px;height:12px;cursor:nwse-resize",
+    topright:"right:0;top:0;width:12px;height:12px;cursor:nesw-resize",
+    bottomleft:"left:0;bottom:0;width:12px;height:12px;cursor:nesw-resize",
+    bottomright:"right:0;bottom:0;width:12px;height:12px;cursor:nwse-resize"
+  };
+  Object.keys(edges).forEach(function(k){
+    var d = document.createElement("div");
+    d.style.cssText = "position:fixed;z-index:5000;background:transparent;" + edges[k];
+    d.addEventListener("mousedown", function(e){
+      if(e.button !== 0) return;
+      e.preventDefault();
+      var a = winApi(); if(a) a.resize(k);
+    });
+    document.body.appendChild(d);
+  });
+})();
+if (window.matchMedia) matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function(){
+  if ((document.documentElement.dataset.themePref || "auto") === "auto") applyTheme();
+});
 applyTheme();
 /* prefill user id from config (kept fresh by the credential-sync extension);
    wait up to 10s for the extension to sync it, then prewarm both grids so
@@ -1418,7 +1455,6 @@ async function saveSettings(){
   try{
     const r = await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(root)});
     $("settingsStatus").textContent = r.ok ? "Saved." : `Save failed (HTTP ${r.status}).`;
-    if(r.ok) document.documentElement.dataset.skin = root.app && root.app.theme === "glass" ? "glass" : "";
     quickCfg = null; syncQuickSettings();
   }catch(e){ $("settingsStatus").textContent = "Save failed: "+e; }
 }
