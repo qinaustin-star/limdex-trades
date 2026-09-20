@@ -420,7 +420,7 @@ def create_app():
                 "give_rap": sum(raps),
                 "avg_demand": round(sum(demands) / len(demands)) if demands else -1,
             })
-        return jsonify({"results": results})
+        return jsonify({"results": results, "drop_detection_error": drop_detection.last_real_error()})
 
     @app.post("/api/upgrade/generate")
     def upgrade_generate():
@@ -441,7 +441,7 @@ def create_app():
         results = upgrade_finder.generate_upgrades(
             ctx["client"], ucfg, user_id, excluded_ccids=excluded,
             value_overrides=body.get("value_overrides"))
-        return jsonify({"results": results})
+        return jsonify({"results": results, "drop_detection_error": drop_detection.last_real_error()})
 
     # ---- temporary debug export: everything the filters/exclusions removed ----
     def _build_export_text():

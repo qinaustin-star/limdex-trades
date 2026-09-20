@@ -42,6 +42,16 @@ def values_file_path() -> str:
 last_skip_reason: Optional[str] = None
 
 
+def last_real_error() -> Optional[str]:
+    """The last REAL drop-detection failure, or None.
+
+    None means it ran, was toggled off, or only hit the benign
+    'no price_ranges' skip (which is not an error).
+    """
+    reason = last_skip_reason
+    return None if not reason or reason == "no price_ranges in config" else reason
+
+
 def ensure_values_file() -> str:
     """Return path to a usable Values.txt, seeding the data dir if needed."""
     path = values_file_path()

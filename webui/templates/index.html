@@ -482,6 +482,17 @@ tr.row-excluded td { opacity:.4; }
   </div>
 </div>
 
+<!-- drop-detection failure popup (shown once per app session) -->
+<div class="modal-back" id="ddWarnModal">
+  <div class="modal">
+    <h3>Drop detection failed</h3>
+    <div class="field" id="ddWarnBody" style="color:var(--muted);font-size:13px;line-height:1.6"></div>
+    <div class="row" style="justify-content:flex-end;margin:0">
+      <button class="btn btn-ok" onclick="$('ddWarnModal').classList.remove('open')">OK</button>
+    </div>
+  </div>
+</div>
+
 <div id="toast"></div>
 <script>
 "use strict";
@@ -812,7 +823,9 @@ async function runCombo(){
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({anchor_asset_id:anchor, targets})});
     if(!r.ok){ $("comboNote").textContent = "Generation failed: "+((await r.json()).error||"unknown error"); return; }
-    const made = (await r.json()).results.map(x=>({path:"downgrade", base_id:x.base_id, group_name:x.group_name,
+    const cdata = await r.json();
+    maybeDropWarn(cdata.drop_detection_error);
+    const made = cdata.results.map(x=>({path:"downgrade", base_id:x.base_id, group_name:x.group_name,
       payload:{anchor_asset_id:x.base_id, item_ids:x.item_ids, size:x.size, total_value:x.total_value}, detail:
       `Give: ${x.base_name} (${fmt(x.anchor_value)}) | Get: ${countNames(x.item_names)} (${fmt(x.total_value)}) | Overpay: ${pctStr(x.overpay_pct)} | AvgDemand: ${fmt(x.avg_demand)} | RAP: ${fmt(x.give_rap)}`}));
     state.results = state.results.filter(x=>!(x.path==="downgrade" && String(x.base_id)===String(anchor))).concat(made);
@@ -824,6 +837,14 @@ async function runCombo(){
     
     if($("v3").classList.contains("active")) renderReview();
   } finally { genBusy = false; setGenBusy(false); }
+}
+let ddWarnShown = false;
+function maybeDropWarn(err){
+  if(!err || ddWarnShown) return;
+  ddWarnShown = true;
+  $("ddWarnBody").textContent = "Drop detection didn't run this generation: " + err +
+    ". Some low-value items may not have been filtered out. Check the Rolimons wrapper and data\\Values.txt, then generate again.";
+  $("ddWarnModal").classList.add("open");
 }
 async function runUpgrade(){
   if(genBusy) return;
@@ -845,7 +866,9 @@ async function runUpgrade(){
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({user_id:Number(uid), value_overrides:overrides})});
     if(!r.ok){ $("upgradeNote").textContent = "Generation failed: "+((await r.json()).error||"unknown error"); return; }
-    const made = (await r.json()).results.map(x=>({path:"upgrade", group_name:x.group_name,
+    const udata = await r.json();
+    maybeDropWarn(udata.drop_detection_error);
+    const made = udata.results.map(x=>({path:"upgrade", group_name:x.group_name,
       payload:{get_id:x.get_id, give_ids:x.give_ids, robux_added:x.robux_added|0}, detail:
       `Give: ${countNames(x.give_names)}${(x.robux_added|0)>0?`, Robux ${x.robux_added|0}`:""} (${fmt(x.give_value)}) | Get: ${x.get_name} (${fmt(x.get_value)}) | Overpay: ${(x.overpay_pct*100).toFixed(2)}% | AvgDemand: ${fmt(x.avg_demand)} | RAP: ${fmt(x.give_rap)}`}));
     state.results = state.results.filter(x=>x.path!=="upgrade").concat(made);
