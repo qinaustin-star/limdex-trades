@@ -107,6 +107,27 @@
     .btn-warn { background:var(--warn); color:var(--on-fill); }
     .btn-ghost { background:transparent; color:var(--muted); border:1px solid var(--border); }
     .btn-ghost:hover:not(:disabled) { color:var(--text); border-color:var(--muted); }
+    #customModal .offreq { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+    @media (max-width:900px){ #customModal .offreq { grid-template-columns:1fr; } }
+    #customModal .offcell { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:12px; }
+    #customModal .offcell h4 { margin:0 0 8px; text-align:center; font-size:14px; }
+    #customModal .slots { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
+    #customModal .slot { position:relative; aspect-ratio:1/1; background:var(--sunken); border:1px solid var(--border); border-radius:8px; overflow:hidden; display:flex; align-items:center; justify-content:center; cursor:pointer; }
+    #customModal .slot.empty { border-style:dashed; cursor:default; }
+    #customModal .slot.empty span { color:var(--muted); font-size:20px; }
+    #customModal .slot img { width:100%; height:100%; object-fit:contain; }
+    #customModal .slot .rx { position:absolute; top:2px; right:2px; width:20px; height:20px; border-radius:50%; background:rgba(0,0,0,.6); color:#fff; border:none; font-size:12px; cursor:pointer; line-height:1; }
+    #customModal .totals { display:flex; gap:16px; justify-content:center; margin-top:8px; font-size:13px; color:var(--muted); }
+    #customModal .totals b { color:var(--text); }
+    #customModal .stationrobux { display:flex; justify-content:center; margin-top:8px; }
+    #customModal .ctabs { display:flex; gap:2px; margin:12px 0 8px; border-bottom:1px solid var(--border); }
+    #customModal .ctabs button { background:none; border:none; border-bottom:2px solid transparent; color:var(--muted); padding:6px 14px; margin-bottom:-1px; cursor:pointer; font:inherit; border-radius:0; }
+    #customModal .ctabs button.on { color:var(--text); border-bottom-color:var(--accent); font-weight:600; }
+    #customModal .cgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(84px,1fr)); gap:8px; }
+    #customModal .ctile { position:relative; aspect-ratio:1/1; background:var(--sunken); border:1px solid var(--border); border-radius:8px; overflow:hidden; cursor:pointer; display:flex; align-items:center; justify-content:center; }
+    #customModal .ctile img { width:100%; height:100%; object-fit:contain; }
+    #customModal .ctile .nm { position:absolute; left:0; right:0; bottom:0; font-size:10px; text-align:center; background:rgba(0,0,0,.55); color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    #customModal .ctile .ph { color:var(--muted); font-size:20px; }
     input[type=text],input[type=number],select {
       background:var(--card); border:1px solid var(--border); color:var(--text);
       font-family:var(--mono); font-size:13px; padding:8px 12px; border-radius:8px; outline:none; }
@@ -455,33 +476,30 @@ tr.row-excluded td { opacity:.4; }
 
 <!-- custom trade popup (poster-style builder) -->
 <div class="modal-back" id="customModal">
-  <div class="modal" style="width:min(920px,95vw)">
+  <div class="modal" style="width:min(1100px,96vw)">
     <div class="row" style="margin-bottom:10px">
       <input type="text" id="cName" placeholder="Trade name…" style="flex:1" oninput="customLocked=true">
     </div>
-    <div class="row" style="align-items:stretch;gap:10px;flex-wrap:nowrap">
-      <div id="cOfferStation" style="flex:1;border:1px solid var(--border);border-radius:10px;padding:10px;cursor:pointer" onclick="customFocus('offer')">
-        <h4 style="margin:0 0 8px">Offer</h4>
-        <div id="cOfferSlots" style="display:flex;gap:6px;flex-wrap:wrap;min-height:64px"></div>
-        <div class="row" style="justify-content:space-between;margin-top:6px">
-          <span class="hint" id="cOfferTotals" style="margin:0">Value 0 · RAP 0</span>
-          <label class="hint" style="margin:0">Robux <input type="text" id="cRobux" placeholder="0" onkeydown="return numOnly(event)" style="width:80px;margin-left:6px"></label>
-        </div>
+    <div class="offreq">
+      <div class="offcell" id="cOfferStation">
+        <h4>Offer</h4>
+        <div class="slots" id="cOfferSlots"></div>
+        <div class="totals" id="cOfferTotals">Value 0 · RAP 0</div>
+        <div class="stationrobux"><label class="hint" style="margin:0">Robux you offer <input type="text" id="cRobux" placeholder="0" onkeydown="return numOnly(event)" style="width:90px;margin-left:6px"></label></div>
       </div>
-      <div id="cReqStation" style="flex:1;border:1px solid var(--border);border-radius:10px;padding:10px;cursor:pointer" onclick="customFocus('request')">
-        <h4 style="margin:0 0 8px">Request</h4>
-        <div id="cReqSlots" style="display:flex;gap:6px;flex-wrap:wrap;min-height:64px"></div>
-        <div class="row" style="justify-content:space-between;margin-top:6px">
-          <span class="hint" id="cReqTotals" style="margin:0">Value 0 · RAP 0</span>
-          <label class="hint" style="margin:0">Robux <input type="text" id="cReqRobux" placeholder="0" onkeydown="return numOnly(event)" style="width:80px;margin-left:6px"></label>
-        </div>
+      <div class="offcell" id="cReqStation">
+        <h4>Request</h4>
+        <div class="slots" id="cReqSlots"></div>
+        <div class="totals" id="cReqTotals">Value 0 · RAP 0</div>
+        <div class="stationrobux"><label class="hint" style="margin:0">Robux you request <input type="text" id="cReqRobux" placeholder="0" onkeydown="return numOnly(event)" style="width:90px;margin-left:6px"></label></div>
       </div>
     </div>
-    <div class="row" style="margin:10px 0 6px">
-      <input type="text" id="cSearch" placeholder="Search the catalog… (name, acronym or ID)" autocomplete="off" style="flex:1">
-      <span class="hint" id="cSideHint" style="margin:0">adding to Offer</span>
+    <div class="ctabs" id="cSideTabs">
+      <button class="on" id="cSideOffer" onclick="customFocus('offer')">Add to Offer</button>
+      <button id="cSideReq" onclick="customFocus('request')">Add to Request</button>
     </div>
-    <div id="cSearchGrid" class="grid" style="max-height:220px;overflow-y:auto;grid-template-columns:repeat(auto-fill,minmax(84px,1fr))"></div>
+    <input type="text" id="cSearch" placeholder="Search the Rolimons catalog… (name, acronym or ID)" autocomplete="off" style="width:100%">
+    <div id="cSearchGrid" class="cgrid" style="margin-top:8px;max-height:240px;overflow-y:auto"></div>
     <div class="row" style="justify-content:space-between;margin-top:10px">
       <span class="hint" id="cError" style="margin:0;color:var(--err)"></span>
       <span class="row" style="margin:0">
@@ -988,11 +1006,10 @@ function customRemove(side, idx){
 function customSlotHTML(id, side, idx){
   const c = customEntry(id);
   const img = c.image_url
-    ? '<img src="'+esc(c.image_url)+'" alt="" style="width:100%;height:100%;object-fit:contain">'
-    : '<span style="color:var(--muted);font-size:18px">?</span>';
-  return '<span title="'+esc(c.name || ("ID:"+id))+' — click to remove" onclick="customRemove(\''+side+'\','+idx+')"'
-    + ' style="width:60px;height:60px;border:1px solid var(--border);border-radius:8px;background:var(--card);display:inline-flex;align-items:center;justify-content:center;overflow:hidden;cursor:pointer">'
-    + img + '</span>';
+    ? '<img src="'+esc(c.image_url)+'" alt="">'
+    : '<span style="color:var(--muted);font-size:20px">?</span>';
+  return '<div class="slot" title="'+esc(c.name || ("ID:"+id))+'">'+img
+    + '<button class="rx" title="Remove" onclick="event.stopPropagation();customRemove(\''+side+'\','+idx+')">&#10005;</button></div>';
 }
 function customTotals(list){
   let v = 0, r = 0;
@@ -1000,24 +1017,24 @@ function customTotals(list){
   return "Value " + fmt(v) + " · RAP " + fmt(r);
 }
 function renderCustomTrade(){
-  $("cOfferSlots").innerHTML = customOffer.map((id,i)=>customSlotHTML(id,"offer",i)).join("")
-    || '<span class="hint">Pick items you own below</span>';
-  $("cReqSlots").innerHTML = customReq.map((id,i)=>customSlotHTML(id,"request",i)).join("")
-    || '<span class="hint">Search and pick items to request below</span>';
+  const cells = (list, side) => {
+    let h = list.map((id,i)=>customSlotHTML(id,side,i)).join("");
+    for(let i=list.length; i<4; i++) h += '<div class="slot empty"><span>＋</span></div>';
+    return h;
+  };
+  $("cOfferSlots").innerHTML = cells(customOffer, "offer");
+  $("cReqSlots").innerHTML = cells(customReq, "request");
   $("cOfferTotals").textContent = customTotals(customOffer);
   $("cReqTotals").textContent = customTotals(customReq);
-  $("cOfferStation").style.borderColor = customFocusSide === "offer" ? "var(--accent)" : "var(--border)";
-  $("cReqStation").style.borderColor = customFocusSide === "request" ? "var(--accent)" : "var(--border)";
-  $("cSideHint").textContent = "adding to " + (customFocusSide === "offer" ? "Offer" : "Request");
+  $("cSideOffer").classList.toggle("on", customFocusSide === "offer");
+  $("cSideReq").classList.toggle("on", customFocusSide === "request");
 }
 function customCardHTML(c){
   const img = c.image_url
-    ? '<img src="'+esc(c.image_url)+'" alt="" style="width:100%;height:100%;object-fit:contain">'
-    : '<span style="color:var(--muted);font-size:18px">?</span>';
-  return '<div class="card" style="padding:6px;text-align:center;cursor:pointer" onclick="customAdd(\''+esc(String(c.id))+'\')">'
-    + '<div style="width:56px;height:56px;margin:0 auto;background:var(--card-hover);border-radius:8px;overflow:hidden;display:flex;align-items:center;justify-content:center">'+img+'</div>'
-    + '<div style="font-size:11px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(c.name)+'</div>'
-    + '</div>';
+    ? '<img src="'+esc(c.image_url)+'" alt="">'
+    : '<span class="ph">?</span>';
+  return '<div class="ctile" title="'+esc(c.name)+'" onclick="customAdd(\''+esc(String(c.id))+'\')">'
+    + img + '<div class="nm">'+esc(c.name)+'</div></div>';
 }
 async function customSearch(){
   const grid = $("cSearchGrid");
