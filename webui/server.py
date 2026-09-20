@@ -69,7 +69,7 @@ def _queue_to_groups(entries):
                     "offer": _qty_map(p["offer"]),
                     "require": _qty_map(p["require"]),
                     "offer_robux": int(p.get("offer_robux") or 0),
-                    "require_robux": 0,
+                    "require_robux": int(p.get("require_robux") or 0),
                 })
         except (KeyError, TypeError, ValueError):
             print(f"[send] skipping malformed queue entry '{name}'")
@@ -421,6 +421,66 @@ def create_app():
                 "avg_demand": round(sum(demands) / len(demands)) if demands else -1,
             })
         return jsonify({"results": results, "drop_detection_error": drop_detection.last_real_error()})
+
+    # ---- catalog search (custom-trade popup: item picker) ----
+    def _catalog_pool():
+        """Flat {asset_id: item_details} via the live client (cached in-client)."""
+        client = _build_context()["client"]
+        values = getattr(client, "rolimons_item_values", None)
+        if not values:
+            values = client.fetch_rolimons_item_details()
+        return upgrade_finder.build_rolimons_pool(values, exclude_bundles=False)
+
+    def _catalog_row(pool, images, item_id):
+        info = pool.get(item_id) or {}
+        return {
+            "id": item_id,
+            "name": info.get("name") or ("ID:" + str(item_id)),
+            "acronym": info.get("acronym") or "",
+            "value": info.get("value") or 0,
+            "rap": info.get("rap") or 0,
+            "image_url": images.get(str(item_id), ""),
+        }
+
+    @app.get("/api/catalog/search")
+    def catalog_search():
+        q = (request.args.get("q") or "").strip().lower()
+        try:
+            limit = max(1, min(50, int(request.args.get("limit", 21))))
+        except (TypeError, ValueError):
+            limit = 21
+        try:
+            pool = _catalog_pool()
+        except Exception as e:
+            return jsonify({"error": f"catalog unavailable ({e})"}), 502
+        images = ccid_gate._load_images_cache()
+        rows = []
+        for item_id, info in pool.items():
+            name = str(info.get("name") or "")
+            acr = str(info.get("acronym") or "")
+            if q and q not in name.lower() and q not in acr.lower() and q not in str(item_id):
+                continue
+            rows.append(_catalog_row(pool, images, item_id))
+            if len(rows) >= limit:
+                break
+        return jsonify({"rows": rows})
+
+    @app.post("/api/catalog/lookup")
+    def catalog_lookup():
+        body = request.get_json(silent=True) or {}
+        try:
+            pool = _catalog_pool()
+        except Exception as e:
+            return jsonify({"error": f"catalog unavailable ({e})"}), 502
+        images = ccid_gate._load_images_cache()
+        rows = []
+        for raw in body.get("ids") or []:
+            try:
+                iid = int(raw)
+            except (TypeError, ValueError):
+                continue
+            rows.append(_catalog_row(pool, images, iid))
+        return jsonify({"rows": rows})
 
     @app.post("/api/upgrade/generate")
     def upgrade_generate():
