@@ -95,7 +95,6 @@
     .hint { color:var(--muted); font-size:13px; margin-bottom:14px; }
     h2 .h2info { margin-left:var(--space-2); color:var(--muted); cursor:help; }
     h2 .h2info:hover { color:var(--text); }
-    #genCount { margin-bottom:0; }
     .btn { padding:8px 18px; border:none; border-radius:var(--radius-md); font-family:var(--sans);
            font-size:var(--fs-base); font-weight:var(--fw-semibold); cursor:pointer;
            transition:background var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out), transform 80ms var(--ease-out); }
@@ -308,7 +307,6 @@ tr.row-excluded td { opacity:.4; }
 <header>
   <h1>Unified App</h1>
   <div class="steps" id="steps"></div>
-  <span class="hint" id="genCount" style="margin-left:auto"></span>
   <button class="btn btn-ghost" onclick="openSaveModal()" title="Save current item values"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg> Save</button>
   <button class="btn btn-ghost" onclick="openLoadModal()" title="Load a saved setup"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg> Load</button>
   <button class="btn btn-ghost" onclick="openSettings()" title="Edit config"><svg class="ico" viewBox="0 0 24 24" style="vertical-align:-2px"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg> Settings</button>
@@ -717,7 +715,7 @@ function toggleSel(asset, el){
   if(!selected){
     state.results = state.results.filter(r=>!(r.path==="downgrade" && String(r.base_id)===asset));
     noteCombo(state.results.filter(r=>r.path==="downgrade").length);
-    updateGenCount();
+    
   }
   renderCards();
   if(selected){ pendingAsset = asset; $("targetModal").classList.add("open"); }
@@ -823,7 +821,7 @@ async function runCombo(){
     $("comboNote").textContent = !made.length ? "No combos for these values."
       : n>made.length ? `✓ ${made.length} new combo trade${s} — ${n} total ready to review.`
       : `✓ ${made.length} combo trade${s} ready.`;
-    updateGenCount();
+    
     if($("v3").classList.contains("active")) renderReview();
   } finally { genBusy = false; setGenBusy(false); }
 }
@@ -852,7 +850,7 @@ async function runUpgrade(){
       `Give: ${countNames(x.give_names)}${(x.robux_added|0)>0?`, Robux ${x.robux_added|0}`:""} (${fmt(x.give_value)}) | Get: ${x.get_name} (${fmt(x.get_value)}) | Overpay: ${(x.overpay_pct*100).toFixed(2)}% | AvgDemand: ${fmt(x.avg_demand)} | RAP: ${fmt(x.give_rap)}`}));
     state.results = state.results.filter(x=>x.path!=="upgrade").concat(made);
     noteUpgrade(made.length);
-    updateGenCount();
+    
     if($("v3").classList.contains("active")) renderReview();
   } finally { genBusy = false; setGenBusy(false); }
 }
@@ -872,7 +870,7 @@ function countNames(names){
 }
 function pctStr(p){ return (p===null||p===undefined) ? "-" : (p*100).toFixed(2)+"%"; }
 function renderReview(){
-  updateGenCount();
+  
   $("reviewList").innerHTML = state.results.map((t,i)=>`
     <div class="trade-row">
       <span class="tline">${i+1}.</span>
@@ -909,7 +907,7 @@ function addCustomTrade(){
 }
 function clearTrades(){
   state.results = [];
-  updateGenCount();
+  
   pendingAsset = null;
   $("targetModal").classList.remove("open");
   for(const c of state.inv) c.selected = false;
@@ -1205,10 +1203,6 @@ applyTheme();
 renderSteps(1);
 
 /* ---- setup save/load (data\saves) ---- */
-function updateGenCount(){
-  const n = state.results.length;
-  $("genCount").textContent = n ? `${n} trade${n===1?"":"s"} generated` : "";
-}
 let saveMode = "save", renameSrc = null;
 function openSaveModal(mode, src){
   saveMode = mode || "save"; renameSrc = src || null;
@@ -1387,16 +1381,15 @@ async function applySave(){
   }
   closeLoadModal();
   renderInv(); renderCards();
-  updateGenCount();
+  
   show(1);
   const applied = ids.filter(a=>byId.has(a) && String(assets[a]).trim()!=="").length;
   const selCount = new Set(state.inv.filter(i=>i.selected).map(i=>String(i.asset_id))).size;
   const blackCount = state.inv.filter(i=>i.upgrade_excluded).length;
-  $("genCount").textContent =
+  $("comboNote").textContent =
     `Loaded "${name}" — ${applied} override${applied===1?"":"s"}` +
     (hasSel?`, ${selCount} selected`:"") + (hasExcl?`, ${blackCount} blacklisted`:"") +
     (missing.length?`, ${missing.length} not in inventory`:"");
-  setTimeout(updateGenCount, 3000);
   autoGenerate();
 }
 
@@ -1421,7 +1414,7 @@ async function autoGenerate(){
 function clearUpgrades(){
   state.results = state.results.filter(x=>x.path!=="upgrade");
   $("upgradeNote").textContent = "Upgrade trades cleared.";
-  updateGenCount();
+  
   if($("v3").classList.contains("active")) renderReview();
 }
 
