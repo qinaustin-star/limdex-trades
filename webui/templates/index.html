@@ -123,7 +123,8 @@
     #customModal .ctabs { display:flex; gap:2px; margin:12px 0 8px; border-bottom:1px solid var(--border); }
     #customModal .ctabs button { background:none; border:none; border-bottom:2px solid transparent; color:var(--muted); padding:6px 14px; margin-bottom:-1px; cursor:pointer; font:inherit; border-radius:0; }
     #customModal .ctabs button.on { color:var(--text); border-bottom-color:var(--accent); font-weight:600; }
-    #customModal .cgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(84px,1fr)); gap:8px; }
+    #customModal .cgrid { display:grid; grid-template-columns:repeat(7,1fr); gap:8px; }
+    #customModal .offcell.active { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
     #customModal .ctile { position:relative; aspect-ratio:1/1; background:var(--sunken); border:1px solid var(--border); border-radius:8px; overflow:hidden; cursor:pointer; display:flex; align-items:center; justify-content:center; }
     #customModal .ctile img { width:100%; height:100%; object-fit:contain; }
     #customModal .ctile .nm { position:absolute; left:0; right:0; bottom:0; font-size:10px; text-align:center; background:rgba(0,0,0,.55); color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -481,25 +482,22 @@ tr.row-excluded td { opacity:.4; }
       <input type="text" id="cName" placeholder="Trade name…" style="flex:1" oninput="customLocked=true">
     </div>
     <div class="offreq">
-      <div class="offcell" id="cOfferStation">
+      <div class="offcell" id="cOfferStation" onclick="customFocus('offer')">
         <h4>Offer</h4>
         <div class="slots" id="cOfferSlots"></div>
         <div class="totals" id="cOfferTotals">Value 0 · RAP 0</div>
         <div class="stationrobux"><label class="hint" style="margin:0">Robux you offer <input type="text" id="cRobux" placeholder="0" onkeydown="return numOnly(event)" style="width:90px;margin-left:6px"></label></div>
       </div>
-      <div class="offcell" id="cReqStation">
+      <div class="offcell" id="cReqStation" onclick="customFocus('request')">
         <h4>Request</h4>
         <div class="slots" id="cReqSlots"></div>
         <div class="totals" id="cReqTotals">Value 0 · RAP 0</div>
         <div class="stationrobux"><label class="hint" style="margin:0">Robux you request <input type="text" id="cReqRobux" placeholder="0" onkeydown="return numOnly(event)" style="width:90px;margin-left:6px"></label></div>
       </div>
     </div>
-    <div class="ctabs" id="cSideTabs">
-      <button class="on" id="cSideOffer" onclick="customFocus('offer')">Add to Offer</button>
-      <button id="cSideReq" onclick="customFocus('request')">Add to Request</button>
-    </div>
+    <div class="hint" id="cSideHint" style="margin:6px 0 0">Adding to Offer</div>
     <input type="text" id="cSearch" placeholder="Search the Rolimons catalog… (name, acronym or ID)" autocomplete="off" style="width:100%">
-    <div id="cSearchGrid" class="cgrid" style="margin-top:8px;max-height:240px;overflow-y:auto"></div>
+    <div id="cSearchGrid" class="cgrid" style="margin-top:8px"></div>
     <div class="row" style="justify-content:space-between;margin-top:10px">
       <span class="hint" id="cError" style="margin:0;color:var(--err)"></span>
       <span class="row" style="margin:0">
@@ -1019,15 +1017,19 @@ function customTotals(list){
 function renderCustomTrade(){
   const cells = (list, side) => {
     let h = list.map((id,i)=>customSlotHTML(id,side,i)).join("");
-    for(let i=list.length; i<4; i++) h += '<div class="slot empty"><span>＋</span></div>';
+    for(let i=list.length; i<4; i++)
+      h += '<div class="slot empty" onclick="customFocus(\''+side+'\')"><span>SELECT</span></div>';
     return h;
   };
   $("cOfferSlots").innerHTML = cells(customOffer, "offer");
   $("cReqSlots").innerHTML = cells(customReq, "request");
   $("cOfferTotals").textContent = customTotals(customOffer);
   $("cReqTotals").textContent = customTotals(customReq);
-  $("cSideOffer").classList.toggle("on", customFocusSide === "offer");
-  $("cSideReq").classList.toggle("on", customFocusSide === "request");
+  const so = $("cOfferStation"), sr = $("cReqStation");
+  if(so) so.classList.toggle("active", customFocusSide === "offer");
+  if(sr) sr.classList.toggle("active", customFocusSide === "request");
+  const sh = $("cSideHint");
+  if(sh) sh.textContent = customFocusSide === "offer" ? "Adding to Offer" : "Adding to Request";
 }
 function customCardHTML(c){
   const img = c.image_url

@@ -442,6 +442,29 @@ def create_app():
             "image_url": images.get(str(item_id), ""),
         }
 
+    def _catalog_fill_images(rows, images):
+        """Resolve missing thumbnails for catalog rows and cache them back."""
+        missing = [r["id"] for r in rows if not r.get("image_url")]
+        if not missing:
+            return
+        try:
+            client = _build_context()["client"]
+            got = client.fetch_thumbnails(missing) or {}
+        except Exception:
+            return
+        added = False
+        for r in rows:
+            url = got.get(str(r["id"]))
+            if url and not r.get("image_url"):
+                r["image_url"] = url
+                images[str(r["id"])] = url
+                added = True
+        if added:
+            try:
+                ccid_gate._save_images_cache(images)
+            except Exception:
+                pass
+
     @app.get("/api/catalog/search")
     def catalog_search():
         q = (request.args.get("q") or "").strip().lower()
@@ -463,6 +486,7 @@ def create_app():
             rows.append(_catalog_row(pool, images, item_id))
             if len(rows) >= limit:
                 break
+        _catalog_fill_images(rows, images)
         return jsonify({"rows": rows})
 
     @app.post("/api/catalog/lookup")
@@ -480,6 +504,7 @@ def create_app():
             except (TypeError, ValueError):
                 continue
             rows.append(_catalog_row(pool, images, iid))
+        _catalog_fill_images(rows, images)
         return jsonify({"rows": rows})
 
     @app.post("/api/upgrade/generate")
