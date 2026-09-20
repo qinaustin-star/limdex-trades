@@ -135,6 +135,8 @@
     #customModal .invimg { width:72px; height:72px; margin:0 auto 6px; position:relative; background:transparent; border-radius:6px; overflow:hidden; display:flex; align-items:center; justify-content:center; }
     #customModal .invimg img { width:95%; height:95%; object-fit:contain; display:none; }
     #customModal .invimg img.on { display:block; }
+    #customModal .invcard .qbadge { position:absolute; top:4px; right:4px; font-size:11px; color:var(--text); background:rgba(0,0,0,.55); border-radius:4px; padding:0 4px; z-index:2; }
+    #customModal #cSearch:focus-visible { box-shadow:none; }
     #customModal .invimg .ph { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--dim); font-size:24px; }
     #customModal .cbadge { position:absolute; top:6px; right:6px; font-size:12px; line-height:1; font-family:inherit; filter:drop-shadow(0 1px 2px rgba(0,0,0,.7)); pointer-events:none; z-index:2; }
     #customModal .qbadge { position:absolute; top:2px; right:4px; font-size:11px; color:var(--text); background:rgba(0,0,0,.55); border-radius:4px; padding:0 4px; }
@@ -507,9 +509,10 @@ tr.row-excluded td { opacity:.4; }
         <div class="stationrobux"><label class="hint" style="margin:0">Robux you request <input type="text" id="cReqRobux" placeholder="0" onkeydown="return numOnly(event)" style="width:90px;margin-left:6px"></label></div>
       </div>
     </div>
-    <div class="hint" id="cSideHint" style="margin:6px 0 0">Adding to Offer</div>
-    <input type="text" id="cSearch" placeholder="Search the Rolimons catalog… (name, acronym or ID)" autocomplete="off" style="width:100%">
-    <div id="cSearchGrid" class="catgrid" style="margin-top:8px"></div>
+    <div id="cPicker" style="display:none">
+      <input type="text" id="cSearch" placeholder="Search the Rolimons catalog… (name, acronym or ID)" autocomplete="off" style="width:100%">
+      <div id="cSearchGrid" class="catgrid" style="margin-top:8px"></div>
+    </div>
     <div class="row" style="justify-content:space-between;margin-top:10px">
       <span class="hint" id="cError" style="margin:0;color:var(--err)"></span>
       <span class="row" style="margin:0">
@@ -980,20 +983,24 @@ let customOffer = [], customReq = [], customFocusSide = "offer", customLocked = 
 function customEntry(id){ return customCache[String(id)] || {id:String(id), name:"ID:"+id, value:0, rap:0}; }
 function customOwnedCount(id){
   let n = 0;
-  for(const c of state.inv){ if(String(c.asset_id) === String(id)) n++; }
+  for(const c of state.inv){
+    if(String(c.asset_id) === String(id) && !c.is_on_hold) n++;
+  }
   return n;
 }
 function addCustomTrade(){
-  customOffer = []; customReq = []; customFocusSide = "offer"; customLocked = false; customCache = {}; customArmed = null;
+  customOffer = []; customReq = []; customFocusSide = null; customLocked = false; customCache = {}; customArmed = null;
   $("cName").value = ""; $("cRobux").value = ""; $("cReqRobux").value = "";
   $("cSearch").value = ""; $("cSearchGrid").innerHTML = ""; $("cError").textContent = "";
   $("cName").placeholder = "Trade name…";
-  renderCustomTrade(); customSearch();
+  renderCustomTrade();
   $("customModal").classList.add("open");
-  setTimeout(()=>{ const s = $("cSearch"); if(s) s.focus(); }, 50);
 }
 function closeCustomTrade(){ $("customModal").classList.remove("open"); }
-function customFocus(side){ customFocusSide = side; renderCustomTrade(); customSearch(); }
+function customFocus(side){
+  if(customFocusSide === side){ renderCustomTrade(); return; }
+  customFocusSide = side; renderCustomTrade(); customSearch();
+}
 function customAdd(id){
   id = String(id);
   const side = customFocusSide;
@@ -1011,7 +1018,6 @@ function customAdd(id){
   if(!customLocked && !$("cName").value.trim() && customOffer.length)
     $("cName").value = "Custom — " + (customEntry(customOffer[0]).name || ("ID:"+customOffer[0]));
   renderCustomTrade();
-  customSearch();
 }
 function customRemove(side, idx){
   if(side === "offer") customOffer.splice(idx,1); else customReq.splice(idx,1);
@@ -1022,8 +1028,7 @@ function customSlotHTML(id, side, idx){
   const img = c.image_url
     ? '<img src="'+esc(c.image_url)+'" alt="">'
     : '<span style="color:var(--muted);font-size:20px">?</span>';
-  return '<div class="slot" title="'+esc(c.name || ("ID:"+id))+'">'+img
-    + '<button class="rx" title="Remove" onclick="event.stopPropagation();customRemove(\''+side+'\','+idx+')">&#10005;</button></div>';
+  return '<div class="slot" title="'+esc(c.name || ("ID:"+id))+' — click to remove" onclick="customRemove(\''+side+'\','+idx+')">'+img+'</div>';
 }
 function customTotals(list){
   let v = 0, r = 0;
@@ -1046,8 +1051,8 @@ function renderCustomTrade(){
   const so = $("cOfferStation"), sr = $("cReqStation");
   if(so) so.classList.toggle("active", customFocusSide === "offer");
   if(sr) sr.classList.toggle("active", customFocusSide === "request");
-  const sh = $("cSideHint");
-  if(sh) sh.textContent = customFocusSide === "offer" ? "Adding to Offer" : "Adding to Request";
+  const pk = $("cPicker");
+  if(pk) pk.style.display = customFocusSide ? "" : "none";
 }
 function customArm(side, idx){
   customFocusSide = side;
@@ -1073,11 +1078,10 @@ function searchCard(c, onclick, sel, qty, prefix){
     <div class="invimg">
       ${c.image_url?`<img alt="" src="${esc(c.image_url)}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:""}
       <div class="ph">🎲</div>
-      ${c.rare?`<div class="cbadge rare" title="Rare">◆</div>`:""}
-      ${qty?`<div class="qbadge">x${qty}</div>`:""}
     </div>
     <div class="invname" title="${esc(c.name)}">${esc(c.name)}</div>
     <div class="invmeta">${valRap(c)}</div>
+    ${qty>1?`<div class="qbadge">x${qty}</div>`:""}
   </div>`;
 }
 function customOnActiveSide(id){
@@ -1089,11 +1093,14 @@ function customCardHTML(c, sel){
 }
 function customToggle(id){
   id = String(id);
-  const side = customFocusSide;
-  const arr = side === "offer" ? customOffer : customReq;
+  const arr = customFocusSide === "offer" ? customOffer : customReq;
   const i = arr.findIndex(x=>String(x)===id);
-  if(i >= 0){ arr.splice(i,1); customArmed = null; renderCustomTrade(); customSearch(); return; }
-  customAdd(id);
+  if(i >= 0){ arr.splice(i,1); customArmed = null; renderCustomTrade(); }
+  else customAdd(id);
+  const on = new Set(customFocusSide === "offer" ? customOffer : customReq);
+  document.querySelectorAll("#cSearchGrid .invcard").forEach(el=>{
+    el.classList.toggle("sel", on.has(el.id.replace(/^cc_/, "")));
+  });
 }
 async function customSearch(){
   const grid = $("cSearchGrid");
@@ -1116,7 +1123,7 @@ async function customSearch(){
   grid.innerHTML = '<span class="hint">searching…</span>';
   let data;
   try{
-    const r = await fetch("/api/catalog/search?q="+encodeURIComponent(q)+"&limit=21");
+    const r = await fetch("/api/catalog/search?q="+encodeURIComponent(q)+"&limit=14");
     data = await r.json();
     if(!r.ok) throw new Error(data.error || ("HTTP "+r.status));
   }catch(e){ if(seq === customSeq) grid.innerHTML = '<span class="hint">search failed: '+esc(String(e))+'</span>'; return; }
