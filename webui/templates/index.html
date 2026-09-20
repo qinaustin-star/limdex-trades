@@ -652,7 +652,7 @@ async function loadGate(force=false, quiet=false){
 function renderGrid(elId, list=state.gate){
   $(elId).innerHTML =
     list.map(i=>cardHTML(i, `toggleHard('${i.ccid}',this)`)).join("")
-    || '<p class="hint">No tradable instances found.</p>';
+    || emptyState("No Tradable Instances", "Let the extension sync your inventory, then refresh.");
 }
 
 /* ---- inventory: state.inv holds EVERY physical copy ---- */
@@ -1523,6 +1523,13 @@ function openSettings(){
   }).catch(()=>{ toast("Could not load settings - config unreadable."); });
 }
 function closeSettings(){ $("settingsOverlay").classList.remove("open"); }
+(function(){
+  var b = $("settingsOverlay");
+  if(b) b.addEventListener("mousedown", function(e){ if(e.target === b) closeSettings(); });
+  document.addEventListener("keydown", function(e){
+    if(e.key === "Escape" && b && b.classList.contains("open")) closeSettings();
+  });
+})();
 function editor(path, val){
   const label = esc(SET_LABELS[path] || path.split(".").pop());
   if(typeof val === "boolean")
