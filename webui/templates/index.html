@@ -14,6 +14,8 @@
     :root, [data-theme="dark"] {
       --bg:#1a1a1c; --panel:#242426; --card:#2a2a2d; --card-hover:#303033;
       --border:#38383a; --accent:#2997ff; --accent2:#0d5fb5; --selected:#0a2f52;
+    /* aliases so the Rolimons Trade-Alerts picker CSS is reused verbatim */
+    --panel2:var(--card); --line-strong:var(--border); --dim:var(--muted);
       --hold:#ffd60a; --warn:#e07830; --ok:#2aa64d; --text:#f5f5f7; --muted:#9a9aa0;
       --text-dim:#8a8a90;
       --fill:#1470c9; --on-fill:#fff; --link-soft:#9cc3ff; --sent:#7fd6a4; --fail:#ff8a8a;
@@ -123,12 +125,22 @@
     #customModal .ctabs { display:flex; gap:2px; margin:12px 0 8px; border-bottom:1px solid var(--border); }
     #customModal .ctabs button { background:none; border:none; border-bottom:2px solid transparent; color:var(--muted); padding:6px 14px; margin-bottom:-1px; cursor:pointer; font:inherit; border-radius:0; }
     #customModal .ctabs button.on { color:var(--text); border-bottom-color:var(--accent); font-weight:600; }
-    #customModal .cgrid { display:grid; grid-template-columns:repeat(7,1fr); gap:8px; }
     #customModal .offcell.active { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
-    #customModal .ctile { position:relative; aspect-ratio:1/1; background:var(--sunken); border:1px solid var(--border); border-radius:8px; overflow:hidden; cursor:pointer; display:flex; align-items:center; justify-content:center; }
-    #customModal .ctile img { width:100%; height:100%; object-fit:contain; }
-    #customModal .ctile .nm { position:absolute; left:0; right:0; bottom:0; font-size:10px; text-align:center; background:rgba(0,0,0,.55); color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    #customModal .ctile .ph { color:var(--muted); font-size:20px; }
+    /* --- reused verbatim from the Rolimons Trade Alerts picker --- */
+    #customModal .catgrid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:10px; padding:2px; }
+    #customModal .catgrid .invcard { max-width:170px; }
+    #customModal .invcard { background:var(--panel2); border:1px solid var(--line-strong); border-radius:8px; padding:8px; cursor:pointer; text-align:center; position:relative; }
+    #customModal .invcard:hover { border-color:var(--accent); }
+    #customModal .invcard.sel { border-color:var(--ok); box-shadow:0 0 0 1px var(--ok); }
+    #customModal .invimg { width:72px; height:72px; margin:0 auto 6px; position:relative; background:transparent; border-radius:6px; overflow:hidden; display:flex; align-items:center; justify-content:center; }
+    #customModal .invimg img { width:95%; height:95%; object-fit:contain; display:none; }
+    #customModal .invimg img.on { display:block; }
+    #customModal .invimg .ph { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--dim); font-size:24px; }
+    #customModal .cbadge { position:absolute; top:6px; right:6px; font-size:12px; line-height:1; font-family:inherit; filter:drop-shadow(0 1px 2px rgba(0,0,0,.7)); pointer-events:none; z-index:2; }
+    #customModal .qbadge { position:absolute; top:2px; right:4px; font-size:11px; color:var(--text); background:rgba(0,0,0,.55); border-radius:4px; padding:0 4px; }
+    #customModal .invname { font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    #customModal .invmeta { font-size:11px; color:var(--dim); }
+    @media(max-width:900px){ #customModal .catgrid { grid-template-columns:repeat(4,1fr); } }
     input[type=text],input[type=number],select {
       background:var(--card); border:1px solid var(--border); color:var(--text);
       font-family:var(--mono); font-size:13px; padding:8px 12px; border-radius:8px; outline:none; }
@@ -497,7 +509,7 @@ tr.row-excluded td { opacity:.4; }
     </div>
     <div class="hint" id="cSideHint" style="margin:6px 0 0">Adding to Offer</div>
     <input type="text" id="cSearch" placeholder="Search the Rolimons catalog… (name, acronym or ID)" autocomplete="off" style="width:100%">
-    <div id="cSearchGrid" class="cgrid" style="margin-top:8px"></div>
+    <div id="cSearchGrid" class="catgrid" style="margin-top:8px"></div>
     <div class="row" style="justify-content:space-between;margin-top:10px">
       <span class="hint" id="cError" style="margin:0;color:var(--err)"></span>
       <span class="row" style="margin:0">
@@ -964,7 +976,7 @@ function filterReview(){
   }else if(nm){ nm.remove(); }
 }
 function clearReviewSearch(){ $("reviewSearch").value = ""; filterReview(); }
-let customOffer = [], customReq = [], customFocusSide = "offer", customLocked = false, customCache = {}, customSeq = 0, customTimer = null;
+let customOffer = [], customReq = [], customFocusSide = "offer", customLocked = false, customCache = {}, customSeq = 0, customTimer = null, customArmed = null;
 function customEntry(id){ return customCache[String(id)] || {id:String(id), name:"ID:"+id, value:0, rap:0}; }
 function customOwnedCount(id){
   let n = 0;
@@ -972,7 +984,7 @@ function customOwnedCount(id){
   return n;
 }
 function addCustomTrade(){
-  customOffer = []; customReq = []; customFocusSide = "offer"; customLocked = false; customCache = {};
+  customOffer = []; customReq = []; customFocusSide = "offer"; customLocked = false; customCache = {}; customArmed = null;
   $("cName").value = ""; $("cRobux").value = ""; $("cReqRobux").value = "";
   $("cSearch").value = ""; $("cSearchGrid").innerHTML = ""; $("cError").textContent = "";
   $("cName").placeholder = "Trade name…";
@@ -992,10 +1004,14 @@ function customAdd(id){
     }
   } else if(customReq.length >= 4){ $("cError").textContent = "Request is limited to 4 items."; return; }
   $("cError").textContent = "";
-  if(side === "offer") customOffer.push(id); else customReq.push(id);
+  const arr = side === "offer" ? customOffer : customReq;
+  if(customArmed && customArmed.side === side && customArmed.idx <= arr.length) arr.splice(customArmed.idx, 0, id);
+  else arr.push(id);
+  customArmed = null;
   if(!customLocked && !$("cName").value.trim() && customOffer.length)
     $("cName").value = "Custom — " + (customEntry(customOffer[0]).name || ("ID:"+customOffer[0]));
   renderCustomTrade();
+  customSearch();
 }
 function customRemove(side, idx){
   if(side === "offer") customOffer.splice(idx,1); else customReq.splice(idx,1);
@@ -1017,8 +1033,10 @@ function customTotals(list){
 function renderCustomTrade(){
   const cells = (list, side) => {
     let h = list.map((id,i)=>customSlotHTML(id,side,i)).join("");
-    for(let i=list.length; i<4; i++)
-      h += '<div class="slot empty" onclick="customFocus(\''+side+'\')"><span>SELECT</span></div>';
+    for(let i=list.length; i<4; i++){
+      const armed = customArmed && customArmed.side === side && customArmed.idx === i;
+      h += '<div class="slot empty" onclick="customArm(\''+side+'\','+i+')"><span>'+(armed ? "SELECT" : "＋")+'</span></div>';
+    }
     return h;
   };
   $("cOfferSlots").innerHTML = cells(customOffer, "offer");
@@ -1031,12 +1049,51 @@ function renderCustomTrade(){
   const sh = $("cSideHint");
   if(sh) sh.textContent = customFocusSide === "offer" ? "Adding to Offer" : "Adding to Request";
 }
-function customCardHTML(c){
-  const img = c.image_url
-    ? '<img src="'+esc(c.image_url)+'" alt="">'
-    : '<span class="ph">?</span>';
-  return '<div class="ctile" title="'+esc(c.name)+'" onclick="customAdd(\''+esc(String(c.id))+'\')">'
-    + img + '<div class="nm">'+esc(c.name)+'</div></div>';
+function customArm(side, idx){
+  customFocusSide = side;
+  if(customArmed && customArmed.side === side && customArmed.idx === idx) customArmed = null;
+  else customArmed = {side, idx};
+  renderCustomTrade();
+  customSearch();
+}
+/* --- reused verbatim from the Rolimons Trade Alerts picker --- */
+function valRap(c){
+  return (c.value || 0) > 0 ? `Value ${fmtVal(c.value)}` : `RAP ${fmtVal(c.rap)}`;
+}
+function fmtVal(v){
+  if(v === null || v === undefined) return "0";
+  if(v < 0) return "—";
+  if(!v) return "0";
+  if(v >= 1000000) return (v/1000000).toFixed(1)+"m";
+  if(v >= 1000) return (v/1000).toFixed(1)+"k";
+  return String(v);
+}
+function searchCard(c, onclick, sel, qty, prefix){
+  return `<div class="invcard ${sel?"sel":""}" id="${prefix || "sc_"}${esc(c.id)}" onclick="${onclick}">
+    <div class="invimg">
+      ${c.image_url?`<img alt="" src="${esc(c.image_url)}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:""}
+      <div class="ph">🎲</div>
+      ${c.rare?`<div class="cbadge rare" title="Rare">◆</div>`:""}
+      ${qty?`<div class="qbadge">x${qty}</div>`:""}
+    </div>
+    <div class="invname" title="${esc(c.name)}">${esc(c.name)}</div>
+    <div class="invmeta">${valRap(c)}</div>
+  </div>`;
+}
+function customOnActiveSide(id){
+  const arr = customFocusSide === "offer" ? customOffer : customReq;
+  return arr.some(x=>String(x)===String(id));
+}
+function customCardHTML(c, sel){
+  return searchCard(c, "customToggle('"+esc(String(c.id))+"')", sel, customOwnedCount(c.id), "cc_");
+}
+function customToggle(id){
+  id = String(id);
+  const side = customFocusSide;
+  const arr = side === "offer" ? customOffer : customReq;
+  const i = arr.findIndex(x=>String(x)===id);
+  if(i >= 0){ arr.splice(i,1); customArmed = null; renderCustomTrade(); customSearch(); return; }
+  customAdd(id);
 }
 async function customSearch(){
   const grid = $("cSearchGrid");
@@ -1053,7 +1110,7 @@ async function customSearch(){
       rows.push({id, name:c.name, value:c.value, rap:c.rap, image_url:c.image_url});
     }
     for(const c of rows) customCache[String(c.id)] = c;
-    grid.innerHTML = rows.map(customCardHTML).join("") || '<span class="hint">your inventory is empty</span>';
+    grid.innerHTML = rows.map(c=>customCardHTML(c, customOnActiveSide(c.id))).join("") || '<span class="hint">your inventory is empty</span>';
     return;
   }
   grid.innerHTML = '<span class="hint">searching…</span>';
@@ -1066,7 +1123,7 @@ async function customSearch(){
   if(seq !== customSeq) return;
   const rows = (data.rows || []).filter(c => side !== "offer" || customOwnedCount(c.id) > 0);
   for(const c of rows) customCache[String(c.id)] = c;
-  grid.innerHTML = rows.map(customCardHTML).join("")
+  grid.innerHTML = rows.map(c=>customCardHTML(c, customOnActiveSide(c.id))).join("")
     || '<span class="hint">' + (side === "offer" ? "no owned items match" : "no matches") + '</span>';
 }
 function clearTrades(){
