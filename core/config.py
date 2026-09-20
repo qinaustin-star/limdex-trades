@@ -138,7 +138,7 @@ def migrate_source_data():
         return
     import shutil
     dst = data_dir()
-    marker = os.path.join(dst, ".migrated-from-source")
+    marker = os.path.join(dst, ".migrated-from-source-2")
     if os.path.exists(marker):
         return
     for root, _dirs, files in os.walk(src):
@@ -146,7 +146,7 @@ def migrate_source_data():
         target = dst if rel == "." else os.path.join(dst, rel)
         os.makedirs(target, exist_ok=True)
         for fn in files:
-            if fn == ".migrated-from-source":
+            if fn == ".migrated-from-source-2":
                 continue
             s = os.path.join(root, fn)
             d = os.path.join(target, fn)
@@ -156,10 +156,49 @@ def migrate_source_data():
                 shutil.copy2(s, d)
             except OSError:
                 pass
+    _merge_config(src, dst)
     try:
         with open(marker, "w", encoding="utf-8") as f:
             f.write("source data merged\n")
     except OSError:
+        pass
+
+
+def _is_blank(v):
+    return v is None or v == "" or v == []
+
+
+def _fill_blank(dst, src):
+    """Recursively fill blank parts of dst from src (non-blank values win)."""
+    if isinstance(dst, dict):
+        out = dict(dst)
+        if isinstance(src, dict):
+            for k, v in src.items():
+                out[k] = _fill_blank(out.get(k), v)
+        return out
+    if _is_blank(dst):
+        return src
+    return dst
+
+
+def _merge_config(src, dst):
+    """One-time: fill blank config values from the source config."""
+    s_path = os.path.join(src, "config.json")
+    d_path = os.path.join(dst, "config.json")
+    if not (os.path.isfile(s_path) and os.path.isfile(d_path)):
+        return
+    try:
+        with open(s_path, encoding="utf-8") as f:
+            s_cfg = json.load(f)
+        with open(d_path, encoding="utf-8") as f:
+            d_cfg = json.load(f)
+        merged = _fill_blank(d_cfg, s_cfg)
+        if merged != d_cfg:
+            tmp = unique_tmp(d_path, "merge")
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(merged, f, indent=2)
+            os.replace(tmp, d_path)
+    except (OSError, ValueError):
         pass
 
 
