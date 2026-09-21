@@ -13,3 +13,6 @@ extension/host_log.txt
 
 app.log
 image.png
+
+.omo/
+.codegraph/
