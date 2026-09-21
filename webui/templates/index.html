@@ -501,7 +501,8 @@ tr.row-excluded td { opacity:.4; }
         <h4>Offer</h4>
         <div class="slots" id="cOfferSlots"></div>
         <div class="totals" id="cOfferTotals">Value 0 · RAP 0</div>
-        <div class="stationrobux"><label class="hint" style="margin:0">Robux you offer <input type="text" id="cRobux" placeholder="0" onkeydown="return numOnly(event)" style="width:90px;margin-left:6px"></label></div>
+        <div class="stationrobux"><label class="hint" style="margin:0">Robux you offer <input type="text" id="cRobux" placeholder="0" oninput="robuxCheck()" onkeydown="return numOnly(event)" style="width:90px;margin-left:6px"></label></div>
+        <div class="hint" id="robuxNote" style="text-align:center;color:var(--err);margin:4px 0 0"></div>
       </div>
       <div class="offcell" id="cReqStation" onclick="customFocus('request')">
         <h4>Request</h4>
@@ -1005,24 +1006,38 @@ function customFocus(side){
 function customAdd(id){
   id = String(id);
   const side = customFocusSide;
+  const arr = side === "offer" ? customOffer : customReq;
+  const filled = arr.filter(x=>x != null).length;
   if(side === "offer"){
-    if(customOffer.length >= 4){ $("cError").textContent = "Offer is limited to 4 items."; return; }
-    if(customOffer.filter(x=>String(x)===id).length >= customOwnedCount(id)){
+    if(filled >= 4){ $("cError").textContent = "Offer is limited to 4 items."; return; }
+    if(arr.filter(x=>x != null && String(x)===id).length >= customOwnedCount(id)){
       $("cError").textContent = "You only own " + customOwnedCount(id) + " of that item."; return;
     }
-  } else if(customReq.length >= 4){ $("cError").textContent = "Request is limited to 4 items."; return; }
+  } else if(filled >= 4){ $("cError").textContent = "Request is limited to 4 items."; return; }
   $("cError").textContent = "";
-  const arr = side === "offer" ? customOffer : customReq;
-  if(customArmed && customArmed.side === side && customArmed.idx <= arr.length) arr.splice(customArmed.idx, 0, id);
-  else arr.push(id);
+  if(customArmed && customArmed.side === side && customArmed.idx < 4) fillSlot(arr, customArmed.idx, id);
+  else { const h = firstHole(arr); if(h >= 0 && h < 4) arr[h] = id; else if(filled < 4) arr.push(id); }
   customArmed = null;
-  if(!customLocked && !$("cName").value.trim() && customOffer.length)
-    $("cName").value = "Custom — " + (customEntry(customOffer[0]).name || ("ID:"+customOffer[0]));
+  const firstOff = customOffer.find(x=>x != null);
+  if(!customLocked && !$("cName").value.trim() && firstOff)
+    $("cName").value = "Custom — " + (customEntry(firstOff).name || ("ID:"+firstOff));
   renderCustomTrade();
 }
 function customRemove(side, idx){
-  if(side === "offer") customOffer.splice(idx,1); else customReq.splice(idx,1);
+  const arr = side === "offer" ? customOffer : customReq;
+  arr[idx] = null;
+  customArmed = null;
   renderCustomTrade();
+  customSyncSel();
+}
+function fillSlot(arr, i, val){ while(arr.length <= i) arr.push(null); arr[i] = val; }
+function firstHole(arr){ for(let i=0;i<arr.length;i++) if(arr[i] == null) return i; return -1; }
+function customSyncSel(){
+  const arr = customFocusSide === "offer" ? customOffer : customReq;
+  const on = new Set(arr.filter(x=>x != null).map(String));
+  document.querySelectorAll("#cSearchGrid .invcard").forEach(el=>{
+    el.classList.toggle("sel", on.has(el.id.replace(/^cc_/, "")));
+  });
 }
 function customSlotHTML(id, side, idx){
   const c = customEntry(id);
@@ -1033,13 +1048,28 @@ function customSlotHTML(id, side, idx){
 }
 function customTotals(list){
   let v = 0, r = 0;
-  for(const id of list){ const c = customEntry(id); v += Math.max(0, c.value||0); r += Math.max(0, c.rap||0); }
+  for(const id of list){ if(id == null) continue; const c = customEntry(id); v += Math.max(0, c.value||0); r += Math.max(0, c.rap||0); }
   return "Value " + fmt(v) + " · RAP " + fmt(r);
+}
+function customOfferRap(){
+  let r = 0;
+  for(const id of customOffer){ if(id == null) continue; const c = customEntry(id); r += Math.max(0, c.rap||0); }
+  return r;
+}
+function robuxCheck(){
+  const el = $("robuxNote"); if(!el) return;
+  const rob = Number(($("cRobux").value||"").trim()) || 0;
+  const rap = customOfferRap();
+  el.textContent = (rob > 0 && rap > 0 && rob*2 > rap)
+    ? "Offered Robux is more than half the offered RAP ("+fmt(rap)+")." : "";
 }
 function renderCustomTrade(){
   const cells = (list, side) => {
-    let h = list.map((id,i)=>customSlotHTML(id,side,i)).join("");
-    for(let i=list.length; i<4; i++){
+    let h = "";
+    const n = Math.max(list.length, 4);
+    for(let i=0; i<n; i++){
+      const id = list[i];
+      if(id != null){ h += customSlotHTML(id, side, i); continue; }
       const armed = customArmed && customArmed.side === side && customArmed.idx === i;
       h += '<div class="slot empty" onclick="customArm(\''+side+'\','+i+')"><span>'+(armed ? "SELECT" : "＋")+'</span></div>';
     }
@@ -1054,13 +1084,13 @@ function renderCustomTrade(){
   if(sr) sr.classList.toggle("active", customFocusSide === "request");
   const pk = $("cPicker");
   if(pk) pk.style.display = customFocusSide ? "" : "none";
+  robuxCheck();
 }
 function customArm(side, idx){
   customFocusSide = side;
   if(customArmed && customArmed.side === side && customArmed.idx === idx) customArmed = null;
   else customArmed = {side, idx};
   renderCustomTrade();
-  customSearch();
 }
 /* --- reused verbatim from the Rolimons Trade Alerts picker --- */
 function valRap(c){
@@ -1087,7 +1117,7 @@ function searchCard(c, onclick, sel, qty, prefix){
 }
 function customOnActiveSide(id){
   const arr = customFocusSide === "offer" ? customOffer : customReq;
-  return arr.some(x=>String(x)===String(id));
+  return arr.some(x=>x != null && String(x)===String(id));
 }
 function customCardHTML(c, sel){
   return searchCard(c, "customToggle('"+esc(String(c.id))+"')", sel, customOwnedCount(c.id), "cc_");
@@ -1095,13 +1125,10 @@ function customCardHTML(c, sel){
 function customToggle(id){
   id = String(id);
   const arr = customFocusSide === "offer" ? customOffer : customReq;
-  const i = arr.findIndex(x=>String(x)===id);
-  if(i >= 0){ arr.splice(i,1); customArmed = null; renderCustomTrade(); }
+  const i = arr.findIndex(x=>x != null && String(x)===id);
+  if(i >= 0){ arr[i] = null; customArmed = null; renderCustomTrade(); }
   else customAdd(id);
-  const on = new Set(customFocusSide === "offer" ? customOffer : customReq);
-  document.querySelectorAll("#cSearchGrid .invcard").forEach(el=>{
-    el.classList.toggle("sel", on.has(el.id.replace(/^cc_/, "")));
-  });
+  customSyncSel();
 }
 async function customSearch(){
   const grid = $("cSearchGrid");
@@ -1130,7 +1157,11 @@ async function customSearch(){
     if(!r.ok) throw new Error(data.error || ("HTTP "+r.status));
   }catch(e){ if(seq === customSeq){ grid.innerHTML = '<span class="hint">search failed: '+esc(String(e))+'</span>'; grid.style.opacity = "1"; } return; }
   if(seq !== customSeq) return;
-  const rows = (data.rows || []).filter(c => side !== "offer" || customOwnedCount(c.id) > 0);
+  const all = (data.rows || []).filter(c => side !== "offer" || customOwnedCount(c.id) > 0);
+  const active = (side === "offer" ? customOffer : customReq).filter(x=>x != null).map(String);
+  const pinned = [], rest = [];
+  for(const c of all){ (active.includes(String(c.id)) ? pinned : rest).push(c); }
+  const rows = pinned.concat(rest);
   for(const c of rows) customCache[String(c.id)] = c;
   grid.innerHTML = rows.map(c=>customCardHTML(c, customOnActiveSide(c.id))).join("")
     || '<span class="hint">' + (side === "offer" ? "no owned items match" : "no matches") + '</span>';
@@ -1151,15 +1182,16 @@ function saveCustomTrade(){
   const name = $("cName").value.trim();
   const offR = $("cRobux").value.trim(), reqR = $("cReqRobux").value.trim();
   if(!name){ $("cError").textContent = "Give the trade a name."; return; }
-  if(!customOffer.length || !customReq.length){ $("cError").textContent = "Add at least one offer and one request item."; return; }
+  const offItems = customOffer.filter(x=>x != null), reqItems = customReq.filter(x=>x != null);
+  if(!offItems.length || !reqItems.length){ $("cError").textContent = "Add at least one offer and one request item."; return; }
   if(offR !== "" && !/^\d+$/.test(offR)){ $("cError").textContent = "Offer Robux must be a number."; return; }
   if(reqR !== "" && !/^\d+$/.test(reqR)){ $("cError").textContent = "Request Robux must be a number."; return; }
-  const offer = {}; for(const id of customOffer) offer[String(id)] = (offer[String(id)]||0) + 1;
-  const require = {}; for(const id of customReq) require[String(id)] = (require[String(id)]||0) + 1;
+  const offer = {}; for(const id of offItems) offer[String(id)] = (offer[String(id)]||0) + 1;
+  const require = {}; for(const id of reqItems) require[String(id)] = (require[String(id)]||0) + 1;
   const oR = Number(offR) || 0, rR = Number(reqR) || 0;
   state.results.push({path:"custom", group_name:name,
     payload:{offer, require, offer_robux:oR, require_robux:rR},
-    detail:`custom | offer ${customOffer.join(",")} | require ${customReq.join(",")} | robux ${oR}` + (rR ? ` | req robux ${rR}` : "")});
+    detail:`custom | offer ${offItems.join(",")} | require ${reqItems.join(",")} | robux ${oR}` + (rR ? ` | req robux ${rR}` : "")});
   $("customModal").classList.remove("open");
   renderReview();
 }
