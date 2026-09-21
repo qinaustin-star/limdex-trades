@@ -135,6 +135,7 @@
     #customModal .invimg { width:72px; height:72px; margin:0 auto 6px; position:relative; background:transparent; border-radius:6px; overflow:hidden; display:flex; align-items:center; justify-content:center; }
     #customModal .invimg img { width:95%; height:95%; object-fit:contain; display:none; }
     #customModal .invimg img.on { display:block; }
+    #customModal #cPicker { margin-top:14px; }
     #customModal .invcard .qbadge { position:absolute; top:4px; right:4px; font-size:11px; color:var(--text); background:rgba(0,0,0,.55); border-radius:4px; padding:0 4px; z-index:2; }
     #customModal #cSearch:focus-visible { box-shadow:none; }
     #customModal .invimg .ph { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--dim); font-size:24px; }
@@ -1117,21 +1118,23 @@ async function customSearch(){
       rows.push({id, name:c.name, value:c.value, rap:c.rap, image_url:c.image_url});
     }
     for(const c of rows) customCache[String(c.id)] = c;
+    grid.style.opacity = "1";
     grid.innerHTML = rows.map(c=>customCardHTML(c, customOnActiveSide(c.id))).join("") || '<span class="hint">your inventory is empty</span>';
     return;
   }
-  grid.innerHTML = '<span class="hint">searching…</span>';
+  grid.style.opacity = "0.6";
   let data;
   try{
     const r = await fetch("/api/catalog/search?q="+encodeURIComponent(q)+"&limit=14");
     data = await r.json();
     if(!r.ok) throw new Error(data.error || ("HTTP "+r.status));
-  }catch(e){ if(seq === customSeq) grid.innerHTML = '<span class="hint">search failed: '+esc(String(e))+'</span>'; return; }
+  }catch(e){ if(seq === customSeq){ grid.innerHTML = '<span class="hint">search failed: '+esc(String(e))+'</span>'; grid.style.opacity = "1"; } return; }
   if(seq !== customSeq) return;
   const rows = (data.rows || []).filter(c => side !== "offer" || customOwnedCount(c.id) > 0);
   for(const c of rows) customCache[String(c.id)] = c;
   grid.innerHTML = rows.map(c=>customCardHTML(c, customOnActiveSide(c.id))).join("")
     || '<span class="hint">' + (side === "offer" ? "no owned items match" : "no matches") + '</span>';
+  grid.style.opacity = "1";
 }
 function clearTrades(){
   state.results = [];
