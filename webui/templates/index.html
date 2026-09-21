@@ -986,7 +986,7 @@ function customEntry(id){ return customCache[String(id)] || {id:String(id), name
 function customOwnedCount(id){
   let n = 0;
   for(const c of state.inv){
-    if(String(c.asset_id) === String(id) && !c.is_on_hold) n++;
+    if(String(c.asset_id) === String(id)) n++;
   }
   return n;
 }
@@ -1087,10 +1087,12 @@ function renderCustomTrade(){
   robuxCheck();
 }
 function customArm(side, idx){
+  const changed = customFocusSide !== side;
   customFocusSide = side;
   if(customArmed && customArmed.side === side && customArmed.idx === idx) customArmed = null;
   else customArmed = {side, idx};
   renderCustomTrade();
+  if(changed) customSearch();
 }
 /* --- reused verbatim from the Rolimons Trade Alerts picker --- */
 function valRap(c){
@@ -1120,7 +1122,7 @@ function customOnActiveSide(id){
   return arr.some(x=>x != null && String(x)===String(id));
 }
 function customCardHTML(c, sel){
-  return searchCard(c, "customToggle('"+esc(String(c.id))+"')", sel, customOwnedCount(c.id), "cc_");
+  return searchCard(c, "customAdd('"+esc(String(c.id))+"')", sel, customOwnedCount(c.id), "cc_");
 }
 function customToggle(id){
   id = String(id);
