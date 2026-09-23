@@ -30,8 +30,6 @@ Autonomous send with a live log:
 
 ![Send log](docs/send-log.png)
 
-![demo](docs/demo.gif)
-
 ## Wizard flow
 
 1. **Mode** - pick Downgrade or Upgrade, enter your Roblox user id
