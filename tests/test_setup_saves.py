@@ -68,6 +68,14 @@ class TestSetupSaves(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self._tmp, "evil.json")))
         self.assertTrue(os.path.exists(os.path.join(self._tmp, "saves", "evil.json")))
 
+    def test_ran_upgrades_flag_round_trips(self):
+        self.client.post("/api/saves", json={"name": "up", "data": {"ran_upgrades": True}})
+        self.client.post("/api/saves", json={"name": "down", "data": {"ran_upgrades": False}})
+        self.client.post("/api/saves", json={"name": "legacy", "data": {"assets": {}}})
+        self.assertIs(self.client.get("/api/saves/up").get_json()["ran_upgrades"], True)
+        self.assertIs(self.client.get("/api/saves/down").get_json()["ran_upgrades"], False)
+        self.assertNotIn("ran_upgrades", self.client.get("/api/saves/legacy").get_json())
+
 
 if __name__ == "__main__":
     unittest.main()
