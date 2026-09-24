@@ -1,0 +1,138 @@
+"""GET /api/users/preview + export-save fixed-name + ccid name fallback.
+
+Route closures call module-level _build_context at request time, not at create
+time, so patches must stay ACTIVE while the request runs. `_build_export_text`
+is nested inside create_app, so it is exercised through routes, never as a
+module attribute.
+"""
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from unittest import mock
+
+from core import config as core_config
+from webui import server as srv
+
+
+def _cfg():
+    return {"credentials": {"roblox_cookie": "C", "opt_secret": "T",
+                            "roblox_cloud_api_key": "K"},
+            "rolimons": {"roli_data": "RD", "roli_verification": "RV"},
+            "app": {"user_id": 1}}
+
+
+class _Bot:
+    pass
+
+
+class BaseTest(unittest.TestCase):
+    def setUp(self):
+        srv._ctx.clear()
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.p = mock.patch.object(core_config, "ensure_ready", lambda: _cfg())
+        self.p.start()
+        self.addCleanup(self.p.stop)
+        bot = _Bot()
+        bot._ccid_asset = {}
+        cli = mock.MagicMock()
+        cli.fetch_rolimons_item_details.return_value = {
+            "50": ["Silverthorn Antlers", "SA", 1, 100],
+            "51": ["Dark Minion", "DM", 1, 250]}
+        cli.fetch_user_thumbnails.return_value = {"7": "a7"}
+        self.cli = cli
+        self.bot = bot
+        ctx = {"cfg": _cfg(), "client": cli, "bot": bot,
+               "sig": ["C"], "log": []}
+        self.ctx = ctx
+        self.cm = mock.patch.object(srv, "_build_context", return_value=ctx)
+        self.cm.start()
+        self.addCleanup(self.cm.stop)
+        self.app = srv.create_app()
+        self.app.config["TESTING"] = True
+        self.c = self.app.test_client()
+
+    def _state(self):
+        st = mock.MagicMock()
+        p = mock.patch.object(srv, "state", st)
+        p.start()
+        self.addCleanup(p.stop)
+        return st
+
+
+class TestUsersPreview(BaseTest):
+    def test_no_preview_yet_gives_error_and_empty(self):
+        self.bot.last_user_priority = None
+        resp = self.c.get("/api/users/preview")
+        j = resp.get_json()
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(j["preview"], [])
+        self.assertIn("no preview", j["error"])
+
+    def test_preview_enriches_items(self):
+        self.bot.last_user_priority = [
+            {"user_id": 7, "username": "alice", "oldest_days": 3,
+             "trade_types": ["growth"]}]
+        st = self._state()
+        st.load_trade_groups.return_value = [
+            {"name": "growth", "offer": {50: 1}, "require": {51: 2},
+             "offering_robux": 10, "required_robux": 5}]
+        st.store_path.side_effect = lambda p: os.path.join(self.tmp, p)
+        with open(os.path.join(self.tmp, "item_names_cache.json"), "w") as f:
+            json.dump({"50": "Silverthorn Antlers", "51": "Dark Minion"}, f)
+        with open(os.path.join(self.tmp, "item_images_cache.json"), "w") as f:
+            json.dump({"50": "img50"}, f)
+        j = self.c.get("/api/users/preview").get_json()
+        u = j["preview"][0]
+        self.assertEqual(u["rank"], 1)
+        self.assertEqual(u["avatar"], "a7")
+        t = u["trades"][0]
+        self.assertEqual([i["name"] for i in t["offer"]],
+                         ["Silverthorn Antlers"])
+        self.assertEqual(t["offer"][0]["image"], "img50")
+        self.assertEqual(t["required"][0]["value"], 250)
+        self.assertEqual(t["required"][0]["qty"], 2)
+        self.assertEqual(t["offer_value"], 110)
+        self.assertEqual(t["required_value"], 505)
+        self.assertEqual(t["profit"], 395)
+
+
+class TestExportSaveFixedName(BaseTest):
+    def test_save_overwrites_fixed_name_and_purges_old(self):
+        out = self.tmp
+        st = self._state()
+        st.store_path.return_value = out
+        old = os.path.join(out, "drops_excluded_20240101_000000.txt")
+        with open(old, "w") as f:
+            f.write("x")
+        resp = self.c.post("/api/export/save")
+        self.assertEqual(resp.status_code, 200, resp.get_json())
+        self.assertEqual(os.listdir(out), ["drops_excluded.txt"])
+        with open(old, "w") as f:
+            f.write("x")
+        resp = self.c.post("/api/export/save")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(os.listdir(out), ["drops_excluded.txt"],
+                         "stamp must stay single-file")
+
+
+class TestCcidNameFallback(BaseTest):
+    def test_unknown_ccid_maps_to_asset_name(self):
+        self.bot._ccid_asset = {"cc-z": 50}
+        st = self._state()
+        st.store_path.return_value = self.tmp
+        st.session_hard_ccids = {"cc-z"}
+        st.session_upgrade_ccids = set()
+        resp = self.c.post("/api/export/save")
+        self.assertEqual(resp.status_code, 200)
+        out = st.store_path("exports")
+        with open(os.path.join(out, "drops_excluded.txt")) as fh:
+            body = fh.read()
+        self.assertIn("Silverthorn Antlers", body)
+        self.assertIn("cc-z", body)
+
+
+if __name__ == "__main__":
+    unittest.main()

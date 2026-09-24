@@ -289,6 +289,9 @@ tr.row-excluded td { opacity:.4; }
     .cell .tdesc { color:var(--muted); overflow:hidden; text-overflow:ellipsis;
                    white-space:nowrap; flex:1; min-width:0; }
     .cell .tdet  { color:var(--muted); font-size:11px; }
+    .uitem { display:inline-flex; align-items:center; gap:4px; margin:1px 6px 1px 0; }
+    .uitem img { width:22px; height:22px; border-radius:5px; object-fit:cover; vertical-align:middle; background:var(--card); border:1px solid var(--border); }
+    .uitem .muted { font-size:11px; }
     .nav { display:flex; justify-content:space-between; gap:10px; align-items:center; margin-top:14px }
 #settingsOverlay .modal { width:min(900px,92vw); max-height:86vh; overflow-y:auto; text-align:left; background:var(--bg); }
 #settingsOverlay fieldset { border:1px solid var(--border); border-radius:8px; margin:10px 0; padding:10px; }
@@ -411,13 +414,14 @@ tr.row-excluded td { opacity:.4; }
       <button id="stopBtn" class="btn btn-warn" onclick="stopSend()">Stop</button>
       <label class="hint" style="margin-bottom:0;margin-left:6px">Max trades / run
         <input id="capInput" type="number" min="1" style="width:80px;margin-left:6px;height:32px;padding:0 8px" placeholder="no limit" onchange="pushCapCfg()"></label>
+      <button class="btn btn-ghost" style="padding:8px 10px" onclick="exportDrops()">Export drops/excluded</button>
+      <button class="btn btn-ghost" style="padding:8px 10px" onclick="clearSentTrades()" title="Empty sent_trades.json (stale trade set)">Delete sent history</button>
       <label class="hint" style="margin-bottom:0;margin-left:6px">
         <input id="capFromFile" type="checkbox" onchange="pushCapCfg()"> Count history towards the cap</label>
-      <button class="btn btn-ghost" style="padding:8px 10px" onclick="clearSentTrades()" title="Empty sent_trades.json (stale trade set)">Delete sent history</button>
-      <button class="btn btn-ghost" style="padding:8px 10px" onclick="exportDrops()">Export drops/excluded</button>
       <div class="viewtoggle" style="margin-left:auto">
         <button id="vtCards" class="on" onclick="setSendView('cards')">Cards</button>
         <button id="vtLog" onclick="setSendView('log')">Log</button>
+        <button id="vtUsers" onclick="setSendView('users')">Users</button>
       </div>
     </div>
     <div id="cardsView">
@@ -426,6 +430,7 @@ tr.row-excluded td { opacity:.4; }
       <div class="cells-grid" id="cellsGrid"></div>
     </div>
     <div class="logbox" id="logBox" style="display:none"></div>
+    <div class="cells-grid" id="usersView" style="display:none"></div>
     <div class="nav"><button class="btn btn-ghost" onclick="show(1)">Restart wizard</button></div>
   </section>
 </main>
@@ -1224,8 +1229,64 @@ function setSendView(v){
   sendView = v;
   $("vtCards").classList.toggle("on", v==="cards");
   $("vtLog").classList.toggle("on", v==="log");
+  $("vtUsers").classList.toggle("on", v==="users");
   $("cardsView").style.display = v==="cards" ? "" : "none";
   $("logBox").style.display = v==="log" ? "" : "none";
+  $("usersView").style.display = v==="users" ? "" : "none";
+  if(v==="users") loadUsersPreview();
+}
+let usersPreviewCache = null;
+async function loadUsersPreview(force=false){
+  if(usersPreviewCache && !force){ renderUsersPreview(usersPreviewCache); return; }
+  $("sendStatus").textContent = "loading users preview…";
+  let r;
+  try { r = await fetch("/api/users/preview"); }
+  catch(e){ $("sendStatus").textContent = "network error: "+e.message; return; }
+  const j = await r.json();
+  if(!r.ok || !j.preview || !j.preview.length){
+    $("sendStatus").textContent = j.error || "no preview available";
+    $("usersView").innerHTML = ""; usersPreviewCache = null; return;
+  }
+  usersPreviewCache = j;
+  renderUsersPreview(j);
+}
+function qtyVal(items, rob){ // Σ value*qty (+robux)
+  return rob + items.reduce((s,i)=> s + (Number(i.value)||0) * (i.qty||1), 0);
+}
+const fmtNum = n => { n = Math.round(Number(n)||0); return n>=10000 ? Math.round(n/100)/10+"k" : n.toLocaleString(); };
+function renderUsersPreview(j){
+  const out = [];
+  for(const u of j.preview){
+    let rows = "";
+    let gV = 0, bV = 0;
+    for(const t of u.trades||[]){
+      const ov = qtyVal(t.offer, t.offering_robux||0);
+      const rv = qtyVal(t.required, t.required_robux||0);
+      gV+=ov; bV+=rv;
+      rows.push(
+        `<div class="trow"><span class="badge-st">${esc(t.type)}</span>`+
+        `<span class="tdesc"><b style="color:var(--fail)">you give</b> ${uitemsHtml(t.offer,t.offering_robux)} `+
+        `<span class="muted">(${esc(fmtNum(ov))})</span> &nbsp;→&nbsp; `+
+        `<b style="color:var(--sent)">you get</b> ${uitemsHtml(t.required,t.required_robux)} `+
+        `<span class="muted">(${esc(fmtNum(rv))})</span></span></div>`);
+    }
+    const p = bV - gV;
+    out.push(`<div class="cell"><img class="avatar" src="${esc(u.avatar||"")}" alt="">`+
+      `<div class="cbody"><div class="uname">#${u.rank||""} ${esc(u.username)}</div>`+
+      `<div class="uinfo">oldest item: ${esc(String(u.oldest_days))} days</div>${rows}`+
+      (u.trades&&u.trades.length?`<div class="uinfo">give ${esc(fmtNum(gV))} · get ${esc(fmtNum(bV))} · `+
+        `<b style="color:${p>=0?"var(--sent)":"var(--fail)"}">${p>=0?"+"+esc(fmtNum(p)):esc(fmtNum(p))} for me</b></div>`:"")+
+      `</div></div>`);
+  }
+  $("usersView").innerHTML = out.join("") || '<div class="status-line">no users</div>';
+  $("sendStatus").textContent = `${j.preview.length} of ${j.preview.length} priority users`;
+}
+function uitemsHtml(items, robux){
+  const bits = (items||[]).map(i=>{
+    const v = i.value ? ` <span class="muted">· ${esc(fmtNum(i.value))}</span>` : "";
+    return `<span class="uitem"><img src="${esc(i.image||"")}"><span>${i.qty>1?`<b>${i.qty}×</b> `:""}${esc(i.name)}</span>${v}</span>`;
+  }).join("") || '<span class="muted">—</span>';
+  return robux ? bits + `<span class="uitem"><b>${esc(fmtNum(robux))} R$</b></span>` : bits;
 }
 const ST_LABEL = {queued:"Queued", sending:"Sending…", retry:"Retrying", sent:"Sent ✓",
                   dryrun:"[DRY] would send", skipped:"Skipped", failed:"Failed", dim:"—"};
