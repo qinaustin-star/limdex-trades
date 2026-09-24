@@ -585,7 +585,7 @@ const ICONS = {
   check:'<svg class="ico" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>'
 };
 const iclockSVG = '<svg class="iclock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>';
-const state = { gate:[], inv:[], results:[], queue:[], pollTimer:null };
+const state = { gate:[], inv:[], results:[], queue:[], pollTimer:null, wantUpgrades:false };
 let invError = false;
 let pendingAsset = null;
 let comboTargets = {2:"",3:"",4:""}; // last GENERATED totals (inputs clear per item)
@@ -908,7 +908,8 @@ function maybeDropWarn(err){
     ". Some low-value items may not have been filtered out. Check the Rolimons wrapper and data\\Values.txt, then generate again.";
   $("ddWarnModal").classList.add("open");
 }
-async function runUpgrade(){
+async function runUpgrade(fromLoad=false){
+  if(!fromLoad) state.wantUpgrades = true;
   if(genBusy) return;
   const uid = state.userId;
   if(!uid){ $("upgradeNote").textContent = "User id unknown - let the extension sync once, then try again."; return; }
@@ -1176,6 +1177,7 @@ async function customSearch(){
 }
 function clearTrades(){
   state.results = [];
+  state.wantUpgrades = false;
   
   pendingAsset = null;
   $("targetModal").classList.remove("open");
@@ -1571,8 +1573,9 @@ async function confirmSaveModal(){
       const selected = [...new Set(state.inv.filter(i=>i.selected).map(i=>String(i.asset_id)))];
       const upgrade_excluded = state.inv.filter(i=>i.upgrade_excluded && i.ccid).map(i=>i.ccid);
       r = await fetch("/api/saves",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({name, data:{version:4, created:Date.now(), assets, combo_targets,
-          combo_targets_by_item:comboTargetsByItem, selected, upgrade_excluded}})});
+        body:JSON.stringify({name, data:{version:5, created:Date.now(), assets, combo_targets,
+          combo_targets_by_item:comboTargetsByItem, selected, upgrade_excluded,
+          ran_upgrades:!!state.wantUpgrades}})});
     }
     if(!r.ok){ $("saveMsg").textContent = (await r.json().catch(()=>({}))).error || `Failed (HTTP ${r.status}).`; return; }
   } catch(e){ $("saveMsg").textContent = "Failed: "+e; return; }
@@ -1715,6 +1718,7 @@ async function applySave(){
     `Loaded "${name}" — ${applied} override${applied===1?"":"s"}` +
     (hasSel?`, ${selCount} selected`:"") + (hasExcl?`, ${blackCount} blacklisted`:"") +
     (missing.length?`, ${missing.length} not in inventory`:"");
+  state.wantUpgrades = !!data.ran_upgrades;
   autoGenerate();
 }
 
@@ -1732,11 +1736,12 @@ async function autoGenerate(){
   }
   pendingAsset = null;
   $("targetModal").classList.remove("open");
-  await runUpgrade();
+  if(state.wantUpgrades) await runUpgrade(true);
   renderReview();
   show(3);
 }
 function clearUpgrades(){
+  state.wantUpgrades = false;
   state.results = state.results.filter(x=>x.path!=="upgrade");
   $("upgradeNote").textContent = "Upgrade trades cleared.";
   
