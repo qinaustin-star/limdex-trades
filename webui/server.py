@@ -7,6 +7,7 @@ Route groups mirror the wizard steps:
 import json
 import os
 import re
+import glob
 import time
 import threading
 from collections import Counter
@@ -535,16 +536,23 @@ def create_app():
         client = ctx["client"]
         details = client.fetch_rolimons_item_details() or {}
         by_ccid = {i["ccid"]: i for i in _gate_snapshot()}
+        asset_from_ccid = getattr(ctx.get("bot"), "_ccid_asset", None) or {}
 
         def name_of(item_id):
             entry = details.get(str(item_id))
             return entry[0] if entry and len(entry) > 0 and entry[0] else str(item_id)
 
+        def _ccid_name(c):
+            asset = asset_from_ccid.get(c)
+            return (by_ccid.get(c, {}).get("name")
+                    or (name_of(asset) if asset is not None else None)
+                    or str(c))
+
         def ccid_rows(ccids):
             rows = []
             for c in sorted(set(ccids)):  # snapshot: the bot thread parks into these sets mid-run
                 inst = by_ccid.get(c) or {}
-                name = inst.get("name") or name_of(c)
+                name = inst.get("name") or _ccid_name(c)
                 serial = inst.get("serial_number")
                 rows.append(name + (f" - serial {serial}" if serial not in (None, "") else f" - {c}"))
             return rows or ["(none)"]
@@ -565,7 +573,7 @@ def create_app():
             return "On" if v else "Off"
 
         def ccid_names(ids):
-            joined = ", ".join(by_ccid.get(c, {}).get("name") or str(c) for c in ids)
+            joined = ", ".join(_ccid_name(c) for c in ids)
             return joined or "(none)"
 
         lines = [
@@ -619,15 +627,79 @@ def create_app():
         ctx = _build_context()
         out_dir = state.store_path("exports")
         os.makedirs(out_dir, exist_ok=True)
-        path = os.path.join(out_dir, f"drops_excluded_{time.strftime('%Y%m%d_%H%M%S')}.txt")
+        path = os.path.join(out_dir, "drops_excluded.txt")
         try:
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write(_build_export_text())
+            for old in glob.glob(os.path.join(out_dir, "drops_excluded_*.txt")):
+                try:
+                    os.remove(old)
+                except OSError:
+                    pass
         except OSError as e:
             ctx["log"].append(f"[export] FAILED to write {path}: {e}")
             return jsonify({"error": str(e)}), 500
         ctx["log"].append(f"[export] wrote {path}")
         return jsonify({"ok": True, "path": path})
+
+    # ---- users preview ----
+    @app.get("/api/users/preview")
+    def users_preview():
+        ctx = _build_context()
+        bot = ctx["bot"]
+        users = list(getattr(bot, "last_user_priority", None) or [])[:100]
+        if not users:
+            return jsonify({"error": "no preview yet: load the wizard queue and run a generation", "preview": []}), 400
+        groups = {g["name"]: g for g in state.load_trade_groups()}
+        client = ctx["client"]
+        details = client.fetch_rolimons_item_details() or {}
+        try:
+            with open(state.store_path("item_names_cache.json"), encoding="utf-8") as fh:
+                names_cache = json.load(fh)
+        except (OSError, ValueError):
+            names_cache = {}
+        try:
+            with open(state.store_path("item_images_cache.json"), encoding="utf-8") as fh:
+                images_cache = json.load(fh)
+        except (OSError, ValueError):
+            images_cache = {}
+
+        def item_rows(assets):
+            rows = []
+            for aid, qty in (assets or {}).items():
+                aid = str(aid)
+                det = details.get(aid) or []
+                rows.append({
+                    "id": aid, "qty": qty,
+                    "name": names_cache.get(aid) or (det[0] if det else None) or aid,
+                    "image": images_cache.get(aid),
+                    "value": (det[3] if len(det) > 3 and isinstance(det[3], (int, float)) else None),
+                })
+            return rows
+
+        avatars = client.fetch_user_thumbnails([u["user_id"] for u in users]) or {}
+        for rank, u in enumerate(users, 1):
+            u["rank"] = rank
+            u["avatar"] = avatars.get(str(u["user_id"]))
+            u["trades"] = []
+            for tname in u["trade_types"]:
+                g = groups.get(tname)
+                if not g:
+                    continue
+                offer = item_rows(g.get("offer", {}))
+                req = item_rows(g.get("require", {}))
+                offer_val = sum((r["value"] or 0) * r["qty"] for r in offer) + (g.get("offering_robux") or 0)
+                req_val = (sum((r["value"] or 0) * r["qty"] for r in req) + (g.get("required_robux") or 0))
+                u["trades"].append({
+                    "type": tname,
+                    "offer": offer, "required": req,
+                    "offering_robux": g.get("offering_robux") or 0,
+                    "required_robux": g.get("required_robux") or 0,
+                    "offer_value": offer_val,
+                    "required_value": req_val,
+                    "profit": req_val - offer_val,
+                })
+        return jsonify({"preview": users})
 
     # ---- queue ----
     @app.get("/api/queue")

@@ -887,6 +887,10 @@ class TradeBotService:
             self.print(f"  {i}. {data['username']} - {data['oldest_days']:.1f} days - "
                        f"Trade types: {', '.join(preview)}")
         self._write_users_txt(sorted_users)
+        self.last_user_priority = [
+            {"user_id": uid, "username": d["username"],
+             "oldest_days": d["oldest_days"], "trade_types": d["trade_types"]}
+            for uid, d in sorted_users]
         return sorted_users
 
     def _write_users_txt(self, sorted_users,
@@ -1124,6 +1128,10 @@ class TradeBotService:
             self._summary = ""
             self._report = []
         self._set_phase("setup")
+        # fresh run: stale "this session" exclusions (gate auto-X of held
+        # copies, previous runs) must not leak into this run's export
+        state.session_upgrade_ccids.clear()
+        state.session_hard_ccids.clear()
         self.send_discord_webhook("🚀 **Trade Bot Started**\nInitializing run...")
 
         self.your_user_id = self.client.get_user_id()
@@ -1178,6 +1186,11 @@ class TradeBotService:
             state.save_sent_trades(self.sent_trades)
             self.print(f"Pruned {pruned} history entries for edited/deleted groups")
 
+        # generate the candidate pool BEFORE the startup hold-wait so a Stop
+        # during the wait still leaves a fresh users.txt / Users view
+        all_candidates = self.find_candidates(trade_types)
+        global_user_priority = self.get_global_user_priority(all_candidates)
+
         # Auto startup (2b): hold estimate BEFORE the candidate search so the
         # warning popup can appear seconds after Start was clicked.
         auto = self._start_delay_auto() and not dry_run
@@ -1205,8 +1218,6 @@ class TradeBotService:
         consecutive_too_many_requests = 0
 
         try:
-            all_candidates = self.find_candidates(trade_types)
-            global_user_priority = self.get_global_user_priority(all_candidates)
             total_candidates = len(global_user_priority)
             self._build_cells(global_user_priority, all_candidates)
             ordered_ids = [str(u) for u, _ in global_user_priority]
