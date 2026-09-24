@@ -1071,14 +1071,6 @@ class TradeBotService:
                 payload, target_username, user_id_str, trade_type,
                 record_sent=record_sent, record_skipped=record_skipped,
                 ccid_labels=ccid_labels)
-            if result is True:
-                # sent copies are gone: drop them from the pool so a later
-                # trade in this run cannot re-pick the same CCID
-                for aid, ccids in picked_by_asset.items():
-                    gone = set(ccids)
-                    self.user_ccids[aid] = [
-                        e for e in self.user_ccids.get(aid, [])
-                        if str(e.get("ccid")) not in gone]
             if result is not True and status_cb:
                 # False covers hard failures AND privacy/on-hold skips; the
                 # SKIPPED marker the client records tells them apart.
