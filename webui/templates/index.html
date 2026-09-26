@@ -238,6 +238,46 @@
       border-top:1px solid var(--border-soft); margin-top:5px; padding-top:4px; }
     .ccc b{ color:var(--text); font-weight:var(--fw-medium); }
 
+    /* -- record sheet: plate / item / serial / value / rap / state ---- */
+    .zonekey{ display:flex; border:1px solid var(--border); margin-bottom:var(--space-3); }
+    .zonekey div{ flex:1; padding:4px 2px; text-align:center; font-size:9px;
+      letter-spacing:.06em; color:var(--zone-4-ink); }
+    .recsheet{ border:1px solid var(--line-strong); background:var(--card); }
+    .rec{ display:grid; grid-template-columns:44px minmax(150px,1.7fr) 96px 92px 92px 116px;
+      align-items:center; border-bottom:1px solid var(--border-soft); }
+    .rec:last-child{ border-bottom:0; }
+    .rec>*{ padding:7px 12px; min-width:0; }
+    .rec.head{ background:var(--bg); }
+    .rec.head>*{ font-family:var(--sans); font-weight:600; font-size:10px;
+      text-transform:uppercase; letter-spacing:.11em; color:var(--text-dim); padding:6px 12px; }
+    .rec:hover{ background:var(--card-hover); }
+    .rec.selected{ box-shadow:inset 3px 0 0 var(--zone-9); }
+    .rec.selected .rec-name .rn{ background:var(--zone-9); color:var(--zone-9-ink); }
+    .rec.filtered .rec-plate,.rec.filtered .rec-name,.rec.filtered .rec-num,
+    .rec.filtered .rec-val{ opacity:.5; }
+    .rec.filtered .rec-name .rn{ text-decoration:line-through; }
+    .rec.held .rec-plate,.rec.held .rec-name{ opacity:.72; }
+    .rec-plate{ width:30px; height:30px; background:var(--avatar); border:1px solid var(--border-soft); }
+    .rec-plate img{ width:100%; height:100%; object-fit:cover; display:block; }
+    .rec-name .rn{ display:inline-block; max-width:100%; font-family:var(--sans); font-weight:600; font-size:var(--fs-md);
+      text-transform:uppercase; letter-spacing:.05em; white-space:nowrap;
+      overflow:hidden; text-overflow:ellipsis; }
+    .rec-name .ac{ display:block; font-size:9.5px; color:var(--text-dim); letter-spacing:.1em; margin-top:1px; }
+    .rec-num{ text-align:right; color:var(--muted); font-size:var(--fs-base); }
+    .rec-val{ text-align:right; font-weight:var(--fw-medium); }
+    .rec-state{ display:flex; gap:5px; align-items:center; justify-content:flex-end; flex-wrap:wrap; }
+    .tag{ font-family:var(--sans); font-weight:600; font-size:9px; text-transform:uppercase;
+      letter-spacing:.09em; padding:1px 6px; border:1px solid var(--line-strong); color:var(--text-dim); }
+    .tag.copies{ border-color:var(--line-strong); color:var(--muted); }
+    .tag.held{ border-style:dotted; border-width:2px; border-color:var(--muted); color:var(--muted); }
+    .tag.filt{ border-color:var(--filtration); color:var(--filtration); }
+    .tag.gain{ background:var(--zone-8); border-color:var(--zone-8); color:var(--zone-8-ink); }
+    .tag.loss{ background:var(--zone-2); border-color:var(--zone-2); color:var(--zone-2-ink); }
+    .tdim{ color:var(--text-dim); font-weight:var(--fw-medium); }
+    .tstrong{ color:var(--text); font-weight:var(--fw-semibold); }
+    .recsheet .skeleton-card{ height:44px; border:0; border-bottom:1px solid var(--border-soft);
+      border-radius:0; background:var(--card); }
+
     /* -- inventory table (step 2) -------------------------------------- */
     table.inv{ width:100%; border-collapse:collapse; font-size:var(--fs-base); }
     table.inv th{ font-family:var(--sans); font-weight:600; font-size:var(--fs-sm);
@@ -399,7 +439,11 @@
   <!-- STEP 1: downgrade -->
   <section class="view active" id="v1">
     <h2>Step 1: Downgrade<span class="h2info" title="Click the items you want to trade away - target boxes appear once you pick something. Values come from Rolimons automatically."><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.01"/></svg></span></h2>
-    <div class="grid" id="downCards"></div>
+    <div class="zonekey" id="zoneKey"></div>
+    <div class="recsheet">
+      <div class="rec head"><span></span><span>Item</span><span class="rec-num">Serial</span><span class="rec-num">Value</span><span class="rec-num">RAP</span><span class="rec-state">State</span></div>
+      <div id="downCards"></div>
+    </div>
     <div class="row" style="margin-top:14px">
       <button class="btn btn-ghost" onclick="loadInventory({force:true}).then(renderCards)">Refresh</button>
       <button class="btn btn-primary" onclick="show(2)" style="margin-left:auto">Next</button>
@@ -789,7 +833,18 @@ function itemGroups(){
   }
   return groups;
 }
+function zoneOf(v, max){
+  if(!(v>0) || !max) return 0;
+  return Math.max(1, Math.min(10, Math.ceil(v/max*10)));
+}
+function renderZoneKey(){
+  const el = $("zoneKey");
+  if(!el) return;
+  el.innerHTML = Array.from({length:11},(_,i)=>
+    `<div style="background:var(--zone-${i});color:var(--zone-${i}-ink)">${i}</div>`).join("");
+}
 function renderCards(){
+  renderZoneKey();
   if(invError){
     $("downCards").innerHTML = emptyState("Couldn't load inventory",
       "The extension didn't return your items. Make sure it's running and signed in, then retry.",
@@ -797,26 +852,31 @@ function renderCards(){
     return;
   }
   const groups = itemGroups();
+  const maxV = Math.max(1, ...[...groups.values()].map(c=>c[0].value||0));
   $("downCards").innerHTML = [...groups.entries()].map(([asset,copies])=>{
     const first = copies[0];
     const sel = copies.some(c=>c.selected);
     const held = copies.filter(c=>c.is_on_hold).length;
-    const badge = `${copies.length>1?`<div class="cbadge" title="${copies.length} copies">${copies.length}x</div>`:""}${held?`<div class="cbadge hold" title="${held} on hold">${held}x${iclockSVG}</div>`:""}`;
-    return `
-    <div class="card ${sel?'selected':''} ${held===copies.length?'allheld':''}" data-asset="${esc(asset)}" onclick="toggleSel('${esc(asset)}',this)" oncontextmenu="comboFor('${esc(asset)}');return false;">
-      <div class="cimg">
-        ${first.image_url?`<img alt="" src="${esc(first.image_url)}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';" onerror="this.remove();">`:''}
-        <div class="ph">${ICONS.gift}</div>
-        ${badge}
-        <div class="ckmark"><svg viewBox="0 0 12 12"><path d="M1.5 6l3 3 6-6" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-      </div>
-      <div class="cbody">
-        <div class="cname" title="${esc(first.name)}">${esc(first.name)}</div>
-        <div class="crow"><span>Serial</span><b>${first.serial_number ?? "-"}</b></div>
-        <div class="crow"><span>RAP</span><b>${fmt(first.rap)}</b></div>
-        <div class="crow"><span>Value</span><b>${fmt(first.value)}</b></div>
-      </div>
-    </div>`;
+    const filt = copies.some(c=>c.hard_excluded||c.upgrade_excluded);
+    const z = zoneOf(first.value, maxV);
+    const tags = [];
+    if(copies.length>1) tags.push('<span class="tag copies" title="'+copies.length+' copies">'+copies.length+'x</span>');
+    if(held) tags.push('<span class="tag held" title="'+held+' of '+copies.length+' on hold">'+held+' held</span>');
+    if(filt) tags.push('<span class="tag filt" title="excluded from this run">filtered</span>');
+    const plate = first.image_url
+      ? '<img alt="" src="'+esc(first.image_url)+'" onerror="this.remove();">'
+      : '';
+    return '<div class="rec '+(sel?'selected ':'')+(held===copies.length?'held ':'')+(filt?'filtered':'')+
+      '" data-asset="'+esc(asset)+'" onclick="toggleSel(\''+esc(asset)+'\',this)"'+
+      ' oncontextmenu="comboFor(\''+esc(asset)+'\');return false;">'+
+      '<div class="rec-plate">'+plate+'</div>'+
+      '<div class="rec-name"><span class="rn" title="'+esc(first.name)+'">'+esc(first.name)+'</span>'+
+      '<span class="ac">'+esc(first.acronym||"")+'</span></div>'+
+      '<div class="rec-num">'+(first.serial_number ?? "-")+'</div>'+
+      '<div class="rec-val" style="background:var(--zone-'+z+');color:var(--zone-'+z+'-ink)">'+fmt(first.value)+'</div>'+
+      '<div class="rec-num">'+fmt(first.rap)+'</div>'+
+      '<div class="rec-state">'+(tags.join("") || '<span class="tag">ready</span>')+'</div>'+
+    '</div>';
   }).join("") || emptyState("Nothing to trade yet", "Refresh your inventory to pull in your tradable items.", '<button class="btn btn-primary" onclick="loadInventory({force:true}).then(renderCards)">Refresh inventory</button>');
 }
 function toggleSel(asset, el){
@@ -1320,9 +1380,9 @@ function renderUsersPreview(j){
       gV+=ov; bV+=rv;
       rows.push(
         `<div class="trow"><span class="badge-st">${esc(t.type)}</span>`+
-        `<span class="tdesc"><b style="color:var(--fail)">you give</b> ${uitemsHtml(t.offer,t.offering_robux)} `+
+        `<span class="tdesc"><b class="tdim">you give</b> ${uitemsHtml(t.offer,t.offering_robux)} `+
         `<span class="muted">(${esc(fmtNum(ov))})</span> &nbsp;→&nbsp; `+
-        `<b style="color:var(--sent)">you get</b> ${uitemsHtml(t.required,t.required_robux)} `+
+        `<b class="tstrong">you get</b> ${uitemsHtml(t.required,t.required_robux)} `+
         `<span class="muted">(${esc(fmtNum(rv))})</span></span></div>`);
     }
     const p = bV - gV;
@@ -1330,7 +1390,7 @@ function renderUsersPreview(j){
       `<div class="cbody"><div class="uname">#${u.rank||""} ${esc(u.username)}</div>`+
       `<div class="uinfo">oldest item: ${esc(String(u.oldest_days))} days</div>${rows}`+
       (u.trades&&u.trades.length?`<div class="uinfo">give ${esc(fmtNum(gV))} · get ${esc(fmtNum(bV))} · `+
-        `<b style="color:${p>=0?"var(--sent)":"var(--fail)"}">${p>=0?"+"+esc(fmtNum(p)):esc(fmtNum(p))} for me</b></div>`:"")+
+        `<b class="tag ${p>=0?'gain':'loss'}">${p>=0?"+"+esc(fmtNum(p)):esc(fmtNum(p))} for me</b></div>`:"")+
       `</div></div>`);
   }
   $("usersView").innerHTML = out.join("") || emptyState("No users to show yet",
