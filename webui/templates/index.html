@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en" data-theme-pref="{{ theme|default('dark') }}">
 <head>
   <meta charset="UTF-8" />
@@ -12,6 +12,7 @@
   </script>
   <style>
     :root, [data-theme="dark"] {
+      color-scheme:dark;
       --bg:#1a1a1c; --panel:#242426; --card:#2a2a2d; --card-hover:#303033;
       --border:#38383a; --accent:#2997ff; --accent2:#0d5fb5; --selected:#0a2f52;
     /* aliases so the Rolimons Trade-Alerts picker CSS is reused verbatim */
@@ -26,6 +27,7 @@
       /* spacing (4px base) */
       --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px;
       --space-5:20px; --space-6:24px; --space-8:32px; --space-12:48px;
+      --winbtn-reserve:152px;
       /* radius */
       --radius-xs:4px; --radius-sm:6px; --radius-md:8px; --radius-lg:12px; --radius-full:999px;
       /* type */
@@ -48,6 +50,7 @@
       --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Helvetica,Arial,sans-serif;
     }
     [data-theme="light"] {
+      color-scheme:light;
       --bg:#f5f5f7; --panel:#fff; --card:#fff; --card-hover:#fafafc;
       --border:#d2d2d7; --accent:#0071e3; --accent2:#1e74d6; --selected:#e8f1fd;
       --hold:#855c00; --warn:#c2410c; --ok:#1f7a37; --text:#1d1d1f; --muted:#6e6e73;
@@ -67,9 +70,10 @@
     }
     * { box-sizing:border-box; margin:0; padding:0; }
     body { background:var(--bg); color:var(--text); font-family:var(--sans); min-height:100vh; font-size:var(--fs-base); -webkit-font-smoothing:antialiased; }
-    header { background:var(--panel); border-bottom:1px solid var(--border); padding:14px 152px 14px 24px;
-             display:flex; align-items:center; gap:20px; position:sticky; top:0; z-index:100;
-             cursor:default; user-select:none; }
+    header { background:var(--panel); border-bottom:1px solid var(--border);
+             padding:var(--space-3) var(--winbtn-reserve) var(--space-3) var(--space-6);
+             display:flex; align-items:center; gap:var(--space-5); position:sticky; top:0; z-index:100;
+             cursor:default; user-select:none; flex-wrap:nowrap; }
     .winbtns { position:absolute; top:50%; transform:translateY(-50%); right:8px; display:flex; gap:4px; }
     .winbtn { width:42px; height:32px; display:inline-flex; align-items:center; justify-content:center;
               background:transparent; border:0; border-radius:6px; color:var(--muted); padding:0;
@@ -79,9 +83,17 @@
     .winbtn.close:hover { background:var(--danger); color:var(--on-danger); }
     header h1 { font-size:16px; font-weight:600; letter-spacing:-.01em;
                 color:var(--text); white-space:nowrap; font-family:var(--sans); }
-    .steps { display:flex; gap:0; flex:1; flex-wrap:wrap; align-items:center; cursor:default; user-select:none; }
+    .steps { display:flex; gap:0; flex:1 1 auto; min-width:0; flex-wrap:nowrap; align-items:center;
+             overflow-x:auto; scrollbar-width:none; cursor:default; user-select:none; }
+    .steps::-webkit-scrollbar { height:0; }
     .step-tab { display:inline-flex; align-items:center; gap:var(--space-2); font-family:var(--sans);
-                font-size:var(--fs-sm); color:var(--muted); }
+                font-size:var(--fs-sm); color:var(--muted); flex:0 0 auto; }
+    .step-label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    @media(max-width:1080px){
+      header h1 { display:none; }
+      .step-tab + .step-tab::before { width:var(--space-4); margin:0 var(--space-2); }
+    }
+    @media(max-width:880px){ .step-label { display:none; } }
     .step-tab .step-dot { width:20px; height:20px; border-radius:var(--radius-full); display:inline-flex;
                           align-items:center; justify-content:center; font-size:var(--fs-xs);
                           font-weight:var(--fw-semibold); border:1px solid var(--line); color:var(--muted); flex:0 0 auto; }
@@ -97,7 +109,7 @@
     .hint { color:var(--muted); font-size:13px; margin-bottom:14px; }
     h2 .h2info { margin-left:var(--space-2); color:var(--muted); cursor:help; }
     h2 .h2info:hover { color:var(--text); }
-    .btn { padding:8px 18px; border:none; border-radius:var(--radius-md); font-family:var(--sans);
+    .btn { padding:8px 18px; border:none; border-radius:var(--radius-md); font-family:var(--sans); white-space:nowrap;
            font-size:var(--fs-base); font-weight:var(--fw-semibold); cursor:pointer;
            transition:background var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out), transform 80ms var(--ease-out); }
     .btn:active:not(:disabled) { transform:scale(.98); }
@@ -184,8 +196,8 @@
     .ckmark { position:absolute; bottom:6px; right:6px; width:20px; height:20px; border-radius:50%; background:var(--fill); display:flex; align-items:center; justify-content:center; opacity:0; transform:scale(.6); transition:opacity .15s, transform .15s; pointer-events:none; }
     .ckmark svg { width:11px; height:11px; }
     .card.excluded .ckmark { opacity:1; transform:scale(1); }
-.card.selected { border-color:var(--accent); box-shadow:0 0 0 2px var(--accent); }
-.card.selected .ckmark { opacity:1; transform:scale(1); }
+    .card.selected { border-color:var(--accent); box-shadow:0 0 0 2px var(--accent); }
+    .card.selected .ckmark { opacity:1; transform:scale(1); }
 .xbtn { width:34px; padding:2px 0; text-align:center; line-height:1.2; }
 tr.row-excluded td { opacity:.4; }
     .cbody { padding:9px 10px 10px; }
@@ -196,7 +208,8 @@ tr.row-excluded td { opacity:.4; }
     .ccc { font-family:var(--mono); font-size:10px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; letter-spacing:.03em; border-top:1px solid var(--border); padding-top:6px; margin-top:4px; }
     .ccc strong { color:var(--muted); }
     .badge-hold { color:var(--hold); font-weight:700; }
-    .badge-path { font-family:var(--mono); font-size:10px; padding:2px 6px; border-radius:3px; font-weight:700; }
+    .badge-path { font-family:var(--mono); font-size:10px; padding:2px 6px; border-radius:3px; font-weight:700;
+                  flex:0 0 62px; text-align:center; }
     .badge-path.up { background:var(--selected); color:var(--link-soft); }
     .badge-path.down { background:var(--tint-warm); color:var(--hold); }
     .badge-path.custom { background:var(--card); color:var(--muted); border:1px solid var(--border); }
@@ -223,21 +236,21 @@ tr.row-excluded td { opacity:.4; }
                     padding:5px 10px; font-size:12.5px; color:var(--text); }
     #reviewList { background:var(--sunken); border:1px solid var(--border); border-radius:12px;
                   font-family:var(--mono); font-size:12.5px; padding:8px 14px;
-                  max-height:calc(15 * 3.2em + 16px); overflow-y:auto; }
+                  max-height:min(62vh,760px); overflow-y:auto; }
     .trade-row { background:transparent; border:none; border-bottom:1px solid color-mix(in srgb, var(--border) 45%, transparent);
                  border-radius:0; padding:7px 0; margin-bottom:0; display:flex; gap:9px;
                  align-items:center; flex-wrap:wrap; }
     .trade-row:last-child { border-bottom:none; }
     .trade-row .tline { color:var(--text-dim); flex:0 0 auto; min-width:24px; text-align:right; }
-    .trade-row .tname { font-family:var(--mono); color:var(--accent); min-width:150px; }
-    .trade-row .tdetail { flex:1 1 320px; font-size:12px; color:var(--muted); word-break:break-word; }
+    .trade-row .tname { font-family:var(--mono); color:var(--accent); flex:0 0 180px; min-width:0; }
+    .trade-row .tdetail { flex:1 1 320px; font-size:12px; color:var(--muted); word-break:break-word;
+                          padding-left:2.2em; text-indent:-2.2em; }
     .trade-row input.rn { width:170px; background:transparent; border:none;
                           border-bottom:1px dashed transparent; color:var(--accent);
                           font-family:var(--mono); font-size:13px; padding:1px 3px; }
     .trade-row input.rn:hover { border-bottom-color:var(--border); }
     .trade-row input.rn:focus { outline:none; border-bottom-color:var(--accent); }
     .btn-x { padding:1px 8px; font-size:12px; flex:0 0 auto; }
-    .badge-path { flex:0 0 auto; }
     /* log */
     .logbox { background:var(--sunken); border:1px solid var(--border); border-radius:12px;
               font-family:var(--mono); font-size:12px; padding:12px; height:420px;
@@ -247,12 +260,21 @@ tr.row-excluded td { opacity:.4; }
     .logbox .livebtn { position:sticky; top:0; float:right; font-size:10.5px; padding:1px 8px; }
     .cell .thint { font-size:10.5px; color:var(--muted); text-align:right; }
     .status-line { font-family:var(--mono); font-size:12px; color:var(--muted); margin-bottom:10px; user-select:text; }
+    .status-line.err { color:var(--fail); }
+    .status-line.ok { color:var(--sent); }
+    #sendStrip { max-height:min(34vh,320px); overflow-y:auto; padding-right:4px; }
     /* send-cards view */
-    .viewtoggle { display:flex; gap:0; }
-    .viewtoggle button { border-radius:0; font-size:12px; padding:5px 14px; }
-    .viewtoggle button:first-child { border-radius:6px 0 0 6px; }
-    .viewtoggle button:last-child { border-radius:0 6px 6px 0; }
-    .viewtoggle button.on { background:var(--selected); color:var(--link-soft); border-color:var(--accent); }
+    .viewtoggle { display:inline-flex; background:var(--card); border:1px solid var(--border);
+                  border-radius:var(--radius-sm); overflow:hidden; flex:0 0 auto; }
+    .viewtoggle button { appearance:none; -webkit-appearance:none; background:transparent; border:none;
+      border-left:1px solid var(--border); border-radius:0; cursor:pointer; font-family:var(--sans);
+      font-size:var(--fs-sm); font-weight:var(--fw-medium); color:var(--muted);
+      padding:0 14px; min-height:32px;
+      transition:background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+    .viewtoggle button:first-child { border-left:none; }
+    .viewtoggle button:hover { background:var(--card-hover); color:var(--text); }
+    .viewtoggle button.on { background:var(--selected); color:var(--link-soft);
+      box-shadow:inset 0 -2px 0 var(--accent); }
     .chips { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
     /* non-blocking error toast (window.alert is dead in the embedded browser) */
     #toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); z-index:9999;
@@ -397,19 +419,17 @@ tr.row-excluded td { opacity:.4; }
            oninput="filterReview()">
     <div id="reviewList"></div>
     <div class="row" style="margin-top:12px">
+      <button class="btn btn-ghost" onclick="show(2)">Back</button>
       <button class="btn btn-ghost" onclick="addCustomTrade()">+ Add custom trade</button>
-      <button class="btn btn-warn" onclick="clearTrades()">Clear trades</button>
-      <button class="btn btn-primary" onclick="queueAll()">Next</button>
+      <button class="btn btn-ghost" onclick="clearTrades()">Clear trades</button>
+      <button class="btn btn-primary" style="margin-left:auto" onclick="queueAll()">Next</button>
     </div>
-    <div class="nav"><button class="btn btn-ghost" onclick="show(2)">Back</button></div>
   </section>
 
   <!-- STEP 4: send -->
   <section class="view" id="v4">
     <h2>Step 4: Send<span class="h2info" title="Fresh fetch of everything you own. Click a slot to toggle its session blacklist (grey = never offered this run)."><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.01"/></svg></span></h2>
-    <div class="grid" id="sendStrip"></div>
-    <div class="status-line" id="sendStatus" style="margin-top:12px">idle</div>
-    <div class="row" style="align-items:center;margin-bottom:10px">
+    <div class="row" style="align-items:center;margin-bottom:12px">
       <button class="btn btn-primary" id="startBtn" onclick="startSend()">Start send</button>
       <button id="stopBtn" class="btn btn-warn" onclick="stopSend()">Stop</button>
       <label class="hint" style="margin-bottom:0;margin-left:6px">Max trades / run
@@ -424,8 +444,10 @@ tr.row-excluded td { opacity:.4; }
         <button id="vtUsers" onclick="setSendView('users')">Users</button>
       </div>
     </div>
+    <div class="status-line" id="sendStatus" role="status" aria-live="polite">idle</div>
+    <div class="grid" id="sendStrip"></div>
     <div id="cardsView">
-      <div class="status-line" id="jobPhase">Press Start send &mdash; candidate cards appear here.</div>
+      <div class="status-line" id="jobPhase" role="status" aria-live="polite">Press Start send &mdash; candidate cards appear here.</div>
       <div class="chips" id="runReport" style="display:none"></div>
       <div class="cells-grid" id="cellsGrid"></div>
     </div>
@@ -555,7 +577,7 @@ tr.row-excluded td { opacity:.4; }
   </div>
 </div>
 
-<div id="toast"></div>
+<div id="toast" role="status" aria-live="polite"></div>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -603,7 +625,7 @@ function renderSteps(cur){
     const mark=n<cur?ICONS.check:n;
     const curAttr=n===cur?' aria-current="step"':'';
     return `<span class="step-tab ${cls}" title="Progress: step ${cur} of ${STEPS.length}"${curAttr}>`
-      + `<span class="step-dot">${mark}</span>${s}</span>`;
+      + `<span class="step-dot">${mark}</span><span class="step-label">${s}</span></span>`;
   }).join("");
 }
 function show(n){
@@ -767,7 +789,7 @@ function renderCards(){
     return `
     <div class="card ${sel?'selected':''} ${held===copies.length?'allheld':''}" data-asset="${esc(asset)}" onclick="toggleSel('${esc(asset)}',this)" oncontextmenu="comboFor('${esc(asset)}');return false;">
       <div class="cimg">
-        ${first.image_url?`<img alt="" src="${esc(first.image_url)}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:''}
+        ${first.image_url?`<img alt="" src="${esc(first.image_url)}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';" onerror="this.remove();">`:''}
         <div class="ph">${ICONS.gift}</div>
         ${badge}
         <div class="ckmark"><svg viewBox="0 0 12 12"><path d="M1.5 6l3 3 6-6" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
@@ -1223,9 +1245,9 @@ async function exportDrops(){
   try{
     const r = await fetch('/api/export/save',{method:'POST'});
     const j = await r.json().catch(()=>({}));
-    if(!r.ok){ $("sendStatus").textContent = 'Export failed: '+(j.error||('HTTP '+r.status)); return; }
-    $("sendStatus").textContent = 'Exported to '+j.path+' ✓';
-  }catch(e){ $("sendStatus").textContent = 'Export failed: '+e; }
+    if(!r.ok){ setSendStatus('Export failed: '+(j.error||('HTTP '+r.status)), "err"); return; }
+    setSendStatus('Exported to '+j.path+' ✓', "ok");
+  }catch(e){ setSendStatus('Export failed: '+e, "err"); }
 }
 function setSendView(v){
   sendView = v;
@@ -1235,22 +1257,37 @@ function setSendView(v){
   $("cardsView").style.display = v==="cards" ? "" : "none";
   $("logBox").style.display = v==="log" ? "" : "none";
   $("usersView").style.display = v==="users" ? "" : "none";
+  $("sendStrip").style.display = v==="users" ? "none" : "";
   if(v==="users") loadUsersPreview();
 }
 let usersPreviewCache = null;
 async function loadUsersPreview(force=false){
   if(usersPreviewCache && !force){ renderUsersPreview(usersPreviewCache); return; }
-  $("sendStatus").textContent = "loading users preview…";
+  setSendStatus("loading users preview…", "");
   let r;
   try { r = await fetch("/api/users/preview"); }
-  catch(e){ $("sendStatus").textContent = "network error: "+e.message; return; }
-  const j = await r.json();
+  catch(e){
+    setSendStatus("network error: "+e.message, "err");
+    $("usersView").innerHTML = emptyState("Could not reach the preview",
+      "The local server did not answer. Check it is still running, then try again.");
+    return;
+  }
+  const j = await r.json().catch(()=>({}));
   if(!r.ok || !j.preview || !j.preview.length){
-    $("sendStatus").textContent = j.error || "no preview available";
-    $("usersView").innerHTML = ""; usersPreviewCache = null; return;
+    const msg = j.error || "no preview available";
+    setSendStatus(msg, "err");
+    $("usersView").innerHTML = emptyState("No users to show yet",
+      "Run a send to build the priority list, then reopen this view. The list keeps the first 100 users.");
+    usersPreviewCache = null;
+    return;
   }
   usersPreviewCache = j;
   renderUsersPreview(j);
+}
+function setSendStatus(text, cls){
+  const el = $("sendStatus");
+  el.textContent = text;
+  el.className = "status-line" + (cls ? " "+cls : "");
 }
 function qtyVal(items, rob){ // Σ value*qty (+robux)
   return rob + items.reduce((s,i)=> s + (Number(i.value)||0) * (i.qty||1), 0);
@@ -1273,20 +1310,21 @@ function renderUsersPreview(j){
         `<span class="muted">(${esc(fmtNum(rv))})</span></span></div>`);
     }
     const p = bV - gV;
-    out.push(`<div class="cell"><img class="avatar" src="${esc(u.avatar||"")}" alt="">`+
+    out.push(`<div class="cell">${u.avatar?`<img class="avatar" src="${esc(u.avatar)}" alt="" onerror="this.remove();">`:""}`+
       `<div class="cbody"><div class="uname">#${u.rank||""} ${esc(u.username)}</div>`+
       `<div class="uinfo">oldest item: ${esc(String(u.oldest_days))} days</div>${rows}`+
       (u.trades&&u.trades.length?`<div class="uinfo">give ${esc(fmtNum(gV))} · get ${esc(fmtNum(bV))} · `+
         `<b style="color:${p>=0?"var(--sent)":"var(--fail)"}">${p>=0?"+"+esc(fmtNum(p)):esc(fmtNum(p))} for me</b></div>`:"")+
       `</div></div>`);
   }
-  $("usersView").innerHTML = out.join("") || '<div class="status-line">no users</div>';
-  $("sendStatus").textContent = `${j.preview.length} of ${j.preview.length} priority users`;
+  $("usersView").innerHTML = out.join("") || emptyState("No users to show yet",
+    "Load the wizard queue and run a generation, then come back to this view.");
+  setSendStatus(`${j.preview.length} priority users`, "ok");
 }
 function uitemsHtml(items, robux){
   const bits = (items||[]).map(i=>{
     const v = i.value ? ` <span class="muted">· ${esc(fmtNum(i.value))}</span>` : "";
-    return `<span class="uitem"><img src="${esc(i.image||"")}"><span>${i.qty>1?`<b>${i.qty}×</b> `:""}${esc(i.name)}</span>${v}</span>`;
+    return `<span class="uitem">${i.image?`<img src="${esc(i.image)}" alt="" onerror="this.remove();">`:""}<span>${i.qty>1?`<b>${i.qty}×</b> `:""}${esc(i.name)}</span>${v}</span>`;
   }).join("") || '<span class="muted">—</span>';
   return robux ? bits + `<span class="uitem"><b>${esc(fmtNum(robux))} R$</b></span>` : bits;
 }
@@ -1296,7 +1334,7 @@ async function startSend(){
   await pushCapCfg();
   const r = await fetch("/api/send/start",{method:"POST",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({})});
-  if(!r.ok){ $("sendStatus").textContent = "Start failed: "+((await r.json()).error||"unknown error"); }
+  if(!r.ok){ setSendStatus("Start failed: "+((await r.json()).error||"unknown error"), "err"); }
   // poll regardless: a 409 "already running" still needs a live view (reload adoption)
   if(!state.pollTimer) state.pollTimer = setInterval(pollSend, 1000);
   pollSend();
@@ -1305,9 +1343,9 @@ async function clearSentTrades(){
   if(!(await askOk("Delete sent_trades.json? Clears the trade history used for session dedup.", "Delete"))) return;
   try{
     const r = await fetch("/api/sent-trades/clear",{method:"POST"});
-    if(!r.ok){ $("sendStatus").textContent = "Delete failed: "+((await r.json()).error||("HTTP "+r.status)); return; }
-    $("sendStatus").textContent = "sent_trades.json cleared ✓";
-  }catch(e){ $("sendStatus").textContent = "Delete failed: "+e; }
+    if(!r.ok){ setSendStatus("Delete failed: "+((await r.json()).error||("HTTP "+r.status)), "err"); return; }
+    setSendStatus("sent_trades.json cleared ✓", "ok");
+  }catch(e){ setSendStatus("Delete failed: "+e, "err"); }
 }
 let logPin = null; // absolute line index pinned by a clickable-error jump (blocks live tail)
 async function stopSend(){
@@ -1329,8 +1367,9 @@ async function pollSend(){
   $("startBtn").disabled = !!s.running;
   $("stopBtn").disabled = !s.running;
   if(!s.running){ const b=$("stopBtn"); if(b.textContent!=="Stop") b.textContent="Stop"; }
-  $("sendStatus").textContent =
-    `${s.running?"RUNNING":"stopped"} | sent ${s.trades_sent??0} | 24h: ${s.trades_24h??0}/${s.cap_24h??100}${s.summary?` | ${s.summary}`:""}${s.last_error?" | last error: "+s.last_error:""}`;
+  setSendStatus(
+    `${s.running?"RUNNING":"stopped"} | sent ${s.trades_sent??0} | 24h: ${s.trades_24h??0}/${s.cap_24h??100}${s.summary?` | ${s.summary}`:""}${s.last_error?" | last error: "+s.last_error:""}`,
+    s.last_error ? "err" : (s.running ? "" : ""));
   if(sendView === "cards") await renderJobs();
   else if(logPin === null){
     try{ renderWarning(await (await fetch("/api/send/jobs")).json()); }catch(e){}
