@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -103,11 +104,18 @@ class TestFetchInstances(StableTmpTestCase):
         with open(path, "w") as f:
             json.dump(data, f)
 
+    def _fresh(self, url):
+        """A cache entry the TTL still considers valid."""
+        return {"url": url, "at": int(time.time())}
+
     def test_image_cache_skips_cached_and_persists(self):
         client = _FakeClient(_RAW, _DETAILS, thumbs={"101": "https://x/f.png"})
         ccid_gate.fetch_instances(client, user_id=1)
         with open(state.store_path(ccid_gate._IMAGES_CACHE_FILE)) as f:
-            self.assertEqual(json.load(f), {"101": "https://x/f.png"})
+            stored = json.load(f)
+        # stored in the {url, at} shape, not a bare string
+        self.assertEqual("https://x/f.png", stored["101"]["url"])
+        self.assertIsInstance(stored["101"]["at"], int)
         # second run: 101 served from cache, only the uncached ids fetched
         client2 = _FakeClient(_RAW, _DETAILS, thumbs={})
         inst2 = ccid_gate.fetch_instances(client2, user_id=1)
@@ -115,12 +123,38 @@ class TestFetchInstances(StableTmpTestCase):
         self.assertEqual(inst2[0]["image_url"], "https://x/f.png")
 
     def test_image_cache_fetches_only_missing(self):
-        self._seed_images_cache({"101": "https://x/f.png"})
+        self._seed_images_cache({"101": self._fresh("https://x/f.png")})
         client = _FakeClient(_RAW, _DETAILS, thumbs={"102": "https://x/c.png"})
         inst = ccid_gate.fetch_instances(client, user_id=1)
         self.assertEqual(client.requested_ids, ["102", 103])
         self.assertEqual(inst[0]["image_url"], "https://x/f.png")
         self.assertEqual(inst[1]["image_url"], "https://x/c.png")
+
+    def test_expired_entry_is_refetched(self):
+        """A Roblox thumbnail url 403s after 180 days; a cached entry past the
+        TTL must not be trusted or the image is gone for good."""
+        stale = int(time.time()) - (ccid_gate._IMAGES_TTL_SECONDS + 60)
+        self._seed_images_cache({"101": {"url": "https://old/f.png", "at": stale}})
+        client = _FakeClient(_RAW, _DETAILS, thumbs={"101": "https://new/f.png"})
+        inst = ccid_gate.fetch_instances(client, user_id=1)
+        self.assertIn("101", client.requested_ids)
+        self.assertEqual(inst[0]["image_url"], "https://new/f.png")
+
+    def test_legacy_string_entry_is_treated_as_expired(self):
+        """Cache files written before the TTL existed must heal, not rot."""
+        self._seed_images_cache({"101": "https://old/f.png"})
+        client = _FakeClient(_RAW, _DETAILS, thumbs={"101": "https://new/f.png"})
+        inst = ccid_gate.fetch_instances(client, user_id=1)
+        self.assertIn("101", client.requested_ids)
+        self.assertEqual(inst[0]["image_url"], "https://new/f.png")
+        with open(state.store_path(ccid_gate._IMAGES_CACHE_FILE)) as f:
+            self.assertEqual("https://new/f.png", json.load(f)["101"]["url"])
+
+    def test_image_url_reads_both_forms(self):
+        self.assertEqual("u", ccid_gate.image_url("u"))
+        self.assertEqual("u", ccid_gate.image_url({"url": "u", "at": 1}))
+        self.assertEqual("", ccid_gate.image_url(None))
+        self.assertEqual("", ccid_gate.image_url({"url": ""}))
 
     def test_corrupt_image_cache_starts_empty(self):
         path = state.store_path(ccid_gate._IMAGES_CACHE_FILE)
