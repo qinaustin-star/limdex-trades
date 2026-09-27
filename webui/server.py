@@ -440,12 +440,15 @@ def create_app():
             "acronym": info.get("acronym") or "",
             "value": info.get("value") or 0,
             "rap": info.get("rap") or 0,
-            "image_url": images.get(str(item_id), ""),
+            "image_url": ccid_gate.image_url(images.get(str(item_id))),
         }
 
     def _catalog_fill_images(rows, images):
-        """Resolve missing thumbnails for catalog rows and cache them back."""
-        missing = [r["id"] for r in rows if not r.get("image_url")]
+        """Resolve missing thumbnails for catalog rows and cache them back.
+        An entry past the TTL counts as missing too - its url now 403s."""
+        now = time.time()
+        stale = lambda r: (not ccid_gate.images_fresh(images.get(str(r["id"])), now))
+        missing = [r["id"] for r in rows if not r.get("image_url") or stale(r)]
         if not missing:
             return
         try:
@@ -456,9 +459,9 @@ def create_app():
         added = False
         for r in rows:
             url = got.get(str(r["id"]))
-            if url and not r.get("image_url"):
+            if url and (not r.get("image_url") or stale(r)):
                 r["image_url"] = url
-                images[str(r["id"])] = url
+                images[str(r["id"])] = {"url": url, "at": int(now)}
                 added = True
         if added:
             try:
@@ -658,9 +661,16 @@ def create_app():
                 names_cache = json.load(fh)
         except (OSError, ValueError):
             names_cache = {}
+        # Read the real cache path (data/item caches/) via ccid_gate's constant
+        # rather than a hardcoded name. This used to open
+        # data/item_images_cache.json, a file nothing ever writes, so the users
+        # preview never saw a cached thumbnail at all.
         try:
-            with open(state.store_path("item_images_cache.json"), encoding="utf-8") as fh:
+            with open(state.store_path(ccid_gate._IMAGES_CACHE_FILE),
+                      encoding="utf-8") as fh:
                 images_cache = json.load(fh)
+            if not isinstance(images_cache, dict):
+                images_cache = {}
         except (OSError, ValueError):
             images_cache = {}
 
@@ -672,7 +682,7 @@ def create_app():
                 rows.append({
                     "id": aid, "qty": qty,
                     "name": names_cache.get(aid) or (det[0] if det else None) or aid,
-                    "image": images_cache.get(aid),
+                    "image": ccid_gate.image_url(images_cache.get(aid)),
                     "value": (det[3] if len(det) > 3 and isinstance(det[3], (int, float)) else None),
                 })
             return rows
