@@ -186,6 +186,11 @@ def _origin_allowed(origin):
 
 def create_app():
     app = Flask(__name__)
+    # Cap the request body. Same value the Rolimons app uses. The largest real
+    # payload here is the trade-groups/save payload at a few tens of KB, and the
+    # multi-megabyte owner caches are read from disk and never posted, so this
+    # leaves enormous headroom while still refusing a runaway body.
+    app.config["MAX_CONTENT_LENGTH"] = 26 * 1024 * 1024
 
     @app.before_request
     def _local_only():
