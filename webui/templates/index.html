@@ -454,7 +454,7 @@ tr.row-excluded td { opacity:.4; }
       border-bottom:1px solid var(--line-strong); background:var(--card);
       -webkit-app-region:drag; }
     header .btn,.winbtns{ -webkit-app-region:no-drag; }
-    .winbtns{ position:absolute; top:0; right:0; height:100%; display:flex; align-items:center; }
+    .winbtns{ position:absolute; top:0; right:0; height:100%; display:flex; align-items:center; transform:none; }
     .winbtn{ width:44px; height:100%; display:inline-flex; align-items:center; justify-content:center;
       background:transparent; border:0; color:var(--text-dim); cursor:pointer;
       font-family:"Segoe MDL2 Assets","Segoe Fluent Icons",var(--sans); font-size:12px; }
@@ -561,7 +561,7 @@ tr.row-excluded td { opacity:.4; }
     .rec{ display:grid; grid-template-columns:44px minmax(150px,1.7fr) 96px 92px 92px 116px;
       align-items:center; border-bottom:1px solid var(--border-soft); }
     .rec:last-child{ border-bottom:0; }
-    .rec>*{ padding:7px 12px; min-width:0; }
+    .rec>*:not(.rec-plate){ padding:7px 12px; min-width:0; }
     .rec.head{ background:var(--bg); }
     .rec.head>*{ font-family:var(--sans); font-weight:600; font-size:11px;
       text-transform:uppercase; letter-spacing:.11em; color:var(--text-dim); padding:6px 12px; }
@@ -572,7 +572,7 @@ tr.row-excluded td { opacity:.4; }
     .rec.filtered .rec-val{ opacity:.5; }
     .rec.filtered .rec-name .rn{ text-decoration:line-through; }
     .rec.held .rec-plate,.rec.held .rec-name{ opacity:.72; }
-    .rec-plate{ width:30px; height:30px; background:var(--avatar); border:1px solid var(--border-soft); }
+    .rec-plate{ width:40px; height:40px; background:var(--avatar); border:1px solid var(--border-soft); }
     .rec-plate img{ width:100%; height:100%; object-fit:cover; display:block; }
     .rec-name .rn{ display:inline-block; max-width:100%; font-family:var(--sans); font-weight:600; font-size:var(--fs-md);
       text-transform:uppercase; letter-spacing:.05em; white-space:nowrap;
