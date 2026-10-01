@@ -582,7 +582,7 @@ def generate_upgrades(client, ucfg, user_id, excluded_ccids=None, verbose=False,
     skipped_ccids = set(excluded_ccids or []) | state.session_hard_ccids
     inventory = scan_inventory(
         client, user_id, rolimons_items, skipped_ccids,
-        hold_included=state.session_hold_included, verbose=verbose)
+        hold_included=state.session_upgrade_hold_included, verbose=verbose)
     print(f"Found {len(inventory)} eligible items in inventory.")
 
     finder = _Finder(ucfg, rolimons_items, inventory,
