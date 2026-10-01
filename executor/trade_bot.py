@@ -59,6 +59,7 @@ class TradeBotService:
 
         # background-thread plumbing
         self._thread = None
+        self._start_lock = threading.Lock()
         self._stop_event = threading.Event()
         self._status = {"running": False, "started_at": None,
                         "trades_sent": 0, "last_error": None}
@@ -1281,7 +1282,8 @@ class TradeBotService:
                 remaining_delay = max(0, self.start_time_delay_minutes * 60 / 60 - elapsed_minutes)
                 if remaining_delay > 0:
                     self.print(f"Waiting {remaining_delay:.1f} more minutes before sending trades...")
-                    time.sleep(remaining_delay * 60)
+                    self._sleep_with_progress(remaining_delay * 60,
+                                              "Waiting before sending trades")
 
             self.print(f"Owner gathering complete - {total_candidates} candidates queued. Beginning trade sends...")
             self._sync_hold_blacklist()
@@ -1446,24 +1448,25 @@ class TradeBotService:
 
     # ---------- background-thread wrapper ----------
     def start(self, max_trades_sent=None, dry_run=False):
-        if self._status["running"]:
-            raise RuntimeError("bot already running")
-        self._stop_event.clear()
-        # let the client's stoppable sleeps bail out early on stop
-        self.client.stop_check = lambda: self._stop_event.is_set()
-        self._status.update({"running": True, "started_at": time.time(),
-                             "trades_sent": 0, "last_error": None})
+        with self._start_lock:
+            if self._status["running"]:
+                raise RuntimeError("bot already running")
+            self._stop_event.clear()
+            # let the client's stoppable sleeps bail out early on stop
+            self.client.stop_check = lambda: self._stop_event.is_set()
+            self._status.update({"running": True, "started_at": time.time(),
+                                 "trades_sent": 0, "last_error": None})
 
-        def _worker():
-            try:
-                self.run(max_trades_sent=max_trades_sent, dry_run=dry_run)
-            except Exception as e:
-                self._status["last_error"] = str(e)
-            finally:
-                self._status["running"] = False
+            def _worker():
+                try:
+                    self.run(max_trades_sent=max_trades_sent, dry_run=dry_run)
+                except Exception as e:
+                    self._status["last_error"] = str(e)
+                finally:
+                    self._status["running"] = False
 
-        self._thread = threading.Thread(target=_worker, daemon=True)
-        self._thread.start()
+            self._thread = threading.Thread(target=_worker, daemon=True)
+            self._thread.start()
 
     def stop(self):
         self._stop_event.set()
