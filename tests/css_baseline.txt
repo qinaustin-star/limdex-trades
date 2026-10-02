@@ -5,9 +5,6 @@
 #customModal .catgrid
 #customModal .catgrid .invcard
 #customModal .cbadge
-#customModal .ctabs
-#customModal .ctabs button
-#customModal .ctabs button.on
 #customModal .invcard
 #customModal .invcard .qbadge
 #customModal .invcard.sel

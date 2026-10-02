@@ -67,7 +67,7 @@
     .step-tab.done { color:var(--muted); }
     .step-tab.done .step-dot { background:var(--ok); border-color:var(--ok); color:var(--on-fill); }
     main { padding:24px; max-width:1200px; margin:0 auto; }
-    .view { display:none; } .view.active { display:block; animation:viewIn var(--dur-base) var(--ease-out); }
+    .view { display:none; } .view.active { display:block; }
     h2 { font-size:var(--fs-lg); font-weight:var(--fw-semibold); letter-spacing:-.01em; margin-bottom:var(--space-3); color:var(--text); }
     .hint { color:var(--muted); font-size:13px; margin-bottom:14px; }
     h2 .h2info { margin-left:var(--space-2); color:var(--muted); cursor:help; }
@@ -102,9 +102,7 @@
     #customModal .totals { display:flex; gap:16px; justify-content:center; margin-top:8px; font-size:13px; color:var(--muted); }
     #customModal .totals b { color:var(--text); }
     #customModal .stationrobux { display:flex; justify-content:center; margin-top:8px; }
-    #customModal .ctabs { display:flex; gap:2px; margin:12px 0 8px; border-bottom:1px solid var(--border); }
-    #customModal .ctabs button { background:none; border:none; border-bottom:2px solid transparent; color:var(--muted); padding:6px 14px; margin-bottom:-1px; cursor:pointer; font:inherit; border-radius:0; }
-    #customModal .ctabs button.on { color:var(--text); border-bottom-color:var(--accent); font-weight:600; }
+
     #customModal .offcell.active { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
     
     #customModal .catgrid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:10px; padding:2px; }
@@ -150,7 +148,7 @@
     
     .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(168px,1fr)); gap:12px; }
     .card { background:var(--card); border:1px solid var(--border); border-radius:var(--radius-lg); overflow:hidden; cursor:pointer; user-select:none; position:relative; transition:border-color var(--dur-base) var(--ease-out), background var(--dur-base) var(--ease-out), transform var(--dur-fast) var(--ease-out); padding:0; }
-    .card:hover { background:var(--card-hover); transform:translateY(-2px); border-color:var(--card-hover-border); }
+    .card:hover { background:var(--card-hover); border-color:var(--card-hover-border); }
     .card.excluded { background:var(--selected); border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
     .cimg { position:relative; aspect-ratio:1/1; background:var(--avatar); display:flex; align-items:center; justify-content:center; }
     .cimg img { width:80%; height:80%; object-fit:contain; display:none; }
@@ -253,8 +251,8 @@ tr.row-excluded td { opacity:.4; }
             font-family:var(--mono); font-size:11.5px; color:var(--muted); padding:4px 10px; }
     .cells-grid { display:flex; flex-direction:column; gap:8px; }
     .cell { background:var(--card); border:1px solid var(--border); border-radius:12px;
-            padding:8px 12px; display:flex; gap:12px; align-items:center; opacity:.85; }
-    .cell.active { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); opacity:1; }
+            padding:8px 12px; display:flex; gap:12px; align-items:center; }
+    .cell.active { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
     .cell.dim, .cell.stopped { opacity:.38; }
     .cell.error { border-color:var(--warn); }
     .cell .rank { font-family:var(--mono); color:var(--text-dim); min-width:52px; text-align:right; font-size:var(--fs-sm); }
@@ -385,6 +383,12 @@ tr.row-excluded td { opacity:.4; }
       --dur-fast:120ms; --dur-base:200ms; --dur-slow:300ms; --ease-out:cubic-bezier(0,0,.2,1);
       --winbtn-reserve:152px;
     }
+    /* Aliases the component layer expects; dark never defined them. Scoped to
+       dark only — :root would leak these over the light block below. */
+    [data-theme="dark"]{
+      --err:var(--fail); --ok:var(--sent);
+      --hl-bg:rgba(201,176,113,.16); --hl-line:var(--warn);
+    }
     [data-theme="light"]{
       color-scheme:light;
       --zone-0:#f7f3ea;  --zone-0-ink:#4a443a;
@@ -412,6 +416,7 @@ tr.row-excluded td { opacity:.4; }
       --focus-ring:#1f6fbf;
       --shadow-1:0 1px 0 rgba(60,50,30,.16); --shadow-2:0 2px 6px rgba(60,50,30,.16);
       --edge-hi:none;
+      --err:var(--fail);
     }
 
     
@@ -459,7 +464,7 @@ tr.row-excluded td { opacity:.4; }
       background:transparent; border:0; color:var(--text-dim); cursor:pointer;
       font-family:"Segoe MDL2 Assets","Segoe Fluent Icons",var(--sans); font-size:12px; }
     .winbtn:hover{ background:var(--card-hover); color:var(--text); }
-    .winbtn.close:hover{ background:var(--filtration); color:var(--on-danger); }
+    .winbtn.close:hover{ background:var(--fail); color:var(--on-danger); }
 
     
     .steps{ display:flex; align-items:center; gap:2px; flex:1; min-width:0;
@@ -493,7 +498,7 @@ tr.row-excluded td { opacity:.4; }
     .btn-ghost:hover{ color:var(--text); border-color:var(--line-strong); }
     .btn-ok{ background:var(--zone-8); border-color:var(--zone-8); color:var(--zone-8-ink); }
     .btn-warn{ border-color:var(--line-strong); color:var(--muted); }
-    .btn-warn:hover{ border-color:var(--filtration); color:var(--filtration); }
+    .btn-warn:hover{ border-color:var(--warn); color:var(--warn); }
     .btn-danger,.btn-x{ border-color:var(--filtration); color:var(--filtration); background:transparent; }
     .btn:disabled{ opacity:.4; cursor:not-allowed; }
     .btn.loading{ color:transparent !important; pointer-events:none; position:relative; }
@@ -533,6 +538,8 @@ tr.row-excluded td { opacity:.4; }
     .card:hover{ border-color:var(--line-strong); }
     .card.selected{ border-color:var(--zone-9); box-shadow:inset 0 0 0 1px var(--zone-9); }
     .card.excluded{ background:var(--sunken); }
+    /* strikethrough already says "excluded" — an empty square reads "unchecked" */
+    .card.excluded .ckmark{ display:none; }
     .card.excluded .cname,.card.excluded .crow{ color:var(--text-dim); text-decoration:line-through; }
     .card.allheld .cimg{ opacity:.45; }
     .cimg{ aspect-ratio:1/1; width:100%; object-fit:cover; background:var(--avatar); display:block; }
@@ -557,6 +564,9 @@ tr.row-excluded td { opacity:.4; }
     .zonekey{ display:flex; border:1px solid var(--border); margin-bottom:var(--space-3); }
     .zonekey div{ flex:1; padding:4px 2px; text-align:center; font-size:9px;
       letter-spacing:.06em; color:var(--zone-4-ink); }
+    .zonekey .zonecap{ flex:0 0 auto; padding:4px 6px; font-size:8.5px;
+      text-transform:uppercase; letter-spacing:.08em; color:var(--text-dim);
+      display:flex; align-items:center; }
     .recsheet{ border:1px solid var(--line-strong); background:var(--card); }
     .rec{ display:grid; grid-template-columns:44px minmax(150px,1.7fr) 96px 92px 92px 116px;
       align-items:center; border-bottom:1px solid var(--border-soft); }
@@ -635,7 +645,7 @@ tr.row-excluded td { opacity:.4; }
       padding:8px 12px; display:flex; gap:12px; align-items:center; }
     .cell.active{ border-color:var(--zone-9); box-shadow:inset 0 0 0 1px var(--zone-9); }
     .cell.dim,.cell.stopped{ opacity:.4; }
-    .cell.error{ border-color:var(--line-strong); border-left:3px solid var(--filtration); }
+    .cell.error{ border-color:var(--line-strong); border-left:3px solid var(--fail); }
     .cell .rank{ color:var(--text-dim); min-width:44px; text-align:right; font-size:var(--fs-sm); }
     .cell .avatar{ width:38px; height:38px; border-radius:2px; background:var(--avatar);
       flex:0 0 auto; overflow:hidden; }
@@ -653,7 +663,7 @@ tr.row-excluded td { opacity:.4; }
     .st-sent{ background:var(--zone-8); color:var(--zone-8-ink); border-color:var(--zone-8); }
     .st-dryrun{ border-style:dotted; }
     .st-skipped{ opacity:.6; }
-    .st-failed{ border-color:var(--filtration); color:var(--filtration); }
+    .st-failed{ border-color:var(--fail); color:var(--fail); }
     .st-dim{ opacity:.55; }
     .cell .tdesc{ color:var(--muted); overflow:hidden; text-overflow:ellipsis;
       white-space:nowrap; flex:1; min-width:0; }
@@ -696,7 +706,7 @@ tr.row-excluded td { opacity:.4; }
       background:var(--toast-bg); border:1px solid var(--toast-line); color:var(--toast-text);
       font-size:var(--fs-base); padding:10px 16px; border-radius:var(--radius-md);
       box-shadow:var(--shadow-2); display:none; max-width:80vw;
-      border-left:3px solid var(--filtration); }
+      border-left:3px solid var(--line-strong); }
     .qbadge{ position:absolute; top:2px; right:4px; z-index:3; background:var(--card);
       border:1px solid var(--line-strong); color:var(--text-dim); font-size:9px;
       font-family:var(--sans); letter-spacing:.08em; padding:0 4px; }
@@ -740,14 +750,14 @@ tr.row-excluded td { opacity:.4; }
 <header>
   <h1>Unified App</h1>
   <div class="steps" id="steps"></div>
-  <button class="btn btn-ghost" onclick="openSaveModal()" title="Save current item values"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg> Save</button>
+  <button class="btn btn-ghost" onclick="openSaveModal()" title="Save current item values as a named setup"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg> Save</button>
   <button class="btn btn-ghost" onclick="openLoadModal()" title="Load a saved setup"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg> Load</button>
   <button class="btn btn-ghost" onclick="openSettings()" title="Edit config"><svg class="ico" viewBox="0 0 24 24" style="vertical-align:-2px"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg> Settings</button>
   <button class="btn btn-ghost" id="themeBtn" onclick="cycleTheme()" title="Theme: Dark"><span id="themeLbl">Dark</span></button>
   <span class="winbtns">
-    <button class="winbtn" onclick="winMin()" title="Minimize">&#xE921;</button>
-    <button class="winbtn" id="winMaxBtn" onclick="winMax()" title="Maximize">&#xE922;</button>
-    <button class="winbtn close" onclick="winClose()" title="Close">&#xE8BB;</button>
+    <button class="winbtn" onclick="winMin()" title="Minimize" aria-label="Minimize">&#xE921;</button>
+    <button class="winbtn" id="winMaxBtn" onclick="winMax()" title="Maximize" aria-label="Maximize">&#xE922;</button>
+    <button class="winbtn close" onclick="winClose()" title="Close" aria-label="Close">&#xE8BB;</button>
   </span>
 </header>
 <main>
@@ -755,6 +765,7 @@ tr.row-excluded td { opacity:.4; }
   <section class="view active" id="v1">
     <h2>Step 1: Downgrade<span class="h2info" title="Click the items you want to trade away - target boxes appear once you pick something. Values come from Rolimons automatically."><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.01"/></svg></span></h2>
     <div class="zonekey" id="zoneKey"></div>
+    <div class="hint" style="margin:0 0 6px">Click a row to offer it · right-click a selected row for combo targets</div>
     <div class="recsheet">
       <div class="rec head"><span></span><span>Item</span><span class="rec-num">Serial</span><span class="rec-num">Value</span><span class="rec-num">RAP</span><span class="rec-state">State</span></div>
       <div id="downCards"></div>
@@ -797,7 +808,7 @@ tr.row-excluded td { opacity:.4; }
       <button class="btn btn-ghost" onclick="show(2)">Back</button>
       <button class="btn btn-ghost" onclick="addCustomTrade()">+ Add custom trade</button>
       <button class="btn btn-ghost" onclick="clearTrades()">Clear trades</button>
-      <button class="btn btn-primary" style="margin-left:auto" onclick="queueAll()">Next</button>
+      <button class="btn btn-primary" id="queueBtn" style="margin-left:auto" onclick="queueAll()">Queue trades &amp; continue →</button>
     </div>
   </section>
 
@@ -808,7 +819,7 @@ tr.row-excluded td { opacity:.4; }
       <button class="btn btn-primary" id="startBtn" onclick="startSend()">Start send</button>
       <button id="stopBtn" class="btn btn-warn" onclick="stopSend()">Stop</button>
       <label class="hint" style="margin-bottom:0;margin-left:6px">Max trades / run
-        <input id="capInput" type="number" min="1" style="width:80px;margin-left:6px;height:32px;padding:0 8px" placeholder="no limit" onchange="pushCapCfg()"></label>
+        <input id="capInput" type="number" min="1" style="width:80px;margin-left:6px;height:32px;padding:0 8px" placeholder="no limit" title="Leave blank for no per-run cap" onchange="pushCapCfg()"></label>
       <button class="btn btn-ghost" style="padding:8px 10px" onclick="exportDrops()">Export drops/excluded</button>
       <button class="btn btn-ghost" style="padding:8px 10px" onclick="clearSentTrades()" title="Empty sent_trades.json (stale trade set)">Delete sent history</button>
       <label class="hint" style="margin-bottom:0;margin-left:6px">
@@ -819,10 +830,11 @@ tr.row-excluded td { opacity:.4; }
         <button id="vtUsers" onclick="setSendView('users')">Users</button>
       </div>
     </div>
-    <div class="status-line" id="sendStatus" role="status" aria-live="polite">idle</div>
+    <div class="status-line" id="sendStatus" role="status" aria-live="off">idle</div>
     <div class="grid" id="sendStrip"></div>
+    <div class="hint" id="sendStripKey" style="margin:4px 0 8px">Session blacklist — click a card to never offer it this run (struck-through = excluded).</div>
     <div id="cardsView">
-      <div class="status-line" id="jobPhase" role="status" aria-live="polite">Press Start send &mdash; candidate cards appear here.</div>
+      <div class="status-line" id="jobPhase" role="status" aria-live="off">Press Start send &mdash; candidate cards appear here.</div>
       <div class="chips" id="runReport" style="display:none"></div>
       <div class="cells-grid" id="cellsGrid"></div>
     </div>
@@ -834,7 +846,7 @@ tr.row-excluded td { opacity:.4; }
 
 <!-- full config editor -->
 <div class="modal-back" id="settingsOverlay">
-  <div class="modal">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Settings">
     <h3><svg class="ico" viewBox="0 0 24 24" style="vertical-align:-2px"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg> Settings &mdash; data\config.json</h3>
     <p class="hint">Blank credential fields are left unchanged. Lists are one entry per line.</p>
     <div id="settingsBody"></div>
@@ -848,11 +860,11 @@ tr.row-excluded td { opacity:.4; }
 
 <!-- setup save popup -->
 <div class="modal-back" id="saveOverlay">
-  <div class="modal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="saveModalTitle">
     <h3 id="saveModalTitle">Save setup</h3>
-    <div class="field" id="saveExistingWrap"><span>Replace an existing save</span>
+    <div class="field" id="saveExistingWrap"><label for="saveExistingSel">Replace an existing save</label>
       <select id="saveExistingSel" style="width:100%" onchange="pickExistingSave(this)"><option value="">(none)</option></select></div>
-    <div class="field"><span>Name</span><input type="text" id="saveNameInput" onkeydown="if(event.key==='Enter')confirmSaveModal()" /></div>
+    <div class="field"><label for="saveNameInput">Name</label><input type="text" id="saveNameInput" onkeydown="if(event.key==='Enter')confirmSaveModal()" /></div>
     <div class="hint" id="saveMsg"></div>
     <div class="row" style="justify-content:flex-end;margin:0">
       <button class="btn btn-ghost" onclick="closeSaveModal()">Cancel</button>
@@ -863,9 +875,9 @@ tr.row-excluded td { opacity:.4; }
 
 <!-- setup load popup -->
 <div class="modal-back" id="loadOverlay">
-  <div class="modal">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Load setup">
     <h3>Load setup</h3>
-    <div class="field"><span>Save file</span><select id="saveSel" style="width:100%"></select></div>
+    <div class="field"><label for="saveSel">Save file</label><select id="saveSel" style="width:100%"></select></div>
     <div class="hint" id="loadMsg"></div>
     <div class="row" style="justify-content:space-between;margin:0">
       <button class="btn btn-ghost" onclick="closeLoadModal()">Close</button>
@@ -880,11 +892,11 @@ tr.row-excluded td { opacity:.4; }
 
 <!-- combo totals popup - opens when a card is clicked -->
 <div class="modal-back" id="targetModal">
-  <div class="modal">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Combo targets">
     <h3>Combo totals</h3>
-    <div class="field"><span>2-item combo total (blank = skip)</span><input type="text" id="t2" onkeydown="return numOnly(event)" /></div>
-    <div class="field"><span>3-item combo total (blank = skip)</span><input type="text" id="t3" onkeydown="return numOnly(event)" /></div>
-    <div class="field"><span>4-item combo total (blank = skip)</span><input type="text" id="t4" onkeydown="return numOnly(event)" /></div>
+    <div class="field"><label for="t2">2-item combo total (blank = skip)</label><input type="text" id="t2" onkeydown="return numOnly(event)" title="numbers only" /></div>
+    <div class="field"><label for="t3">3-item combo total (blank = skip)</label><input type="text" id="t3" onkeydown="return numOnly(event)" title="numbers only" /></div>
+    <div class="field"><label for="t4">4-item combo total (blank = skip)</label><input type="text" id="t4" onkeydown="return numOnly(event)" title="numbers only" /></div>
     <div class="row" style="justify-content:flex-end;margin:0">
       <button class="btn btn-ghost" onclick="closeTargets()">Cancel</button>
       <button class="btn btn-primary" id="comboGenBtn" onclick="runCombo()">Generate combos</button>
@@ -894,7 +906,7 @@ tr.row-excluded td { opacity:.4; }
 
 <!-- custom trade popup (poster-style builder) -->
 <div class="modal-back" id="customModal">
-  <div class="modal" style="width:min(1100px,96vw)">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Custom trade" style="width:min(1100px,96vw)">
     <div class="row" style="margin-bottom:10px">
       <input type="text" id="cName" placeholder="Trade name…" style="flex:1" oninput="customLocked=true">
     </div>
@@ -903,14 +915,14 @@ tr.row-excluded td { opacity:.4; }
         <h4>Offer</h4>
         <div class="slots" id="cOfferSlots"></div>
         <div class="totals" id="cOfferTotals">Value 0 · RAP 0</div>
-        <div class="stationrobux"><label class="hint" style="margin:0">Robux you offer <input type="text" id="cRobux" placeholder="0" oninput="robuxCheck()" onkeydown="return numOnly(event)" style="width:90px;margin-left:6px"></label></div>
+        <div class="stationrobux"><label class="hint" style="margin:0">Robux you offer <input type="text" id="cRobux" placeholder="0" oninput="robuxCheck()" onkeydown="return numOnly(event)" title="numbers only" style="width:90px;margin-left:6px"></label></div>
         <div class="hint" id="robuxNote" style="text-align:center;color:var(--err);margin:4px 0 0"></div>
       </div>
       <div class="offcell" id="cReqStation" onclick="customFocus('request')">
         <h4>Request</h4>
         <div class="slots" id="cReqSlots"></div>
         <div class="totals" id="cReqTotals">Value 0 · RAP 0</div>
-        <div class="stationrobux"><label class="hint" style="margin:0">Robux you request <input type="text" id="cReqRobux" placeholder="0" onkeydown="return numOnly(event)" style="width:90px;margin-left:6px"></label></div>
+        <div class="stationrobux"><label class="hint" style="margin:0">Robux you request <input type="text" id="cReqRobux" placeholder="0" onkeydown="return numOnly(event)" title="numbers only" style="width:90px;margin-left:6px"></label></div>
       </div>
     </div>
     <div id="cPicker" style="display:none">
@@ -929,21 +941,21 @@ tr.row-excluded td { opacity:.4; }
 
 <!-- startup / still-held warning popup -->
 <div class="modal-back" id="warnModal">
-  <div class="modal">
+  <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="warnTitle">
     <h3 id="warnTitle">Startup warning</h3>
     <div class="field" id="warnBody" style="color:var(--muted);font-size:13px;line-height:1.6"></div>
     <div class="row" style="justify-content:flex-end;margin:0">
+      <button class="btn" onclick="answerWarning('cancel')">Cancel</button>
+      <button class="btn btn-ghost" id="warnWaitBtn" onclick="answerWarning('wait')">Wait it out</button>
       <button class="btn btn-ok" id="warnCapBtn" style="display:none" onclick="capFitAnswer()"></button>
       <button class="btn btn-ok" onclick="answerWarning('proceed')">Start anyway</button>
-      <button class="btn btn-ghost" id="warnWaitBtn" onclick="answerWarning('wait')">Wait it out</button>
-      <button class="btn btn-warn" onclick="answerWarning('cancel')">Cancel</button>
     </div>
   </div>
 </div>
 
 <!-- drop-detection failure popup (shown once per app session) -->
 <div class="modal-back" id="ddWarnModal">
-  <div class="modal">
+  <div class="modal" role="alertdialog" aria-modal="true" aria-label="Drop detection failed">
     <h3>Drop detection failed</h3>
     <div class="field" id="ddWarnBody" style="color:var(--muted);font-size:13px;line-height:1.6"></div>
     <div class="row" style="justify-content:flex-end;margin:0">
@@ -999,7 +1011,8 @@ function renderSteps(cur){
     const n=i+1, cls=n===cur?"active":n<cur?"done":"";
     const mark=n<cur?ICONS.check:n;
     const curAttr=n===cur?' aria-current="step"':'';
-    return `<span class="step-tab ${cls}" title="Progress: step ${cur} of ${STEPS.length}"${curAttr}>`
+    return `<span class="step-tab ${cls}" role="button" tabindex="0" title="Go to step ${n}: ${s}"${curAttr}`
+      + ` onclick="show(${n})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();show(${n})}">`
       + `<span class="step-dot">${mark}</span><span class="step-label">${s}</span></span>`;
   }).join("");
 }
@@ -1075,6 +1088,8 @@ async function fetchInstances(quiet){
 function cardHTML(i, onclickExpr, extraClass=""){
   return `
     <div class="card ${i.hard_excluded?'excluded':''} ${extraClass}" data-ccid="${i.ccid}" data-asset="${i.asset_id??""}"
+         tabindex="0" role="button" aria-pressed="${i.hard_excluded?'true':'false'}"
+         onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();${onclickExpr}}"
          onclick="${onclickExpr}">
       <div class="cimg">
         ${i.image_url?`<img alt="" src="${esc(i.image_url)}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:''}
@@ -1155,15 +1170,17 @@ function zoneOf(v, max){
 function renderZoneKey(){
   const el = $("zoneKey");
   if(!el) return;
-  el.innerHTML = Array.from({length:11},(_,i)=>
-    `<div style="background:var(--zone-${i});color:var(--zone-${i}-ink)">${i}</div>`).join("");
+  el.innerHTML = `<div class="zonecap" title="0 = lowest value relative to your priciest item">low</div>`
+    + Array.from({length:11},(_,i)=>
+    `<div style="background:var(--zone-${i});color:var(--zone-${i}-ink)">${i}</div>`).join("")
+    + `<div class="zonecap" title="10 = your priciest item">high</div>`;
 }
 function renderCards(){
   renderZoneKey();
   if(invError){
     $("downCards").innerHTML = emptyState("Couldn't load inventory",
       "The extension didn't return your items. Make sure it's running and signed in, then retry.",
-      '<button class="btn btn-primary" onclick="loadInventory({force:true}).then(renderCards)">Retry</button>');
+      '<button class="btn" onclick="loadInventory({force:true}).then(renderCards)">Retry</button>');
     return;
   }
   const groups = itemGroups();
@@ -1183,6 +1200,8 @@ function renderCards(){
       : '';
     return '<div class="rec '+(sel?'selected ':'')+(held===copies.length?'held ':'')+(filt?'filtered':'')+
       '" data-asset="'+esc(asset)+'" onclick="toggleSel(\''+esc(asset)+'\',this)"'+
+      ' tabindex="0" role="checkbox" aria-checked="'+(sel?'true':'false')+'"'+
+      ' onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();toggleSel(\''+esc(asset)+'\',this)}"'+
       ' oncontextmenu="comboFor(\''+esc(asset)+'\');return false;">'+
       '<div class="rec-plate">'+plate+'</div>'+
       '<div class="rec-name"><span class="rn" title="'+esc(first.name)+'">'+esc(first.name)+'</span>'+
@@ -1192,7 +1211,7 @@ function renderCards(){
       '<div class="rec-num">'+fmt(first.rap)+'</div>'+
       '<div class="rec-state">'+(tags.join("") || '<span class="tag">ready</span>')+'</div>'+
     '</div>';
-  }).join("") || emptyState("Nothing to trade yet", "Refresh your inventory to pull in your tradable items.", '<button class="btn btn-primary" onclick="loadInventory({force:true}).then(renderCards)">Refresh inventory</button>');
+  }).join("") || emptyState("Nothing to trade yet", "Refresh your inventory to pull in your tradable items.", '<button class="btn" onclick="loadInventory({force:true}).then(renderCards)">Refresh inventory</button>');
 }
 function toggleSel(asset, el){
   const copies = state.inv.filter(c=>String(c.asset_id)===asset);
@@ -1210,21 +1229,24 @@ function clearTargets(){
   $("t2").value = ""; $("t3").value = ""; $("t4").value = "";
 }
 function closeTargets(){
-  if(!comboView && pendingAsset !== null){
-    for(const c of state.inv) if(String(c.asset_id)===pendingAsset) c.selected = false;
-    pendingAsset = null;
-    renderCards();
-  }
+  // Closing the popup keeps the row selected — click the row again to unselect.
+  pendingAsset = null;
   comboView = false;
   clearTargets();
   $("targetModal").classList.remove("open");
 }
 function renderInv(){
+  const firstOfAsset = new Map();
+  for(const c of state.inv){
+    const k = String(c.asset_id);
+    if(!firstOfAsset.has(k)) firstOfAsset.set(k, c.idx);
+  }
   $("invBody").innerHTML = state.inv.map((i)=>{
+    const dup = firstOfAsset.get(String(i.asset_id)) !== i.idx;
     return `<tr class="${i.upgrade_excluded?'row-excluded':''}">
       <td>${esc(i.name)}${i.is_on_hold?' '+iclockSVG:''}</td><td>${i.serial_number ?? "-"}</td><td>${fmt(i.rap)}</td><td>${fmt(i.value)}</td>
-      <td><input class="val" type="text" data-asset="${esc(String(i.asset_id))}" value="${esc(i.value_typed)}"
-        ${i.upgrade_excluded?"disabled":""} oninput="overrideSync(this)"></td>
+      <td><input class="val${dup?" dup":""}" type="text" data-asset="${esc(String(i.asset_id))}" value="${esc(i.value_typed)}"
+        ${i.upgrade_excluded?"disabled":""}${dup?' title="One override per item — this copies the first row" style="opacity:.55"':""} oninput="overrideSync(this)"></td>
       <td><button class="btn btn-warn xbtn" title="${i.upgrade_excluded?'include this copy again in upgrades':'exclude this copy from upgrades'}"
         onclick="exclItem(${i.idx})">${i.upgrade_excluded?ICONS.rotate:ICONS.x}</button></td></tr>`;
   }).join("") || `<tr><td colspan="6">${emptyState("No items", "Your inventory is empty. Refresh to try again.", '<button class="btn btn-primary" onclick="loadInventory({force:true}).then(renderInv)">Refresh inventory</button>')}</td></tr>`;
@@ -1307,8 +1329,8 @@ async function runCombo(){
     const n = state.results.filter(x=>x.path==="downgrade").length;
     const s = made.length>1?"s":"";
     $("comboNote").textContent = !made.length ? "No combos for these values."
-      : n>made.length ? `✓ ${made.length} new combo trade${s} — ${n} total ready to review.`
-      : `✓ ${made.length} combo trade${s} ready.`;
+      : n>made.length ? `✓ ${made.length} new combo trade${s} — ${n} total. Open Review (step 3) to check them, then Send.`
+      : `✓ ${made.length} combo trade${s} ready. Open Review (step 3) to check, then Send.`;
     
     if($("v3").classList.contains("active")) renderReview();
   } finally { genBusy = false; setGenBusy(false); }
@@ -1356,7 +1378,7 @@ async function runUpgrade(fromLoad=false){
 
 /* ---- review ---- */
 function noteCombo(n){ $("comboNote").textContent = n ? `Generated ${n} downgrade trade${n>1?"s":""}.` : "No combos for these values."; }
-function noteUpgrade(n){ $("upgradeNote").textContent = n ? `Generated ${n} upgrade trade${n>1?"s":""}.` : "No upgrades found."; }
+function noteUpgrade(n){ $("upgradeNote").textContent = n ? `Generated ${n} upgrade trade${n>1?"s":""} — open Review (step 3) to check, then Send.` : "No upgrades found."; }
 function pathBadge(p){
   if(p==="upgrade") return '<span class="badge-path up">Up</span>';
   if(p==="custom")  return '<span class="badge-path custom">Custom</span>';
@@ -1529,7 +1551,7 @@ function searchCard(c, onclick, sel, qty, prefix){
   return `<div class="invcard ${sel?"sel":""}" id="${prefix || "sc_"}${esc(c.id)}" onclick="${onclick}">
     <div class="invimg">
       ${c.image_url?`<img alt="" src="${esc(c.image_url)}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:""}
-      <div class="ph">🎲</div>
+      <div class="ph">${ICONS.gift}</div>
     </div>
     <div class="invname" title="${esc(c.name)}">${esc(c.name)}</div>
     <div class="invmeta">${valRap(c)}</div>
@@ -1588,7 +1610,9 @@ async function customSearch(){
     || '<span class="hint">' + (side === "offer" ? "no owned items match" : "no matches") + '</span>';
   grid.style.opacity = "1";
 }
-function clearTrades(){
+async function clearTrades(){
+  const n = state.results.length;
+  if(n && !await askOk(`Discard all ${n} generated trade${n===1?"":"s"}? This cannot be undone.`, "Clear")) return;
   state.results = [];
   state.wantUpgrades = false;
   
@@ -1666,7 +1690,7 @@ async function loadUsersPreview(force=false){
   const j = await r.json().catch(()=>({}));
   if(!r.ok || !j.preview || !j.preview.length){
     const msg = j.error || "no preview available";
-    setSendStatus(msg, "err");
+    setSendStatus(msg, "");
     $("usersView").innerHTML = emptyState("No users to show yet",
       "Run a send to build the priority list, then reopen this view. The list keeps the first 100 users.");
     usersPreviewCache = null;
@@ -1722,6 +1746,21 @@ function uitemsHtml(items, robux){
 const ST_LABEL = {queued:"Queued", sending:"Sending…", retry:"Retrying", sent:"Sent ✓",
                   dryrun:"[DRY] would send", skipped:"Skipped", failed:"Failed", dim:"—"};
 async function startSend(){
+  // Recap before the sender fires real trades — nothing else says the size.
+  const n = state.queue.length;
+  let gV = 0;
+  for(const t of state.queue){
+    const p = t.payload || {};
+    for(const [id, qty] of Object.entries(p.offer || {})){
+      const c = state.inv.find(i=>String(i.asset_id) === String(id));
+      gV += ((c && (c.value || c.rap)) || 0) * (qty || 1);
+    }
+    gV += p.offer_robux || 0;
+  }
+  const recap = n
+    ? `Send ${n} queued trade${n===1?"":"s"}?\nYou give about ${fmtNum(gV)} value in total.`
+    : "Start the sender?\nThe staged queue looks empty - generate trades first unless you know a saved run is queued.";
+  if(!await askOk(recap, "Start send")) return;
   await pushCapCfg();
   const r = await fetch("/api/send/start",{method:"POST",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({})});
@@ -1740,8 +1779,12 @@ async function clearSentTrades(){
 }
 let logPin = null; // absolute line index pinned by a clickable-error jump (blocks live tail)
 async function stopSend(){
-  await fetch("/api/send/stop",{method:"POST"});
-  $("stopBtn").textContent = "Stopping…";
+  const b = $("stopBtn");
+  b.textContent = "Stopping…";
+  try{
+    const r = await fetch("/api/send/stop",{method:"POST"});
+    if(!r.ok){ setSendStatus("Stop failed: HTTP "+r.status, "err"); b.textContent = "Stop"; }
+  }catch(e){ setSendStatus("Stop failed: "+e, "err"); b.textContent = "Stop"; }
 }
 async function jumpToLog(i){
   setSendView("log");
@@ -1790,9 +1833,12 @@ async function renderJobs(){
     $("runReport").innerHTML = `Sent ${sent} trade${sent===1?"":"s"}`
       + (failed?` · ${failed} failed`:"") + (skipped?` · ${skipped} skipped`:"");
   } else { $("runReport").style.display = "none"; $("runReport").innerHTML = ""; }
+  const phaseBase = j.summary || PHASE_TEXT[j.phase] || "";
   $("jobPhase").textContent = done
     ? (j.summary || "Finished")
-    : `${j.summary || PHASE_TEXT[j.phase] || ""} · sent ${j.sent??0} / ${j.cells.length} candidates`;
+    : (j.cells.length
+        ? `${phaseBase} · sent ${j.sent??0} / ${j.cells.length} candidates`
+        : (phaseBase || "Press Start send — candidate cards appear here."));
   const grid = $("cellsGrid");
   if(!j.cells.length && !done && j.phase!=="idle"){
     grid.innerHTML = "";
@@ -1807,14 +1853,16 @@ async function renderJobs(){
     if(cur < 0) cur = 0;
     const from = Math.max(0, Math.min(cur-1, all.length-5));
     const to = Math.min(all.length, from+5);
-    const rows = all.slice(from,to).map(t=>{
+    const rows = (from>0?`<div class="trow"><span class="tdesc" style="opacity:.6">… ${from} earlier</span></div>`:"")
+      + all.slice(from,to).map(t=>{
       const clickable = t.log_line != null;
       return `<div class="trow" ${clickable?`style="cursor:pointer" title="show in log" onclick="jumpToLog(${t.log_line})"`:""}>
         <span class="badge-st st-${t.status}">${ST_LABEL[t.status]||t.status}</span>
         <span>${esc(t.name)}</span>
         <span class="tdesc">${esc(t.desc)}</span>
         ${t.detail?`<span class="tdet" ${clickable?`style="text-decoration:underline dotted" onclick="event.stopPropagation();jumpToLog(${t.log_line})"`:""}>${esc(t.detail)}</span>`:""}
-      </div>`;}).join("");
+      </div>`;}).join("")
+      + (to<all.length?`<div class="trow"><span class="tdesc" style="opacity:.6">… ${all.length-to} later</span></div>`:"");
     const hint = all.length>5 ? `<div class="thint">${from+1}–${to} of ${all.length}</div>` : "";
     return `<div class="cell ${c.state}">
       <span class="rank">#${i+1}</span>
@@ -1933,7 +1981,8 @@ function winClose(){ var a = winApi(); if(a) a.close(); }
   };
   Object.keys(edges).forEach(function(k){
     var d = document.createElement("div");
-    d.style.cssText = "position:fixed;z-index:5000;background:transparent;" + edges[k];
+    // Below .modal-back (1000): edge resize strips must not eat modal clicks.
+    d.style.cssText = "position:fixed;z-index:900;background:transparent;" + edges[k];
     d.addEventListener("mousedown", function(e){
       if(e.button !== 0) return;
       e.preventDefault();
@@ -1997,6 +2046,8 @@ async function confirmSaveModal(){
         body:JSON.stringify({from:renameSrc, to:name})});
     } else {
       if(!state.inv.length){ $("saveMsg").textContent = "Inventory not loaded yet."; return; }
+      const existing = [...$("saveExistingSel").options].some(o=>o.value === name);
+      if(existing && !await askOk(`Overwrite the existing save "${name}"?`, "Overwrite")) return;
       const assets = {};
       for(const i of state.inv) assets[String(i.asset_id)] = i.value_typed || "";
       const combo_targets = {2:comboTargets[2], 3:comboTargets[3], 4:comboTargets[4]};
@@ -2041,13 +2092,16 @@ function appConfirm(msg, buttons){
     const back = document.createElement("div");
     back.className = "modal-back open";
     back.innerHTML =
-      `<div class="modal" style="width:auto;max-width:420px">
+      `<div class="modal" role="dialog" aria-modal="true" style="width:auto;max-width:420px">
          <p style="white-space:pre-line;margin:0">${esc(msg)}</p>
          <div class="row" style="justify-content:flex-end;margin-top:14px"></div>
        </div>`;
     const row = back.querySelector(".row");
     let done = false;
-    const finish = v => { if(done) return; done = true; back.remove(); resolve(v); };
+    const onKey = e => { if(e.key === "Escape"){ e.stopPropagation(); finish(null); } };
+    const finish = v => { if(done) return; done = true;
+      document.removeEventListener("keydown", onKey, true); back.remove(); resolve(v); };
+    document.addEventListener("keydown", onKey, true);
     for(const b of buttons){
       const el = document.createElement("button");
       el.className = "btn " + (b.cls || "btn-ghost");
@@ -2170,7 +2224,9 @@ async function autoGenerate(){
   renderReview();
   show(3);
 }
-function clearUpgrades(){
+async function clearUpgrades(){
+  const n = state.results.filter(x=>x.path==="upgrade").length;
+  if(n && !await askOk(`Discard ${n} generated upgrade trade${n===1?"":"s"}? This cannot be undone.`, "Clear")) return;
   state.wantUpgrades = false;
   state.results = state.results.filter(x=>x.path!=="upgrade");
   $("upgradeNote").textContent = "Upgrade trades cleared.";
@@ -2242,7 +2298,7 @@ function openSettings(){
   fetch("/api/config?full=1").then(r=>r.json()).then(cfg=>{
     state.settingsCfg = cfg;
     $("settingsBody").innerHTML = SET_GROUPS.map(([title, paths])=>
-      `<details><summary>${esc(title)}</summary>${paths.map(p=>{
+      `<details${title==="Credentials"?" open":""}><summary>${esc(title)}</summary>${paths.map(p=>{
         if(p==="drop_detection.price_ranges"){
           const pr = setGet(p) || {};
           const rows = Object.entries(pr).map(([k,v])=>{
@@ -2260,19 +2316,25 @@ function openSettings(){
   }).catch(()=>{ toast("Could not load settings - config unreadable."); });
 }
 function closeSettings(){ $("settingsOverlay").classList.remove("open"); }
+// Every overlay dismisses the same way: Escape, backdrop click, or its own
+// close control. warnModal needs a real answer, so Escape means cancel there.
+const MODAL_CLOSERS = {settingsOverlay: closeSettings, saveOverlay: closeSaveModal,
+  loadOverlay: closeLoadModal, targetModal: closeTargets, customModal: closeCustomTrade,
+  ddWarnModal: () => $("ddWarnModal").classList.remove("open")};
 (function(){
-  var b = $("settingsOverlay");
-  if(b) b.addEventListener("mousedown", function(e){ if(e.target === b) closeSettings(); });
-  document.addEventListener("keydown", function(e){
-    if(e.key === "Escape" && b && b.classList.contains("open")) closeSettings();
+  function closeTop(){
+    const open = document.querySelectorAll(".modal-back.open");
+    if(!open.length) return;
+    const el = open[open.length - 1];
+    if(MODAL_CLOSERS[el.id]) MODAL_CLOSERS[el.id]();
+    else if(el.id === "warnModal") answerWarning("cancel");
+  }
+  document.querySelectorAll(".modal-back").forEach(function(b){
+    b.addEventListener("mousedown", function(e){ if(e.target === b) closeTop(); });
   });
-})();
-(function(){
+  document.addEventListener("keydown", function(e){ if(e.key === "Escape") closeTop(); });
   var s = $("cSearch");
   if(s) s.addEventListener("input", function(){ clearTimeout(customTimer); customTimer = setTimeout(customSearch, 350); });
-  document.addEventListener("keydown", function(e){
-    if(e.key === "Escape" && $("customModal") && $("customModal").classList.contains("open")) closeCustomTrade();
-  });
 })();
 function editor(path, val){
   const label = esc(SET_LABELS[path] || path.split(".").pop());
@@ -2284,7 +2346,9 @@ function editor(path, val){
     const entries = Object.entries(val).filter(([k])=>k!=="schema_version");
     return entries.map(([k,v])=>editor(path?path+"."+k:k, v)).join("");
   }
-  return `<div class="setrow"><label>${label}</label><input type="text" data-path="${path}" data-kind="scalar" data-wasnum="${typeof val==="number"?1:0}" data-wasnull="${val===null?1:0}" value="${esc(String(val ?? ""))}"></div>`;
+  const secret = /cookie|secret|key|token|verification|webhook|roli_data/i.test(path);
+  const type = secret ? "password" : "text";
+  return `<div class="setrow"><label>${label}</label><input type="${type}"${secret?' autocomplete="off" spellcheck="false"':""} data-path="${path}" data-kind="scalar" data-wasnum="${typeof val==="number"?1:0}" data-wasnull="${val===null?1:0}" value="${esc(String(val ?? ""))}"></div>`;
 }
 async function saveSettings(){
   const root = JSON.parse(JSON.stringify(state.settingsCfg));
