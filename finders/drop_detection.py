@@ -23,6 +23,10 @@ from typing import Dict, List, Optional, Set, Tuple
 
 from core.config import data_dir
 
+# webui injects dual_log so finder output reaches the UI log too (not just
+# app.log); bare `log(...)` calls below resolve here at call time.
+log = print
+
 # Legacy seed locations (checked in order; first existing file wins).
 _VALUES_SEED_CANDIDATES = (
     os.path.join(
@@ -61,7 +65,7 @@ def ensure_values_file() -> str:
         candidate = os.path.abspath(candidate)
         if os.path.exists(candidate):
             shutil.copyfile(candidate, path)
-            print(f"[Drop Detection] Seeded Values.txt from: {candidate}")
+            log(f"[Drop Detection] Seeded Values.txt from: {candidate}")
             return path
     return path  # Missing everywhere; parse_values_file raises a clear error.
 
@@ -288,13 +292,13 @@ def fetch_best_prices() -> Optional[Dict[int, int]]:
     """
     global _best_prices_cache, _best_prices_ts
     if _best_prices_cache is not None:
-        print(f"[Drop Detection] Using cached best prices "
+        log(f"[Drop Detection] Using cached best prices "
               f"(age {int(time.time() - _best_prices_ts)}s)")
         return _best_prices_cache
     try:
         result = asyncio.run(_fetch_best_prices_async())
     except Exception as e:
-        print(f"[Drop Detection] ERROR: Failed to fetch best prices from Rolimons wrapper: {e}")
+        log(f"[Drop Detection] ERROR: Failed to fetch best prices from Rolimons wrapper: {e}")
         return None
     _best_prices_cache = result
     _best_prices_ts = time.time()
@@ -332,7 +336,7 @@ def apply_drop_detection(
         last_skip_reason = None
         return items
 
-    print("\n[Drop Detection] Running drop detection filter...")
+    log("\n[Drop Detection] Running drop detection filter...")
 
     # ---- Load config values ----
     drop_whitelist: Set[int] = set(dd_config.get("drop_whitelist", []))
@@ -342,7 +346,7 @@ def apply_drop_detection(
     log_path = os.path.join(data_dir(), log_file_name)
 
     if not price_ranges:
-        print("[Drop Detection] WARNING: No price_ranges defined in config. Skipping.")
+        log("[Drop Detection] WARNING: No price_ranges defined in config. Skipping.")
         last_skip_reason = "no price_ranges in config"
         return items
 
@@ -352,29 +356,29 @@ def apply_drop_detection(
         value_tiers = parse_values_file(values_path)
     except (FileNotFoundError, ValueError) as e:
         # Fatal - without tiers we cannot run any checks
-        print(f"[Drop Detection] ERROR: {e}")
-        print("[Drop Detection] Aborting drop detection. No items have been removed.")
+        log(f"[Drop Detection] ERROR: {e}")
+        log("[Drop Detection] Aborting drop detection. No items have been removed.")
         last_skip_reason = f"could not load value tiers ({e})"
         return items
 
-    print(f"[Drop Detection] Loaded {len(value_tiers)} value tiers from Values.txt.")
+    log(f"[Drop Detection] Loaded {len(value_tiers)} value tiers from Values.txt.")
 
     # ---- Fetch best prices from wrapper ----
-    print("[Drop Detection] Fetching best prices from Rolimons wrapper...")
+    log("[Drop Detection] Fetching best prices from Rolimons wrapper...")
     best_prices = fetch_best_prices()
     if best_prices is None:
-        print("[Drop Detection] Could not fetch best prices. Skipping drop detection.")
+        log("[Drop Detection] Could not fetch best prices. Skipping drop detection.")
         last_skip_reason = "best-price fetch failed"
         return items
 
-    print(f"[Drop Detection] Fetched best prices for {len(best_prices):,} items.")
+    log(f"[Drop Detection] Fetched best prices for {len(best_prices):,} items.")
     last_skip_reason = None  # checks are actually running this generation
 
     # ---- Open log file (overwrite previous run) ----
     try:
         log_file = open(log_path, "w", encoding="utf-8")
     except OSError as e:
-        print(f"[Drop Detection] WARNING: Could not open log file '{log_path}': {e}")
+        log(f"[Drop Detection] WARNING: Could not open log file '{log_path}': {e}")
         log_file = None
 
     # ---- Run checks ----
@@ -480,21 +484,21 @@ def apply_drop_detection(
         log_file.close()
 
     # ---- Summary ----
-    print(f"[Drop Detection] Complete.")
-    print(f"  Items checked:              {len(items):,}")
-    print(f"  Items dropped:              {dropped_count:,}")
+    log(f"[Drop Detection] Complete.")
+    log(f"  Items checked:              {len(items):,}")
+    log(f"  Items dropped:              {dropped_count:,}")
     if dropped_count > 0:
-        print(f"    - Due to RAP:             {dropped_rap:,}")
-        print(f"    - Due to Best Price:      {dropped_best_price:,}")
-        print(f"    - Due to Both:            {dropped_both:,}")
+        log(f"    - Due to RAP:             {dropped_rap:,}")
+        log(f"    - Due to Best Price:      {dropped_best_price:,}")
+        log(f"    - Due to Both:            {dropped_both:,}")
         if dropped_projected > 0:
-            print(f"    - Due to Projected:       {dropped_projected:,}")
-    print(f"  Drop-whitelisted (kept):    {skipped_whitelisted:,}")
-    print(f"  Above threshold (kept):     {skipped_above_threshold:,}")
-    print(f"  No previous tier (kept):    {skipped_no_tier:,}")
-    print(f"  No best price data (kept):  {skipped_no_best_price:,}")
-    print(f"  Items remaining:            {len(passed):,}")
+            log(f"    - Due to Projected:       {dropped_projected:,}")
+    log(f"  Drop-whitelisted (kept):    {skipped_whitelisted:,}")
+    log(f"  Above threshold (kept):     {skipped_above_threshold:,}")
+    log(f"  No previous tier (kept):    {skipped_no_tier:,}")
+    log(f"  No best price data (kept):  {skipped_no_best_price:,}")
+    log(f"  Items remaining:            {len(passed):,}")
     if dropped_count > 0:
-        print(f"  Dropped items logged to:    {log_path}")
+        log(f"  Dropped items logged to:    {log_path}")
 
     return passed

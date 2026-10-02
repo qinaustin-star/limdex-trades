@@ -72,11 +72,58 @@ def _queue_to_groups(entries):
                     "offer_robux": int(p.get("offer_robux") or 0),
                     "require_robux": int(p.get("require_robux") or 0),
                 })
-        except (KeyError, TypeError, ValueError):
-            print(f"[send] skipping malformed queue entry '{name}'")
+        except (KeyError, TypeError, ValueError) as e:
+            _log_line(f"[send] skipping malformed queue entry '{name}': {e}")
     return groups
 _ctx = {}  # {"client": RobloxClient, "cfg": dict, "bot": TradeBotService}
 _last_gate_instances = []  # last /api/gate fetch, for resolving ccids -> names in the export
+
+
+class _LogBuffer:
+    """Bounded UI log with stable absolute line indices.
+
+    Trimming drops the OLDEST half once MAX is hit; `base` tracks how many
+    lines were dropped so __len__ stays the absolute index of the next line -
+    failed-row `log_line` jumps and /api/log?start= keep pointing at the right
+    absolute position even after a trim."""
+
+    MAX = 20000
+
+    def __init__(self):
+        self._lines = []
+        self.base = 0  # absolute index of self._lines[0]
+
+    def append(self, msg):
+        self._lines.append(str(msg))
+        if len(self._lines) > self.MAX:
+            drop = self.MAX // 2
+            del self._lines[:drop]
+            self.base += drop
+
+    def __len__(self):
+        return self.base + len(self._lines)
+
+    def __iter__(self):
+        return iter(self._lines)
+
+    def tail(self, n):
+        return self._lines[-n:] if n > 0 else []
+
+    def from_index(self, start):
+        """(lines_from_absolute_start, actual_start) - clamps into range."""
+        i = min(max(0, start - self.base), len(self._lines))
+        return self._lines[i:], self.base + i
+
+
+def _log_line(msg):
+    """Server-side event line: UI log buffer + stdout (tees into app.log)."""
+    buf = _ctx.get("log")
+    if buf is not None:
+        buf.append(msg)
+    try:
+        print(msg)
+    except Exception:
+        pass
 
 
 def _gate_snapshot():
@@ -109,22 +156,18 @@ def _build_context(force=False):
         status = _ctx["bot"].status()
         if isinstance(status, dict) and status.get("running"):
             if not _ctx.get("_warned_swap"):
-                _ctx["log"].append("[server] credentials changed on disk but a send is running; "
-                                   "new cookie applies after it stops")
+                _log_line("[server] credentials changed on disk but a send is running; "
+                          "new cookie applies after it stops")
                 _ctx["_warned_swap"] = True
             return _ctx
         # idle -> fall through and rebuild with fresh credentials
-    from core.roblox_api import RobloxClient
-    cred = cfg["credentials"]
-    roli = cfg["rolimons"]
-    client = RobloxClient(
-        roblox_cookie=cred["roblox_cookie"],
-        opt_secret=cred["opt_secret"],
-        cloud_api_key=cred["roblox_cloud_api_key"],
-        rolimons_roli_data=roli["roli_data"],
-        rolimons_roli_verification=roli["roli_verification"],
-    )
-    log_lines = []
+    # the log buffer survives rebuilds: a rotated-cookie swap must not wipe
+    # the visible history (and threads from the old context still write to it)
+    log_lines = _ctx.get("log")
+    if log_lines is None:
+        log_lines = _LogBuffer()
+    elif _ctx:
+        _log_line("[server] credentials changed - client rebuilt with new settings")
 
     def dual_log(msg):
         s = str(msg)
@@ -134,6 +177,26 @@ def _build_context(force=False):
         except Exception:
             pass
 
+    from core.roblox_api import RobloxClient
+    cred = cfg["credentials"]
+    roli = cfg["rolimons"]
+    try:
+        client = RobloxClient(
+            roblox_cookie=cred["roblox_cookie"],
+            opt_secret=cred["opt_secret"],
+            cloud_api_key=cred["roblox_cloud_api_key"],
+            rolimons_roli_data=roli["roli_data"],
+            rolimons_roli_verification=roli["roli_verification"],
+        )
+    except Exception as e:
+        _log_line(f"[server] client build failed: {e}")
+        raise
+    # state.py's own messages (save confirmations, corruption warnings) and
+    # the finders' output join the same stream instead of printing to
+    # app.log only
+    state.log_fn = dual_log
+    drop_detection.log = dual_log
+    upgrade_finder.log = dual_log
     bot = TradeBotService(client, cfg, log_fn=dual_log)
     bot.log_ref = log_lines  # lets failed rows reference the log line index
     client.log_fn = dual_log  # roblox_api lines join the same stream
@@ -186,6 +249,11 @@ def _origin_allowed(origin):
 
 def create_app():
     app = Flask(__name__)
+    # Cap the request body. Same value the Rolimons app uses. The largest real
+    # payload here is the trade-groups/save payload at a few tens of KB, and the
+    # multi-megabyte owner caches are read from disk and never posted, so this
+    # leaves enormous headroom while still refusing a runaway body.
+    app.config["MAX_CONTENT_LENGTH"] = 26 * 1024 * 1024
 
     @app.before_request
     def _local_only():
@@ -440,12 +508,15 @@ def create_app():
             "acronym": info.get("acronym") or "",
             "value": info.get("value") or 0,
             "rap": info.get("rap") or 0,
-            "image_url": images.get(str(item_id), ""),
+            "image_url": ccid_gate.image_url(images.get(str(item_id))),
         }
 
     def _catalog_fill_images(rows, images):
-        """Resolve missing thumbnails for catalog rows and cache them back."""
-        missing = [r["id"] for r in rows if not r.get("image_url")]
+        """Resolve missing thumbnails for catalog rows and cache them back.
+        An entry past the TTL counts as missing too - its url now 403s."""
+        now = time.time()
+        stale = lambda r: (not ccid_gate.images_fresh(images.get(str(r["id"])), now))
+        missing = [r["id"] for r in rows if not r.get("image_url") or stale(r)]
         if not missing:
             return
         try:
@@ -456,9 +527,9 @@ def create_app():
         added = False
         for r in rows:
             url = got.get(str(r["id"]))
-            if url and not r.get("image_url"):
+            if url and (not r.get("image_url") or stale(r)):
                 r["image_url"] = url
-                images[str(r["id"])] = url
+                images[str(r["id"])] = {"url": url, "at": int(now)}
                 added = True
         if added:
             try:
@@ -637,9 +708,9 @@ def create_app():
                 except OSError:
                     pass
         except OSError as e:
-            ctx["log"].append(f"[export] FAILED to write {path}: {e}")
+            _log_line(f"[export] FAILED to write {path}: {e}")
             return jsonify({"error": str(e)}), 500
-        ctx["log"].append(f"[export] wrote {path}")
+        _log_line(f"[export] wrote {path}")
         return jsonify({"ok": True, "path": path})
 
     # ---- users preview ----
@@ -658,9 +729,16 @@ def create_app():
                 names_cache = json.load(fh)
         except (OSError, ValueError):
             names_cache = {}
+        # Read the real cache path (data/item caches/) via ccid_gate's constant
+        # rather than a hardcoded name. This used to open
+        # data/item_images_cache.json, a file nothing ever writes, so the users
+        # preview never saw a cached thumbnail at all.
         try:
-            with open(state.store_path("item_images_cache.json"), encoding="utf-8") as fh:
+            with open(state.store_path(ccid_gate._IMAGES_CACHE_FILE),
+                      encoding="utf-8") as fh:
                 images_cache = json.load(fh)
+            if not isinstance(images_cache, dict):
+                images_cache = {}
         except (OSError, ValueError):
             images_cache = {}
 
@@ -672,7 +750,7 @@ def create_app():
                 rows.append({
                     "id": aid, "qty": qty,
                     "name": names_cache.get(aid) or (det[0] if det else None) or aid,
-                    "image": images_cache.get(aid),
+                    "image": ccid_gate.image_url(images_cache.get(aid)),
                     "value": (det[3] if len(det) > 3 and isinstance(det[3], (int, float)) else None),
                 })
             return rows
@@ -729,7 +807,7 @@ def create_app():
                 return jsonify({"error": "already running"}), 409
             groups = _queue_to_groups(state.load_queue())
             state.save_trade_groups(groups)
-        ctx["log"].append(f"[send] queued {len(groups)} trade group(s) from the wizard queue")
+        _log_line(f"[send] queued {len(groups)} trade group(s) from the wizard queue")
         # Warn-only sanity scan: UAID-shaped ids (>1e12) are usually instance
         # ids, not catalog item ids, and poison owner-gathering. Never auto-
         # remove. Known Rolimons bundle ids can also exceed 1e12 - exempt them.
@@ -747,7 +825,7 @@ def create_app():
             if int(i) > 10**12 and str(i) not in bundle_ids
         ]
         if suspicious:
-            ctx["log"].append(
+            _log_line(
                 "[send] WARNING " + str(len(suspicious)) + " row(s) have UAID-shaped ids "
                 "(instance ids, not catalog items - Rolimons will 404 these): " + "; ".join(suspicious))
         bot.start(
@@ -773,7 +851,7 @@ def create_app():
         if ctx["bot"].status().get("running"):
             return jsonify({"error": "cannot clear while a send is running"}), 409
         state.save_sent_trades({})
-        ctx["log"].append("[send] sent_trades.json cleared")
+        _log_line("[send] sent_trades.json cleared")
         return jsonify({"ok": True})
 
     # ---- setup save files (data\saves) ----
@@ -856,11 +934,21 @@ def create_app():
     def log_tail():
         n = request.args.get("n", default=200, type=int)
         start = request.args.get("start", default=None, type=int)
-        lines = _ctx.get("log", [])
+        lines = _ctx.get("log")
+        if lines is None:
+            return jsonify({"lines": [], "total": 0})
+        if isinstance(lines, _LogBuffer):
+            if start is not None:
+                tail, real_start = lines.from_index(start)
+                return jsonify({"lines": tail, "total": len(lines),
+                                "start": real_start})
+            return jsonify({"lines": lines.tail(n), "total": len(lines)})
+        # plain-list stub (tests): absolute indices coincide with list indices
         if start is not None:
-            return jsonify({"lines": lines[start:], "total": len(lines), "start": start})
-        # n=0 means "none", not "everything" (lines[-0:] is the whole list)
-        return jsonify({"lines": lines[-n:] if n > 0 else [], "total": len(lines)})
+            return jsonify({"lines": lines[start:], "total": len(lines),
+                            "start": start})
+        return jsonify({"lines": lines[-n:] if n > 0 else [],
+                        "total": len(lines)})
 
     # ---- credential sync (Chrome extension beacon) ----
     @app.get("/api/ping")

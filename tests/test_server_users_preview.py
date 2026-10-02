@@ -82,7 +82,11 @@ class TestUsersPreview(BaseTest):
         st.store_path.side_effect = lambda p: os.path.join(self.tmp, p)
         with open(os.path.join(self.tmp, "item_names_cache.json"), "w") as f:
             json.dump({"50": "Silverthorn Antlers", "51": "Dark Minion"}, f)
-        with open(os.path.join(self.tmp, "item_images_cache.json"), "w") as f:
+        _imgdir = os.path.join(self.tmp, "item caches")
+        os.makedirs(_imgdir, exist_ok=True)
+        # This used to write data/item_images_cache.json, a file nothing reads,
+        # so the test passed against a fixture the real app ignores.
+        with open(os.path.join(_imgdir, "item_images_cache.json"), "w") as f:
             json.dump({"50": "img50"}, f)
         j = self.c.get("/api/users/preview").get_json()
         u = j["preview"][0]

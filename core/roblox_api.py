@@ -386,8 +386,15 @@ class RobloxClient:
                    f'/tradableItems?sortBy=CreationTime&sortOrder=2&limit=100')
             if cursor:
                 url += f'&cursor={cursor}'
-            response = self.roblox_session.get(url, headers={'accept': 'application/json'},
-                                                     timeout=REQUEST_TIMEOUT)
+            try:
+                response = self.roblox_session.get(url, headers={'accept': 'application/json'},
+                                                   timeout=REQUEST_TIMEOUT)
+            except Exception as e:
+                # a dead socket used to escape with no log line at all (the
+                # HTTP branch below only sees real responses) - say what died
+                self._log(f"Error fetching tradable inventory: {e}")
+                raise RuntimeError(
+                    f'tradableItems request failed for user {user_id}: {e}') from e
             if response.status_code != 200:
                 self._log(f"Error fetching tradable inventory: {response.status_code}")
                 raise RuntimeError(
@@ -646,7 +653,8 @@ class RobloxClient:
             self._log(f"Trade {trade_type} AMBIGUOUS for {target_username}: {e} "
                       f"(may have sent - will retry next run)")
             import traceback
-            traceback.print_exc()
+            for ln in traceback.format_exc().rstrip().splitlines():
+                self._log(ln)
             return False
 
     def _handle_response(self, response, payload, headers, target_username,
