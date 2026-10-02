@@ -25,6 +25,14 @@ TRADE_LOG_WINDOW = 24 * 3600  # Roblox 24h rolling trade cap window
 
 _SCHEMA_VERSION = 1
 
+# Injected by webui._build_context (dual_log) so state messages - save
+# confirmations, corruption warnings - reach the UI log, not just app.log.
+log_fn = print
+
+
+def _log(msg):
+    log_fn(msg)
+
 
 def store_path(filename):
     return os.path.join(data_dir(), filename)
@@ -37,13 +45,13 @@ def store_path(filename):
 def load_sent_trades(path=None):
     path = path or store_path(SENT_TRADES_FILE)
     if not os.path.exists(path):
-        print("Starting with empty trade history")
+        _log("Starting with empty trade history")
         return {}
     try:
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
         if not isinstance(data, dict):
-            print("Warning: sent_trades.json has unexpected format, starting fresh")
+            _log("Warning: sent_trades.json has unexpected format, starting fresh")
             return {}
         return data
     except json.JSONDecodeError as e:
@@ -53,13 +61,13 @@ def load_sent_trades(path=None):
                 with open(bak, "r", encoding="utf-8") as f:
                     data = json.load(f)
                 if isinstance(data, dict):
-                    print(f"Warning: sent_trades.json corrupted ({e}); "
-                          f"recovered {sum(len(v) for v in data.values())} "
-                          f"entries from backup")
+                    _log(f"Warning: sent_trades.json corrupted ({e}); "
+                         f"recovered {sum(len(v) for v in data.values())} "
+                         f"entries from backup")
                     return data
             except (OSError, json.JSONDecodeError) as e2:
-                print(f"Warning: sent_trades.json.bak also unreadable ({e2})")
-        print(f"Warning: could not parse sent_trades.json ({e}), starting fresh")
+                _log(f"Warning: sent_trades.json.bak also unreadable ({e2})")
+        _log(f"Warning: could not parse sent_trades.json ({e}), starting fresh")
         return {}
 
 
@@ -79,12 +87,12 @@ def save_sent_trades(sent_trades, path=None):
             except OSError:
                 pass
             total = sum(len(v) for v in sent_trades.values())
-            print(f"Successfully saved {total} trades across {len(sent_trades)} users")
+            _log(f"Successfully saved {total} trades across {len(sent_trades)} users")
             return True
         except PermissionError:
             if attempt < 2:
                 time.sleep(0.5)
-    print("Warning: failed to save sent_trades.json after 3 attempts")
+    _log("Warning: failed to save sent_trades.json after 3 attempts")
     return False
 
 
@@ -99,11 +107,11 @@ def _read_versioned(path, key, default):
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
         if not isinstance(data, dict) or key not in data:
-            print(f"Warning: {os.path.basename(path)} has unexpected format, starting fresh")
+            _log(f"Warning: {os.path.basename(path)} has unexpected format, starting fresh")
             return {key: default}
         return data
     except json.JSONDecodeError as e:
-        print(f"Warning: could not parse {os.path.basename(path)} ({e}), starting fresh")
+        _log(f"Warning: could not parse {os.path.basename(path)} ({e}), starting fresh")
         return {key: default}
 
 

@@ -487,19 +487,27 @@ class TradeBotService:
         groups = state.load_trade_groups()
         configs = {}
         for g in groups:
+            if not isinstance(g, dict):
+                self.print(f"Skipping malformed trade group (not an object): {g!r}")
+                continue
             name = str(g.get("name", "")).strip()
             if not name:
                 continue
-            offering = {int(aid): {"qty": int(qty)}
-                        for aid, qty in (g.get("offer") or {}).items()}
-            required = {int(aid): int(qty)
-                        for aid, qty in (g.get("require") or {}).items()}
-            configs[name] = {
-                "offering_items": offering,
-                "required_items": required,
-                "offering_robux": int(g.get("offer_robux", 0) or 0),
-                "required_robux": int(g.get("require_robux", 0) or 0),
-            }
+            try:
+                offering = {int(aid): {"qty": int(qty)}
+                            for aid, qty in (g.get("offer") or {}).items()}
+                required = {int(aid): int(qty)
+                            for aid, qty in (g.get("require") or {}).items()}
+                configs[name] = {
+                    "offering_items": offering,
+                    "required_items": required,
+                    "offering_robux": int(g.get("offer_robux", 0) or 0),
+                    "required_robux": int(g.get("require_robux", 0) or 0),
+                }
+            except (TypeError, ValueError) as e:
+                # a bad row used to kill the whole run inside the unguarded
+                # setup phase - skip it loudly instead
+                self.print(f"Skipping malformed trade group '{name}': {e}")
         return configs
 
     @staticmethod
@@ -1092,7 +1100,8 @@ class TradeBotService:
             return result
         except Exception as e:
             self.print(f"Trade {trade_type} exception for {target_username}: {e}")
-            traceback.print_exc()
+            for ln in traceback.format_exc().rstrip().splitlines():
+                self.print(ln)
             if status_cb: status_cb("failed", f"exception: {e}")
             return False
 
@@ -1420,7 +1429,8 @@ class TradeBotService:
                         self._stoppable_sleep(self.delay_between_users)
                 except Exception as e:
                     self.print(f"Error processing user {user_id}: {e}")
-                    traceback.print_exc()
+                    for ln in traceback.format_exc().rstrip().splitlines():
+                        self.print(ln)
                     with self._cells_lock:
                         for c in self._cells:
                             if c["user_id"] == str(user_id) and c["state"] == "active":
@@ -1440,11 +1450,12 @@ class TradeBotService:
             self.send_discord_webhook("🛑 **Bot Stopped**\nUser manually stopped the bot.")
         except Exception as e:
             self.print(f"Error in run loop: {e}")
+            for ln in traceback.format_exc().rstrip().splitlines():
+                self.print(ln)
             self._mark_remaining("stopped", "Run error")
             self._set_phase("done", f"Error: {e}")
             self.send_discord_webhook(
                 f"🚨 **Critical Error**\nAn unexpected error occurred in the main loop:\n```{str(e)}```")
-            traceback.print_exc()
 
     # ---------- background-thread wrapper ----------
     def start(self, max_trades_sent=None, dry_run=False):
@@ -1461,7 +1472,17 @@ class TradeBotService:
                 try:
                     self.run(max_trades_sent=max_trades_sent, dry_run=dry_run)
                 except Exception as e:
+                    # run() only guards the send loop; setup failures land here.
+                    # last_error alone is invisible in the log panel - write the
+                    # line AND the traceback so the death isn't silent.
                     self._status["last_error"] = str(e)
+                    self.print(f"Run failed: {e}")
+                    for ln in traceback.format_exc().rstrip().splitlines():
+                        self.print(ln)
+                    self._mark_remaining("stopped", "Run error")
+                    self._set_phase("done", f"Error: {e}")
+                    self.send_discord_webhook(
+                        f"🚨 **Critical Error**\nThe trade bot run died unexpectedly:\n```{str(e)}```")
                 finally:
                     self._status["running"] = False
 
@@ -1474,6 +1495,12 @@ class TradeBotService:
     def status(self):
         with self._cells_lock:
             out = dict(self._status, phase=self._phase, summary=self._summary)
-        out["trades_24h"] = len(state.load_trade_log())
+        # the status poll (~1/s) used to re-read (and prune-rewrite)
+        # trade_log.json every call - a 5s cache keeps the count fresh enough
+        now = time.time()
+        if now - getattr(self, "_tl_cache_ts", 0.0) > 5:
+            self._tl_cache_ts = now
+            self._tl_cache_n = len(state.load_trade_log())
+        out["trades_24h"] = getattr(self, "_tl_cache_n", 0)
         out["cap_24h"] = self.ROBLOX_24H_CAP
         return out
