@@ -41,6 +41,10 @@ REQUEST_TIMEOUT = 30
 MAX_RETRIES = 3
 RETRY_DELAY = 2
 
+# webui injects dual_log so finder output reaches the UI log too (not just
+# app.log); bare `log(...)` calls below resolve here at call time.
+log = print
+
 
 # ---------------------------------------------------------------------------
 # Value override files (data dir; source lines 98-168)
@@ -77,9 +81,9 @@ def load_custom_values(data_dir):
                     except ValueError:
                         pass
         if vals:
-            print(f"Loaded {len(vals)} custom values from custom_values.txt")
+            log(f"Loaded {len(vals)} custom values from custom_values.txt")
     except Exception as e:
-        print(f"Error loading custom values: {e}")
+        log(f"Error loading custom values: {e}")
     return vals
 
 
@@ -101,9 +105,9 @@ def load_target_values(data_dir):
                     except ValueError:
                         pass
         if vals:
-            print(f"Loaded {len(vals)} custom target values from target_values.txt")
+            log(f"Loaded {len(vals)} custom target values from target_values.txt")
     except Exception as e:
-        print(f"Error loading target values: {e}")
+        log(f"Error loading target values: {e}")
     return vals
 
 
@@ -161,7 +165,7 @@ class _Finder:
 
     def log(self, msg):
         if self.verbose:
-            print(msg)
+            log(msg)
 
     def get_item_give_value(self, item_id):
         return self.custom_values.get(item_id, self.rolimons_items[item_id]["value"])
@@ -526,22 +530,22 @@ def scan_inventory(client, user_id, rolimons_items, skipped_ccids,
         mapped_asset_id = int(target_id_str) if target_id_str else None
         if not mapped_asset_id:
             if verbose:
-                print(f"  Skipping item '{item_name}': Could not find target ID.")
+                log(f"  Skipping item '{item_name}': Could not find target ID.")
             continue
         if mapped_asset_id not in rolimons_items:
             if verbose:
-                print(f"  Skipping item '{item_name}' (ID: {mapped_asset_id}): Not found in Rolimons item data.")
+                log(f"  Skipping item '{item_name}' (ID: {mapped_asset_id}): Not found in Rolimons item data.")
             continue
 
         # iter_tradable_items yields flattened per-copy instances.
         ccid = inst.get("collectibleItemInstanceId")
         if ccid and ccid in skipped_ccids:
             if verbose:
-                print(f"  Skipping item instance (CCID: {ccid}): Excluded this session.")
+                log(f"  Skipping item instance (CCID: {ccid}): Excluded this session.")
             continue
         if inst.get("isOnHold", False) and not (ccid and ccid in hold_included):
             if verbose:
-                print(f"  Skipping item instance (CCID: {ccid}): On hold.")
+                log(f"  Skipping item instance (CCID: {ccid}): On hold.")
             continue
 
         asset_counts[mapped_asset_id] = asset_counts.get(mapped_asset_id, 0) + 1
@@ -549,7 +553,7 @@ def scan_inventory(client, user_id, rolimons_items, skipped_ccids,
     items_found = []
     for asset_id, total in asset_counts.items():
         if verbose:
-            print(f"  Item {asset_id} ({rolimons_items[asset_id]['name']}): {total} usable")
+            log(f"  Item {asset_id} ({rolimons_items[asset_id]['name']}): {total} usable")
         for _ in range(total):
             items_found.append(asset_id)
 
@@ -564,7 +568,7 @@ def generate_upgrades(client, ucfg, user_id, excluded_ccids=None, verbose=False,
     over both custom_values.txt entries and raw Rolimons values."""
     details = client.fetch_rolimons_item_details()
     if not details:
-        print("Failed to fetch Rolimons data.")
+        log("Failed to fetch Rolimons data.")
         return []
 
     rolimons_items = build_rolimons_pool(
@@ -583,7 +587,7 @@ def generate_upgrades(client, ucfg, user_id, excluded_ccids=None, verbose=False,
     inventory = scan_inventory(
         client, user_id, rolimons_items, skipped_ccids,
         hold_included=state.session_upgrade_hold_included, verbose=verbose)
-    print(f"Found {len(inventory)} eligible items in inventory.")
+    log(f"Found {len(inventory)} eligible items in inventory.")
 
     finder = _Finder(ucfg, rolimons_items, inventory,
                      custom_values, target_values)
