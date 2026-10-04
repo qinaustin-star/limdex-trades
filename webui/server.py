@@ -12,13 +12,14 @@ import time
 import threading
 from collections import Counter
 
-from flask import Flask, jsonify, request, render_template, Response, make_response
+from flask import Flask, jsonify, request, render_template, Response, make_response, send_file
 
 from core import config as core_config
 from core import state
 from gate import ccid_gate
 from finders import combo_finder, drop_detection, upgrade_finder
 from core.naming import down_name
+from core import imgcache
 from executor.trade_bot import TradeBotService
 
 _lock = threading.Lock()
@@ -949,6 +950,19 @@ def create_app():
                             "start": start})
         return jsonify({"lines": lines[-n:] if n > 0 else [],
                         "total": len(lines)})
+
+    # ---- image proxy: disk-cached CDN bytes (thumbnails send no CORS) ----
+    @app.get("/api/img")
+    def img_proxy():
+        u = request.args.get("u", "")
+        if not imgcache.allowed(u):
+            return ("bad url", 400)
+        p = imgcache.get(u)
+        if not p:
+            return ("", 502)
+        resp = send_file(p, mimetype=imgcache.sniff_mime(p))
+        resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return resp
 
     # ---- credential sync (Chrome extension beacon) ----
     @app.get("/api/ping")
