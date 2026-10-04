@@ -386,8 +386,8 @@ tr.row-excluded td { opacity:.4; }
 <main>
   <!-- STEP 1: downgrade -->
   <section class="view active" id="v1">
-    <h2>Step 1: Downgrade<span class="h2info" title="Click the items you want to trade away - target boxes appear once you pick something. Values come from Rolimons automatically."><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.01"/></svg></span></h2>
-    <div class="hint" style="margin:0 0 6px">Click a card to offer it · right-click a selected card for combo targets</div>
+    <h2>Step 1: Downgrade<span class="h2info" title="Click the items you want to trade away - target boxes appear once you pick something."><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.01"/></svg></span></h2>
+    <div class="hint" style="margin:0 0 6px">right-click a selected card for combo targets</div>
     <div class="grid" id="downCards"></div>
     <div class="row" style="margin-top:14px">
       <button class="btn btn-ghost" onclick="loadInventory({force:true}).then(renderCards)">Refresh</button>
@@ -398,7 +398,7 @@ tr.row-excluded td { opacity:.4; }
 
   <!-- STEP 2: upgrade -->
   <section class="view" id="v2">
-    <h2>Step 2: Upgrade<span class="h2info" title="Optionally type an override value per item (blank = real Rolimons value). Use the exclude button to leave an item out of UPGRADE generation this session (all its copies; resets when the app closes)."><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.01"/></svg></span></h2>
+    <h2>Step 2: Upgrade<span class="h2info" title="Optionally type an override value per item (blank = real Rolimons value). Use the exclude button to leave an item out of UPGRADE generation this session (all copies, this session only)."><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.01"/></svg></span></h2>
     <div class="row" style="margin-bottom:10px">
       <label class="hint" style="margin-bottom:0">Robux you offer
         <input id="upRobux" type="number" min="0" style="width:90px;margin-left:6px" onchange="pushUpgradeCfg()"></label>
@@ -419,7 +419,7 @@ tr.row-excluded td { opacity:.4; }
 
   <!-- STEP 3: review/edit -->
   <section class="view" id="v3">
-    <h2>Step 3: Review &amp; Edit Trades<span class="h2info" title="Remove rows you don't want, add a custom trade, rename groups inline."><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.01"/></svg></span></h2>
+    <h2>Step 3: Review &amp; Edit Trades</h2>
     <input id="reviewSearch" type="text" placeholder="Search trades..."
            oninput="filterReview()">
     <div id="reviewList"></div>
@@ -433,7 +433,7 @@ tr.row-excluded td { opacity:.4; }
 
   <!-- STEP 4: send -->
   <section class="view" id="v4">
-    <h2>Step 4: Send<span class="h2info" title="Fresh fetch of everything you own. Click a slot to toggle its session blacklist (grey = never offered this run)."><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.01"/></svg></span></h2>
+    <h2>Step 4: Send</h2>
     <div class="row" style="align-items:center;margin-bottom:12px">
       <button class="btn btn-primary" id="startBtn" onclick="startSend()">Start send</button>
       <button id="stopBtn" class="btn btn-warn" onclick="stopSend()">Stop</button>
@@ -453,7 +453,7 @@ tr.row-excluded td { opacity:.4; }
     <div class="hint" id="sendStripKey" style="margin:4px 0 8px">Session blacklist — click a card to never offer it this run (struck-through = excluded).</div>
     <div class="grid" id="sendStrip"></div>
     <div id="cardsView">
-      <div class="status-line" id="jobPhase" role="status" aria-live="off">Press Start send &mdash; candidate cards appear here.</div>
+      <div class="status-line" id="jobPhase" role="status" aria-live="off">idle</div>
       <div class="chips" id="runReport" style="display:none"></div>
       <div class="cells-grid" id="cellsGrid"></div>
     </div>
@@ -466,7 +466,7 @@ tr.row-excluded td { opacity:.4; }
 <!-- full config editor -->
 <div class="modal-back" id="settingsOverlay">
   <div class="modal" role="dialog" aria-modal="true" aria-label="Settings">
-    <h3><svg class="ico" viewBox="0 0 24 24" style="vertical-align:-2px"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg> Settings &mdash; data\config.json</h3>
+    <h3><svg class="ico" viewBox="0 0 24 24" style="vertical-align:-2px"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg> Settings</h3>
     <p class="hint">Blank credential fields are left unchanged. Lists are one entry per line.</p>
     <div id="settingsBody"></div>
     <div class="hint" id="settingsStatus"></div>
@@ -927,8 +927,8 @@ async function runCombo(){
     const n = state.results.filter(x=>x.path==="downgrade").length;
     const s = made.length>1?"s":"";
     $("comboNote").textContent = !made.length ? "No combos for these values."
-      : n>made.length ? `✓ ${made.length} new combo trade${s} — ${n} total. Open Review (step 3) to check them, then Send.`
-      : `✓ ${made.length} combo trade${s} ready. Open Review (step 3) to check, then Send.`;
+      : n>made.length ? `✓ ${made.length} new combo trade${s} — ${n} total.`
+      : `✓ ${made.length} combo trade${s} ready.`;
     
     if($("v3").classList.contains("active")) renderReview();
   } finally { genBusy = false; setGenBusy(false); }
@@ -976,7 +976,7 @@ async function runUpgrade(fromLoad=false){
 
 /* ---- review ---- */
 function noteCombo(n){ $("comboNote").textContent = n ? `Generated ${n} downgrade trade${n>1?"s":""}.` : "No combos for these values."; }
-function noteUpgrade(n){ $("upgradeNote").textContent = n ? `Generated ${n} upgrade trade${n>1?"s":""} — open Review (step 3) to check, then Send.` : "No upgrades found."; }
+function noteUpgrade(n){ $("upgradeNote").textContent = n ? `Generated ${n} upgrade trade${n>1?"s":""}.` : "No upgrades found."; }
 function pathBadge(p){
   if(p==="upgrade") return '<span class="badge-path up">Up</span>';
   if(p==="custom")  return '<span class="badge-path custom">Custom</span>';
@@ -1436,7 +1436,7 @@ async function renderJobs(){
     ? (j.summary || "Finished")
     : (j.cells.length
         ? `${phaseBase} · sent ${j.sent??0} / ${j.cells.length} candidates`
-        : (phaseBase || "Press Start send — candidate cards appear here."));
+        : (phaseBase || "idle"));
   const grid = $("cellsGrid");
   if(!j.cells.length && !done && j.phase!=="idle"){
     grid.innerHTML = "";
