@@ -203,6 +203,29 @@ def main():
                 return
             _round_corners(window)
 
+        # WebView2 occasionally opens on a blank page - the renderer navigated
+        # into a failed load or glitched on init, and nothing reaches Python so
+        # app.log stays silent. Probe the DOM once the page should be up and
+        # re-navigate if nothing rendered.
+        def _page_watchdog():
+            time.sleep(5)
+            ok = False
+            if window.events.loaded.wait(8):
+                try:
+                    ok = window.evaluate_js(
+                        "!!(document.body && document.body.children.length)")
+                except Exception:
+                    pass
+            if ok:
+                return
+            print("window opened on a blank page - reloading")
+            try:
+                window.load_url(f"http://127.0.0.1:{port}")
+            except Exception as e:
+                print("blank-page reload failed:", e)
+
+        threading.Thread(target=_page_watchdog, daemon=True).start()
+
         webview.start(_boot)
     except ImportError:
         print(f"pywebview not available - server running at http://127.0.0.1:{port}")
