@@ -613,7 +613,7 @@ const ICONS = {
   check:'<svg class="ico" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>'
 };
 const iclockSVG = '<svg class="iclock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>';
-const state = { gate:[], inv:[], results:[], queue:[], pollTimer:null, wantUpgrades:false };
+const state = { gate:[], inv:[], results:[], queue:[], pollTimer:null, wantUpgrades:false, jobsSig:null, logSig:null };
 let invError = false;
 let pendingAsset = null;
 let comboTargets = {2:"",3:"",4:""}; // last GENERATED totals (inputs clear per item)
@@ -710,7 +710,7 @@ function cardHTML(i, onclickExpr, extraClass=""){
          role="button" tabindex="0" onclick="${onclickExpr}"
          onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();${onclickExpr}}">
       <div class="cimg">
-        ${i.image_url?`<img alt="" src="${esc(i.image_url)}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:''}
+        ${i.image_url?`<img alt="" decoding="async" src="${esc(img(i.image_url))}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:''}
         <div class="ph">${ICONS.gift}</div>
         ${i.is_on_hold?`<div class="cbadge hold" title="On hold">${iclockSVG}</div>`:''}
         <div class="ckmark"><svg viewBox="0 0 12 12"><path d="M1.5 6l3 3 6-6" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
@@ -736,6 +736,13 @@ async function toggleHard(ccid, cardEl){
 /* ---- send-step strip (session hard blacklist) ---- */
 async function loadGate(force=false, quiet=false){
   if(state.gate.length && !force){ renderGrid("sendStrip"); return; }
+  // step 1/2 already fetched the same instances - reuse them instead of a
+  // second extension round-trip when landing on Send
+  if(!force && state.inv.length){
+    state.gate = state.inv;
+    renderGrid("sendStrip");
+    return;
+  }
   const list = await fetchInstances(quiet);
   if(list===null) return;
   state.gate = list;
@@ -797,7 +804,7 @@ function renderCards(){
     return `
     <div class="card ${sel?'selected':''} ${held===copies.length?'allheld':''}" data-asset="${esc(asset)}" role="button" tabindex="0" onclick="toggleSel('${esc(asset)}',this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleSel('${esc(asset)}',this)}" oncontextmenu="comboFor('${esc(asset)}');return false;">
       <div class="cimg">
-        ${first.image_url?`<img alt="" src="${esc(first.image_url)}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';" onerror="this.remove();">`:''}
+        ${first.image_url?`<img alt="" decoding="async" src="${esc(img(first.image_url))}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';" onerror="this.remove();">`:''}
         <div class="ph">${ICONS.gift}</div>
         ${badge}
         <div class="ckmark"><svg viewBox="0 0 12 12"><path d="M1.5 6l3 3 6-6" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
@@ -818,9 +825,11 @@ function toggleSel(asset, el){
   if(!selected){
     state.results = state.results.filter(r=>!(r.path==="downgrade" && String(r.base_id)===asset));
     noteCombo(state.results.filter(r=>r.path==="downgrade").length);
-    
+
   }
-  renderCards();
+  // one card shows each asset, so toggling the class on the clicked card
+  // is the whole visual update - no grid rebuild
+  el.classList.toggle("selected", selected);
   if(selected){ pendingAsset = asset; $("targetModal").classList.add("open"); }
 }
 function clearTargets(){
@@ -1080,10 +1089,10 @@ function customSyncSel(){
 }
 function customSlotHTML(id, side, idx){
   const c = customEntry(id);
-  const img = c.image_url
-    ? '<img src="'+esc(c.image_url)+'" alt="" onerror="this.classList.add(\'imgfail\')">'
+  const imgTag = c.image_url
+    ? '<img src="'+esc(img(c.image_url))+'" alt="" onerror="this.classList.add(\'imgfail\')">'
     : '<span style="color:var(--muted);font-size:20px">?</span>';
-  return '<div class="slot" title="'+esc(c.name || ("ID:"+id))+' — click to remove" onclick="customRemove(\''+side+'\','+idx+')">'+img+'</div>';
+  return '<div class="slot" title="'+esc(c.name || ("ID:"+id))+' — click to remove" onclick="customRemove(\''+side+'\','+idx+')">'+imgTag+'</div>';
 }
 function customTotals(list){
   let v = 0, r = 0;
@@ -1148,7 +1157,7 @@ function fmtVal(v){
 function searchCard(c, onclick, sel, qty, prefix){
   return `<div class="invcard ${sel?"sel":""}" id="${prefix || "sc_"}${esc(c.id)}" onclick="${onclick}">
     <div class="invimg">
-      ${c.image_url?`<img alt="" src="${esc(c.image_url)}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:""}
+      ${c.image_url?`<img alt="" decoding="async" src="${esc(img(c.image_url))}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:""}
       <div class="ph">🎲</div>
     </div>
     <div class="invname" title="${esc(c.name)}">${esc(c.name)}</div>
@@ -1323,7 +1332,7 @@ function renderUsersPreview(j){
         `<span class="muted">(${esc(fmtNum(rv))})</span></span></div>`);
     }
     const p = bV - gV;
-    out.push(`<div class="cell">${u.avatar?`<img class="avatar" src="${esc(u.avatar)}" alt="" onerror="this.remove();">`:""}`+
+    out.push(`<div class="cell">${u.avatar?`<img class="avatar" src="${esc(img(u.avatar))}" alt="" onerror="this.remove();">`:""}`+
       `<div class="cbody"><div class="uname">#${u.rank||""} ${esc(u.username)}</div>`+
       `<div class="uinfo">oldest item: ${esc(String(u.oldest_days))} days</div>${rows}`+
       (u.trades&&u.trades.length?`<div class="uinfo">give ${esc(fmtNum(gV))} · get ${esc(fmtNum(bV))} · `+
@@ -1337,7 +1346,7 @@ function renderUsersPreview(j){
 function uitemsHtml(items, robux){
   const bits = (items||[]).map(i=>{
     const v = i.value ? ` <span class="muted">· ${esc(fmtNum(i.value))}</span>` : "";
-    return `<span class="uitem">${i.image?`<img src="${esc(i.image)}" alt="" onerror="this.remove();">`:""}<span>${i.qty>1?`<b>${i.qty}×</b> `:""}${esc(i.name)}</span>${v}</span>`;
+    return `<span class="uitem">${i.image?`<img src="${esc(img(i.image))}" alt="" onerror="this.remove();">`:""}<span>${i.qty>1?`<b>${i.qty}×</b> `:""}${esc(i.name)}</span>${v}</span>`;
   }).join("") || '<span class="muted">—</span>';
   return robux ? bits + `<span class="uitem"><b>${esc(fmtNum(robux))} R$</b></span>` : bits;
 }
@@ -1407,9 +1416,15 @@ async function pollSend(){
     try{ renderWarning(await (await fetch("/api/send/jobs")).json()); }catch(e){}
     const l = await (await fetch("/api/log?n=200")).json();
     const box = $("logBox");
-    const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 50;
-    box.innerHTML = l.lines.map((ln,i)=>`<div class="logline">${esc(ln)}</div>`).join("");
-    if(nearBottom) box.scrollTop = box.scrollHeight;
+    // rebuild only when lines changed - same 200 lines repainted every
+    // second was most of the send page's churn
+    const sig = l.lines.length + "|" + (l.lines[l.lines.length-1]||"");
+    if(sig !== state.logSig){
+      state.logSig = sig;
+      const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 50;
+      box.innerHTML = l.lines.map((ln,i)=>`<div class="logline">${esc(ln)}</div>`).join("");
+      if(nearBottom) box.scrollTop = box.scrollHeight;
+    }
   }
   if(!s.running && state.pollTimer){ clearInterval(state.pollTimer); state.pollTimer=null; if(sendView==="cards") renderJobs(); }
 }
@@ -1439,9 +1454,15 @@ async function renderJobs(){
         : (phaseBase || "idle"));
   const grid = $("cellsGrid");
   if(!j.cells.length && !done && j.phase!=="idle"){
-    grid.innerHTML = "";
+    if(state.jobsSig){ state.jobsSig = null; grid.innerHTML = ""; }
     return;
   }
+  // skip the rebuild when nothing visible changed - an identical payload
+  // repainted every second re-created every avatar <img> for no reason
+  const jobsSig = JSON.stringify([j.phase, j.sent, j.cells.map(c=>
+    [c.user_id, c.state, c.trades.map(t=>t.status+(t.detail||""))])]);
+  if(jobsSig === state.jobsSig) return;
+  state.jobsSig = jobsSig;
   const cards = j.cells.map((c,i)=>{
     const av = (j.avatars||{})[c.user_id];
     const all = c.trades;
@@ -1464,7 +1485,7 @@ async function renderJobs(){
     const hint = all.length>5 ? `<div class="thint">${from+1}–${to} of ${all.length}</div>` : "";
     return `<div class="cell ${c.state}">
       <span class="rank">#${i+1}</span>
-      <div class="avatar">${av?`<img src="${esc(av)}" alt="">`:""}</div>
+      <div class="avatar">${av?`<img src="${esc(img(av))}" alt="">`:""}</div>
       <div class="cbody">
         <div class="uname">${esc(c.username)}</div>
         <div class="uinfo">oldest item: ${Number(c.oldest_days).toFixed(1)} days</div>
@@ -1535,6 +1556,12 @@ async function answerWarning(a){
 
 /* ---- utils ---- */
 function esc(s){ return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+// CDN url -> local disk-cached copy (/api/img). Foreign hosts pass
+// through untouched so it is safe to wrap every remote url.
+function img(u){
+  return /rbxcdn\.com|cdn\.discordapp\.com/.test(u||"")
+    ? "/api/img?u="+encodeURIComponent(u) : u;
+}
 function fmt(n){ return (n===null||n===undefined||n===-1||n==="-1") ? "-" : Number(n).toLocaleString(); }
 function applyTheme(){
   var p = document.documentElement.dataset.themePref || "dark";
