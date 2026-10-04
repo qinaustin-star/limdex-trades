@@ -65,6 +65,34 @@ class GetTest(unittest.TestCase):
         self.addCleanup(setattr, imgcache, "_fetcher", None)
         self.assertIsNone(imgcache.get("https://evil.com/x"))
 
+    def test_concurrent_misses_do_not_serialize(self):
+        """The fetch used to run inside the write lock, so a fresh grid
+        downloaded images one at a time (~1-2s each). Two misses on
+        different URLs must be able to be in-flight together."""
+        import threading
+        gate = threading.Event()
+        inside = threading.Barrier(2)
+        def slow_fetch(*a, **k):
+            inside.wait(5)          # deadlock if the second thread never arrives
+            gate.wait(5)
+            return _Resp()
+        imgcache._fetcher = slow_fetch
+        self.addCleanup(setattr, imgcache, "_fetcher", None)
+        urls = [CDN + "/one", CDN + "/two"]
+        results, errs = [], []
+        def go(u):
+            try:
+                results.append(imgcache.get(u))
+            except Exception as e:
+                errs.append(e)
+        ts = [threading.Thread(target=go, args=(u,)) for u in urls]
+        for t in ts: t.start()
+        gate.set()                  # both fetches started -> let them finish
+        for t in ts: t.join(10)
+        self.assertFalse(errs)
+        self.assertEqual(2, len(results))
+        self.assertTrue(all(p and os.path.exists(p) for p in results))
+
 
 class MimeTest(unittest.TestCase):
     def test_sniffs_png(self):

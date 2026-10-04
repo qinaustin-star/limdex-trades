@@ -49,14 +49,21 @@ def get(url):
     p = _path(url)
     if os.path.exists(p):
         return p
+    # The fetch stays outside the lock - one global lock serialized every
+    # cache miss, so a fresh grid downloaded images one at a time (~1-2s
+    # each). Only the write needs guarding, and os.replace makes a racing
+    # duplicate harmless anyway.
+    try:
+        r = (_fetcher or requests.get)(
+            url, headers={"User-Agent": BROWSER_UA}, timeout=15)
+        if r.status_code != 200 or not r.content:
+            return None
+    except Exception:
+        return None
     with _lock:
         if os.path.exists(p):
             return p
         try:
-            r = (_fetcher or requests.get)(
-                url, headers={"User-Agent": BROWSER_UA}, timeout=15)
-            if r.status_code != 200 or not r.content:
-                return None
             tmp = p + f".{os.getpid()}.tmp"
             with open(tmp, "wb") as f:
                 f.write(r.content)
