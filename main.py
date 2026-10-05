@@ -203,26 +203,59 @@ def main():
                 return
             _round_corners(window)
 
-        # WebView2 occasionally opens on a blank page - the renderer navigated
-        # into a failed load or glitched on init, and nothing reaches Python so
-        # app.log stays silent. Probe the DOM once the page should be up and
-        # re-navigate if nothing rendered.
+        # WebView2 occasionally opens on a blank page - the initial navigation
+        # is dropped during init, and setting Source back to the SAME url can
+        # be a no-op. Escalate: in-renderer navigation, then a cache-busted
+        # load_url, then a one-time process restart for a fresh renderer.
         def _page_watchdog():
+            base = f"http://127.0.0.1:{port}"
             time.sleep(5)
-            ok = False
-            if window.events.loaded.wait(8):
+            window.events.loaded.wait(8)
+
+            def _has_dom():
                 try:
-                    ok = window.evaluate_js(
-                        "!!(document.body && document.body.children.length)")
+                    return bool(window.evaluate_js(
+                        "!!(document.body && document.body.children.length)"))
                 except Exception:
-                    pass
-            if ok:
+                    return False
+
+            if _has_dom():
                 return
             print("window opened on a blank page - reloading")
-            try:
-                window.load_url(f"http://127.0.0.1:{port}")
+            try:  # renderer alive but native nav dropped - steer it from JS
+                window.evaluate_js(f"location.href='{base}/?blankfix=1'")
+            except Exception:
+                pass
+            time.sleep(3)
+            if _has_dom():
+                return
+            try:  # a DIFFERENT url forces WebView2 to actually navigate
+                window.load_url(f"{base}/?blankfix=2")
             except Exception as e:
                 print("blank-page reload failed:", e)
+            time.sleep(4)
+            if _has_dom():
+                return
+            try:  # for the log: is Flask even answering - renderer vs backend
+                import urllib.request
+                print("server probe: HTTP",
+                      urllib.request.urlopen(base, timeout=3).status)
+            except Exception as e:
+                print("server probe failed:", e)
+            if os.environ.get("APP_AUTORECOVERED"):
+                print("blank page persists after restart - giving up")
+                return
+            print("blank page persists - restarting the app")
+            try:
+                os.environ["APP_AUTORECOVERED"] = "1"
+                import subprocess
+                if getattr(sys, "frozen", False):
+                    subprocess.Popen([sys.executable])
+                else:
+                    subprocess.Popen([sys.executable, os.path.abspath(__file__)])
+                os._exit(0)  # release the port so the child can rebind it
+            except Exception as e:
+                print("auto-restart failed:", e)
 
         threading.Thread(target=_page_watchdog, daemon=True).start()
 
