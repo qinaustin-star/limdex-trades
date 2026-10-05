@@ -1091,7 +1091,7 @@ function cardHTML(i, onclickExpr, extraClass=""){
          onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();${onclickExpr}}"
          onclick="${onclickExpr}">
       <div class="cimg">
-        ${i.image_url?`<img alt="" decoding="async" loading="lazy" src="${esc(img(i.image_url))}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:''}
+        ${i.image_url?`<img alt="" decoding="async" src="${esc(img(i.image_url))}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:''}
         <div class="ph">${ICONS.gift}</div>
         ${i.is_on_hold?`<div class="cbadge hold" title="On hold">${iclockSVG}</div>`:''}
         <div class="ckmark"><svg viewBox="0 0 12 12"><path d="M1.5 6l3 3 6-6" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
@@ -1202,7 +1202,7 @@ function renderCards(){
     if(held) tags.push('<span class="tag held" title="'+held+' of '+copies.length+' on hold">'+held+' held</span>');
     if(filt) tags.push('<span class="tag filt" title="excluded from this run">filtered</span>');
     const plate = first.image_url
-      ? '<img alt="" decoding="async" loading="lazy" src="'+esc(img(first.image_url))+'" onerror="this.remove();">'
+      ? '<img alt="" decoding="async" src="'+esc(img(first.image_url))+'" onerror="this.remove();">'
       : '';
     return '<div class="rec '+(sel?'selected ':'')+(held===copies.length?'held ':'')+(filt?'filtered':'')+
       '" data-asset="'+esc(asset)+'" onclick="toggleSel(\''+esc(asset)+'\',this)"'+
@@ -1559,7 +1559,7 @@ function fmtVal(v){
 function searchCard(c, onclick, sel, qty, prefix){
   return `<div class="invcard ${sel?"sel":""}" id="${prefix || "sc_"}${esc(c.id)}" onclick="${onclick}">
     <div class="invimg">
-      ${c.image_url?`<img alt="" decoding="async" loading="lazy" src="${esc(img(c.image_url))}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:""}
+      ${c.image_url?`<img alt="" decoding="async" src="${esc(img(c.image_url))}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:""}
       <div class="ph">${ICONS.gift}</div>
     </div>
     <div class="invname" title="${esc(c.name)}">${esc(c.name)}</div>
