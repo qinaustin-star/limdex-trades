@@ -1961,8 +1961,24 @@ function esc(s){ return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&
 // CDN url -> local disk-cached copy (/api/img). Foreign hosts pass
 // through untouched so it is safe to wrap every remote url.
 function img(u){
-  return /rbxcdn\.com|cdn\.discordapp\.com/.test(u||"")
-    ? "/api/img?u="+encodeURIComponent(u) : u;
+  if(/rbxcdn\.com|cdn\.discordapp\.com/.test(u||"")){
+    imgWarm(u);
+    return "/api/img?u="+encodeURIComponent(u);
+  }
+  return u;
+}
+// Pre-heat the disk cache for urls the page is about to render: the server fetches
+// with a 16-wide pool (past the browser's 6-conn cap), so <img> requests
+// land on warm disk instead of cold network. Debounced per render pass.
+let _imgWarmQ = new Set(), _imgWarmT = null;
+function imgWarm(u){
+  _imgWarmQ.add(u);
+  clearTimeout(_imgWarmT);
+  _imgWarmT = setTimeout(()=>{
+    const urls = [..._imgWarmQ]; _imgWarmQ.clear();
+    fetch("/api/img/warm",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({urls})}).catch(()=>{});
+  },60);
 }
 function fmt(n){ return (n===null||n===undefined||n===-1||n==="-1") ? "-" : Number(n).toLocaleString(); }
 function applyTheme(){
