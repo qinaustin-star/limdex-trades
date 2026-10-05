@@ -26,7 +26,7 @@ class _StableTmpTestCase(unittest.TestCase):
 
 class TestSentTrades(_StableTmpTestCase):
     def test_missing_file_starts_empty_with_message(self):
-        with mock.patch("builtins.print") as p:
+        with mock.patch.object(state, "log_fn") as p:
             self.assertEqual(state.load_sent_trades(), {})
         p.assert_any_call("Starting with empty trade history")
 
@@ -39,14 +39,14 @@ class TestSentTrades(_StableTmpTestCase):
         path = state.store_path(state.SENT_TRADES_FILE)
         with open(path, "w") as f:
             f.write("{not json")
-        with mock.patch("builtins.print"):
+        with mock.patch.object(state, "log_fn"):
             self.assertEqual(state.load_sent_trades(), {})
 
     def test_non_dict_warns_and_returns_empty(self):
         path = state.store_path(state.SENT_TRADES_FILE)
         with open(path, "w") as f:
             f.write("[1, 2]")
-        with mock.patch("builtins.print"):
+        with mock.patch.object(state, "log_fn"):
             self.assertEqual(state.load_sent_trades(), {})
 
     def test_save_retries_on_permission_error_then_succeeds(self):
@@ -73,7 +73,7 @@ class TestSentTrades(_StableTmpTestCase):
         path = state.store_path(state.SENT_TRADES_FILE)
         with open(path, "w") as f:
             f.write("{not json")
-        with mock.patch("builtins.print"):
+        with mock.patch.object(state, "log_fn"):
             self.assertEqual(state.load_sent_trades(), {"1": ["a", "b"]})
 
 
@@ -103,7 +103,7 @@ class TestVersionedStores(_StableTmpTestCase):
         path = state.store_path(state.TRADE_GROUPS_FILE)
         with open(path, "w") as f:
             f.write("nope")
-        with mock.patch("builtins.print"):
+        with mock.patch.object(state, "log_fn"):
             self.assertEqual(state.load_trade_groups(), [])
 
 
