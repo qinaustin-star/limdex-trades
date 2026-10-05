@@ -93,6 +93,39 @@ class GetTest(unittest.TestCase):
         self.assertEqual(2, len(results))
         self.assertTrue(all(p and os.path.exists(p) for p in results))
 
+    def test_warm_prefetches_and_dedupes_with_get(self):
+        """warm() fills the disk cache via the pool; a get() racing it waits
+        on the same download - one CDN fetch, never two."""
+        import threading, time
+        calls, release = [], threading.Event()
+        def fetcher(*a, **k):
+            calls.append(1)
+            release.wait(5)
+            return _Resp()
+        imgcache._fetcher = fetcher
+        self.addCleanup(setattr, imgcache, "_fetcher", None)
+        imgcache.warm([CDN])
+        for _ in range(100):          # let the pool pick the task up
+            if calls:
+                break
+            time.sleep(0.01)
+        self.assertEqual(1, len(calls))
+        release.set()
+        p = imgcache.get(CDN)         # joins the in-flight download
+        self.assertTrue(p and os.path.exists(p))
+        self.assertEqual(1, len(calls))
+
+    def test_mimetype_memoized_from_write(self):
+        """Files written this session carry a real extension + memoized
+        type - serving them must not re-open the file to sniff."""
+        imgcache._fetcher = lambda *a, **k: _Resp()
+        self.addCleanup(setattr, imgcache, "_fetcher", None)
+        p = imgcache.get(CDN)
+        self.assertTrue(p.endswith(".png"))
+        with patch("core.imgcache.sniff_mime",
+                   side_effect=AssertionError("sniffed a fresh write")):
+            self.assertEqual("image/png", imgcache.mimetype(p))
+
 
 class MimeTest(unittest.TestCase):
     def test_sniffs_png(self):
