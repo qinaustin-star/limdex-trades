@@ -960,9 +960,17 @@ def create_app():
         p = imgcache.get(u)
         if not p:
             return ("", 502)
-        resp = send_file(p, mimetype=imgcache.sniff_mime(p))
+        resp = send_file(p, mimetype=imgcache.mimetype(p))
         resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         return resp
+
+    @app.post("/api/img/warm")
+    def img_warm():
+        """Pre-fill the disk cache for urls the page is about to render -
+        the pool outruns the browser's 6-connection cap."""
+        urls = (request.get_json(silent=True) or {}).get("urls") or []
+        imgcache.warm(urls[:512])
+        return ("", 204)
 
     # ---- credential sync (Chrome extension beacon) ----
     @app.get("/api/ping")
