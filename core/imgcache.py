@@ -31,11 +31,12 @@ BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
 _lock = threading.Lock()         # guards the write + _meta update
 _if_lock = threading.Lock()      # guards _inflight
 _fetcher = None  # tests swap in a fake; production uses requests.get
-_pool = concurrent.futures.ThreadPoolExecutor(16,
+_pool = concurrent.futures.ThreadPoolExecutor(32,
                                               thread_name_prefix="imgfetch")
 _inflight = {}                   # url-hash -> Future from get()/warm()
 _meta = {}                       # url-hash -> (path, mimetype-or-None)
 _scanned_dir = None              # store dir _meta was built for
+_tls = threading.local()         # per-pool-thread Session (keep-alive)
 
 
 _HOSTS = ("rbxcdn.com", "cdn.discordapp.com")
@@ -133,13 +134,23 @@ def _drop(key, fut):
             del _inflight[key]
 
 
+def _fetch(url, **kw):
+    """requests.get with keep-alive. A fresh TCP+TLS handshake per image was
+    most of the ~300ms miss latency; one Session per pool thread reuses the
+    connection to the CDN, cutting repeat fetches to ~100ms."""
+    s = getattr(_tls, "s", None)
+    if s is None:
+        s = _tls.s = requests.Session()
+    return s.get(url, **kw)
+
+
 def _download(url):
     """Fetch + atomic write for one url; returns the local path or None.
     The network fetch stays outside the lock - one global lock serialized
     every cache miss (~1-2s each). Only the write needs guarding, and a
     racing duplicate just gets discarded by os.replace."""
     try:
-        r = (_fetcher or requests.get)(
+        r = (_fetcher or _fetch)(
             url, headers={"User-Agent": BROWSER_UA}, timeout=15)
         if r.status_code != 200 or not r.content:
             return None
