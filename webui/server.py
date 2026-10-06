@@ -77,6 +77,7 @@ def _queue_to_groups(entries):
             _log_line(f"[send] skipping malformed queue entry '{name}': {e}")
     return groups
 _ctx = {}  # {"client": RobloxClient, "cfg": dict, "bot": TradeBotService}
+_ctx_lock = threading.Lock()  # rebuilds are not atomic; warmup must not race a request
 _last_gate_instances = []  # last /api/gate fetch, for resolving ccids -> names in the export
 
 
@@ -141,6 +142,11 @@ def _cred_sig(cfg):
 
 
 def _build_context(force=False):
+    with _ctx_lock:
+        return _build_context_locked(force)
+
+
+def _build_context_locked(force=False):
     """Lazily construct client + bot service from the unified config.
 
     Re-reads config.json on every call; when the credential values changed
@@ -734,18 +740,8 @@ def create_app():
                 names_cache = json.load(fh)
         except (OSError, ValueError):
             names_cache = {}
-        # Read the real cache path (data/item caches/) via ccid_gate's constant
-        # rather than a hardcoded name. This used to open
-        # data/item_images_cache.json, a file nothing ever writes, so the users
-        # preview never saw a cached thumbnail at all.
-        try:
-            with open(state.store_path(ccid_gate._IMAGES_CACHE_FILE),
-                      encoding="utf-8") as fh:
-                images_cache = json.load(fh)
-            if not isinstance(images_cache, dict):
-                images_cache = {}
-        except (OSError, ValueError):
-            images_cache = {}
+        # mtime-memoized loader - same path the catalog routes use
+        images_cache = ccid_gate.load_images_cache()
 
         def item_rows(assets):
             rows = []
@@ -1036,6 +1032,16 @@ def create_app():
                 print(f"[req] {request.method} {request.path} -> "
                       f"{resp.status_code} in {ms:.0f}ms")
         return resp
+
+    def _warm_context():
+        # First request otherwise pays: client build (CSRF round-trip) +
+        # the ~400ms Rolimons item-details fetch. Failures are silent -
+        # the real request retries and reports the error itself.
+        try:
+            _build_context()["client"].fetch_rolimons_item_details()
+        except Exception:
+            pass
+    threading.Thread(target=_warm_context, daemon=True).start()
 
     return app
 

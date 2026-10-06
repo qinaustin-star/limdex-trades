@@ -58,16 +58,29 @@ def load_images_cache():
     return _load_images_cache()
 
 
+_load_memo = (None, None)  # (mtime, data) - skip re-parsing ~1MB per request
+
+
 def _load_images_cache():
     """Persistent thumbnail cache. Stored as {str(asset_id): {url, at}};
-    corrupt/missing file silently starts empty."""
+    corrupt/missing file silently starts empty. Memoized by file mtime."""
+    global _load_memo
+    try:
+        mtime = os.path.getmtime(state.store_path(_IMAGES_CACHE_FILE))
+    except OSError:
+        return {}  # never memoize absence - a file created mid-session must be seen
+    if _load_memo[0] == mtime:
+        return _load_memo[1]
     try:
         with open(state.store_path(_IMAGES_CACHE_FILE), "r",
                   encoding="utf-8") as f:
             data = json.load(f)
-        return data if isinstance(data, dict) else {}
+        if not isinstance(data, dict):
+            data = {}
     except (OSError, json.JSONDecodeError):
-        return {}
+        data = {}
+    _load_memo = (mtime, data)
+    return data
 
 
 def _save_images_cache(cache):
