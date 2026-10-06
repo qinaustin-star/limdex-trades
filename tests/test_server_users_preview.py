@@ -30,6 +30,7 @@ class _Bot:
 class BaseTest(unittest.TestCase):
     def setUp(self):
         srv._ctx.clear()
+        srv.ccid_gate._load_memo = (None, None)
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.p = mock.patch.object(core_config, "ensure_ready", lambda: _cfg())
@@ -56,9 +57,12 @@ class BaseTest(unittest.TestCase):
 
     def _state(self):
         st = mock.MagicMock()
-        p = mock.patch.object(srv, "state", st)
-        p.start()
-        self.addCleanup(p.stop)
+        # ccid_gate holds its own `state` import - the preview's image cache
+        # loads through it, so both module refs need the same mock
+        for mod in (srv, srv.ccid_gate):
+            p = mock.patch.object(mod, "state", st)
+            p.start()
+            self.addCleanup(p.stop)
         return st
 
 
