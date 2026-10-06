@@ -37,8 +37,8 @@ class CachePathTest(unittest.TestCase):
             'state.store_path("item_images_cache.json")', src,
             "the users preview still reads a path nothing writes")
         self.assertIn(
-            "ccid_gate._IMAGES_CACHE_FILE", src,
-            "the preview should resolve the cache path from ccid_gate")
+            "ccid_gate.load_images_cache", src,
+            "the preview should resolve the cache via ccid_gate's loader")
 
     def test_declared_cache_path(self):
         from gate import ccid_gate
