@@ -12,7 +12,7 @@ import time
 import threading
 from collections import Counter
 
-from flask import Flask, jsonify, request, render_template, Response, make_response, send_file
+from flask import Flask, g, jsonify, request, render_template, Response, make_response, send_file
 
 from core import config as core_config
 from core import state
@@ -255,6 +255,10 @@ def create_app():
     # multi-megabyte owner caches are read from disk and never posted, so this
     # leaves enormous headroom while still refusing a runaway body.
     app.config["MAX_CONTENT_LENGTH"] = 26 * 1024 * 1024
+
+    @app.before_request
+    def _req_timer():
+        g._req_t0 = time.perf_counter()
 
     @app.before_request
     def _local_only():
@@ -1022,6 +1026,16 @@ def create_app():
             if updated:
                 core_config.save_config(cfg)
         return jsonify({"ok": True, "updated": updated})
+
+    @app.after_request
+    def _slow_req_log(resp):
+        t0 = getattr(g, "_req_t0", None)
+        if t0 is not None:
+            ms = (time.perf_counter() - t0) * 1000
+            if ms >= 250:  # slow requests only - /api/img hits would flood the log
+                print(f"[req] {request.method} {request.path} -> "
+                      f"{resp.status_code} in {ms:.0f}ms")
+        return resp
 
     return app
 
