@@ -117,6 +117,31 @@ def _round_corners(window, radius=12):
         pass
 
 
+def _enable_taskbar_min(window):
+    """FormBorderStyle.None strips WS_MINIMIZEBOX/WS_SYSMENU - the taskbar
+    then can't minimize the window. OR the bits back in; on a borderless
+    window they draw no chrome. Runs on the GUI thread."""
+    def run():
+        try:
+            u32 = ctypes.windll.user32
+            hwnd = _hwnd(window)
+            style = u32.GetWindowLongW(hwnd, -16)  # GWL_STYLE
+            u32.SetWindowLongW(hwnd, -16, style | 0x80000 | 0x20000 | 0x10000)
+            # SWP_FRAMECHANGED|NOMOVE|NOSIZE|NOZORDER - re-read the style
+            u32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x0020 | 0x0001 | 0x0002 | 0x0004)
+        except Exception:
+            pass
+    try:
+        form = window.native
+        from System import Action
+        if form.InvokeRequired:
+            form.Invoke(Action(run))
+        else:
+            run()
+    except Exception:
+        run()
+
+
 def _native_loop(window, hit):
     """Hand off to Windows' own move/resize loop - smooth, unlike a JS drag.
     Runs on the GUI thread via form.Invoke: the js_api bridge calls us on a
@@ -247,6 +272,7 @@ def main():
         def _boot():
             if not _wait_for_native(window):
                 return
+            _enable_taskbar_min(window)
             _round_corners(window)
 
         # WebView2 occasionally opens on a blank page - the initial navigation
