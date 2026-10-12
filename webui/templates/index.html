@@ -449,8 +449,6 @@ tr.row-excluded td { opacity:.4; }
     <div class="row" style="align-items:center;margin-bottom:12px">
       <button class="btn btn-primary" id="startBtn" onclick="startSend()">Start send</button>
       <button id="stopBtn" class="btn btn-warn" onclick="stopSend()">Stop</button>
-      <label class="hint" style="margin-bottom:0;margin-left:6px">
-        <input id="dryRun" type="checkbox" title="Run the whole pipeline without firing real offers — fills the Users view and cell statuses with what WOULD have sent"> Dry run</label>
       <label class="hint" style="margin-bottom:0;margin-left:6px">Max trades / run
         <input id="capInput" type="number" min="1" style="width:80px;margin-left:6px;height:32px;padding:0 8px" placeholder="no limit" title="Leave blank for no per-run cap" onchange="pushCapCfg()"></label>
       <label class="hint" style="margin-bottom:0;margin-left:6px">
@@ -1411,7 +1409,7 @@ async function renderQueuePeek(){
 
 async function startSend(){
   await pushCapCfg();
-  const dry = $("dryRun").checked;
+  const dry = localStorage.getItem("tb_dry") === "1"; // dev flag: localStorage.tb_dry="1"
   // Recap before the sender fires real trades — nothing else says the size.
   const n = state.queue.length;
   let gV = 0;
