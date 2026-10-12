@@ -537,10 +537,16 @@ tr.row-excluded td { opacity:.4; }
       display:flex; flex-direction:column; text-align:left; color:inherit; font:inherit; }
     .card:hover{ border-color:var(--line-strong); }
     .card.selected{ border-color:var(--zone-9); box-shadow:inset 0 0 0 1px var(--zone-9); }
-    .card.excluded{ background:var(--sunken); }
+    .card.excluded{ background:var(--sunken); border-color:var(--fail); box-shadow:none; }
     /* strikethrough already says "excluded" — an empty square reads "unchecked" */
     .card.excluded .ckmark{ display:none; }
+    .card.excluded .cimg img{ filter:saturate(.15) brightness(.65); }
+    .card.excluded .cimg .ph{ opacity:.35; }
     .card.excluded .cname,.card.excluded .crow{ color:var(--text-dim); text-decoration:line-through; }
+    .xmark{ position:absolute; top:4px; right:4px; z-index:2; width:15px; height:15px;
+      border-radius:50%; background:var(--fail); display:none; align-items:center; justify-content:center; }
+    .xmark svg{ width:8px; height:8px; }
+    .card.excluded .xmark{ display:flex; }
     .card.allheld .cimg{ opacity:.45; }
     .cbadge{ position:absolute; top:4px; left:4px; z-index:2; background:var(--card);
       border:1px solid var(--line-strong); color:var(--text-dim);
@@ -829,11 +835,11 @@ tr.row-excluded td { opacity:.4; }
         <button id="vtUsers" onclick="setSendView('users')">Users</button>
       </div>
     </div>
-    <div class="status-line" id="sendStatus" role="status" aria-live="off">idle</div>
+    <div class="status-line" id="sendStatus" role="status" aria-live="polite">idle</div>
     <div class="grid" id="sendStrip"></div>
     <div class="hint" id="sendStripKey" style="margin:4px 0 8px">Session blacklist — click a card to never offer it this run (struck-through = excluded).</div>
     <div id="cardsView">
-      <div class="status-line" id="jobPhase" role="status" aria-live="off">idle</div>
+      <div class="status-line" id="jobPhase" role="status" aria-live="polite">idle</div>
       <div class="chips" id="runReport" style="display:none"></div>
       <div class="cells-grid" id="cellsGrid"></div>
     </div>
@@ -944,7 +950,7 @@ tr.row-excluded td { opacity:.4; }
     <h3 id="warnTitle">Startup warning</h3>
     <div class="field" id="warnBody" style="color:var(--muted);font-size:13px;line-height:1.6"></div>
     <div class="row" style="justify-content:flex-end;margin:0">
-      <button class="btn" onclick="answerWarning('cancel')">Cancel</button>
+      <button class="btn btn-ghost" onclick="answerWarning('cancel')">Cancel</button>
       <button class="btn btn-ghost" id="warnWaitBtn" onclick="answerWarning('wait')">Wait it out</button>
       <button class="btn btn-ok" id="warnCapBtn" style="display:none" onclick="capFitAnswer()"></button>
       <button class="btn btn-ok" onclick="answerWarning('proceed')">Start anyway</button>
@@ -1095,6 +1101,7 @@ function cardHTML(i, onclickExpr, extraClass=""){
         <div class="ph">${ICONS.gift}</div>
         ${i.is_on_hold?`<div class="cbadge hold" title="On hold">${iclockSVG}</div>`:''}
         <div class="ckmark"><svg viewBox="0 0 12 12"><path d="M1.5 6l3 3 6-6" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div class="xmark"><svg viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="white" stroke-width="2" fill="none" stroke-linecap="round"/></svg></div>
       </div>
       <div class="cbody">
         <div class="cname" title="${esc(i.name)}">${esc(i.name)}</div>
@@ -1112,6 +1119,7 @@ async function toggleHard(ccid, cardEl){
     if(!r.ok){ toast(`Blacklist update failed (HTTP ${r.status}) - card left unchanged.`); return; }
   } catch(e){ return; }
   cardEl.classList.toggle("excluded",excluded);
+  cardEl.setAttribute("aria-pressed", excluded ? "true" : "false");
 }
 
 /* ---- send-step strip (session hard blacklist) ---- */
@@ -1405,7 +1413,7 @@ function renderReview(){
     <div class="trade-row">
       <span class="tline">${i+1}.</span>
       ${pathBadge(t.path)}
-      <input class="rn" type="text" value="${esc(t.group_name)}"
+      <input class="rn" type="text" value="${esc(t.group_name)}" aria-label="Trade ${i + 1} name" title="Rename this trade"
         oninput="state.results[${i}].group_name=this.value">
       <div class="tdetail">${esc(t.detail)}</div>
       <button class="btn btn-ghost btn-x" title="Remove this trade" onclick="state.results.splice(${i},1);renderReview()">${ICONS.x}</button>
@@ -1754,7 +1762,10 @@ function uitemsHtml(items, robux){
 }
 const ST_LABEL = {queued:"Queued", sending:"Sending…", retry:"Retrying", sent:"Sent ✓",
                   dryrun:"[DRY] would send", skipped:"Skipped", failed:"Failed", dim:"—"};
+// The staged queue answers "what will actually fire" - synced from the
+// server's persisted queue so a restored run shows up too.
 async function startSend(){
+  const dry = localStorage.getItem("tb_dry") === "1"; // dev flag: localStorage.tb_dry="1"
   // Recap before the sender fires real trades — nothing else says the size.
   const n = state.queue.length;
   let gV = 0;
@@ -1767,12 +1778,12 @@ async function startSend(){
     gV += p.offer_robux || 0;
   }
   const recap = n
-    ? `Send ${n} queued trade${n===1?"":"s"}?\nYou give about ${fmtNum(gV)} value in total.`
-    : "Start the sender?\nThe staged queue looks empty - generate trades first unless you know a saved run is queued.";
-  if(!await askOk(recap, "Start send")) return;
+    ? `${dry ? "DRY RUN — " : ""}Send ${n} queued trade${n===1?"":"s"}?\nYou give about ${fmtNum(gV)} value in total.${dry ? "\nNo real offers will be sent." : ""}`
+    : `Start the sender${dry ? " (dry run)" : ""}?\nThe staged queue looks empty - generate trades first unless you know a saved run is queued.`;
+  if(!await askOk(recap, dry ? "Dry run" : "Start send")) return;
   await pushCapCfg();
   const r = await fetch("/api/send/start",{method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({})});
+    body:JSON.stringify({dry_run: dry})});
   if(!r.ok){ setSendStatus("Start failed: "+((await r.json()).error||"unknown error"), "err"); }
   // poll regardless: a 409 "already running" still needs a live view (reload adoption)
   if(!state.pollTimer) state.pollTimer = setInterval(pollSend, 1000);
