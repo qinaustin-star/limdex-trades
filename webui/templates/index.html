@@ -208,12 +208,6 @@
     .card.excluded .xmark { opacity:1; transform:scale(1); }
     .card.selected { border-color:var(--accent); box-shadow:0 0 0 2px var(--accent); }
     .card.selected .ckmark { opacity:1; transform:scale(1); }
-    /* combo targets gear: only on a selected card, bottom-left (free corner) */
-    .combo-gear { position:absolute; bottom:6px; left:6px; width:22px; height:22px; border-radius:50%;
-      border:1px solid var(--border); background:var(--card); color:var(--muted); font-size:12px; line-height:1;
-      display:none; align-items:center; justify-content:center; cursor:pointer; padding:0; }
-    .combo-gear:hover { color:var(--text); border-color:var(--muted); }
-    .card.selected .combo-gear { display:flex; }
 .xbtn { width:34px; padding:2px 0; text-align:center; line-height:1.2; }
 tr.row-excluded td { opacity:.4; }
     .cbody { padding:9px 10px 10px; }
@@ -451,6 +445,8 @@ tr.row-excluded td { opacity:.4; }
       <button id="stopBtn" class="btn btn-warn" onclick="stopSend()">Stop</button>
       <label class="hint" style="margin-bottom:0;margin-left:6px">Max trades / run
         <input id="capInput" type="number" min="1" style="width:80px;margin-left:6px;height:32px;padding:0 8px" placeholder="no limit" title="Leave blank for no per-run cap" onchange="pushCapCfg()"></label>
+      <button class="btn btn-ghost" style="padding:8px 10px" onclick="exportDrops()">Export drops/excluded</button>
+      <button class="btn btn-ghost" style="padding:8px 10px" onclick="clearSentTrades()" title="Empty sent_trades.json (stale trade set)">Delete sent history</button>
       <label class="hint" style="margin-bottom:0;margin-left:6px">
         <input id="capFromFile" type="checkbox" onchange="pushCapCfg()"> Count history towards the cap</label>
       <div class="viewtoggle" style="margin-left:auto">
@@ -460,10 +456,6 @@ tr.row-excluded td { opacity:.4; }
       </div>
     </div>
     <div class="status-line" id="sendStatus" role="status" aria-live="polite">idle</div>
-    <details id="queuePeek" style="margin:4px 0 8px">
-      <summary style="cursor:pointer">Staged queue — <b id="queuePeekN">0</b> trade(s) will send <span class="hint" id="queuePeekSum"></span></summary>
-      <div id="queuePeekList" style="margin-top:8px"></div>
-    </details>
     <div class="hint" id="sendStripKey" style="margin:4px 0 8px">Session blacklist — click a card to never offer it this run (struck-through = excluded).</div>
     <div class="grid" id="sendStrip"></div>
     <div id="cardsView">
@@ -474,9 +466,6 @@ tr.row-excluded td { opacity:.4; }
     <div class="logbox" id="logBox" style="display:none"></div>
     <div class="cells-grid" id="usersView" style="display:none"></div>
     <div class="nav"><button class="btn btn-ghost" onclick="show(1)">Restart wizard</button>
-      <span style="margin-left:auto"></span>
-      <button class="btn btn-ghost" style="padding:8px 10px" onclick="exportDrops()">Export drops/excluded</button>
-      <button class="btn btn-ghost" style="padding:8px 10px" onclick="clearSentTrades()" title="Empty sent_trades.json (stale trade set)">Delete sent history</button>
     </div>
   </section>
 </main>
@@ -660,7 +649,7 @@ function show(n){
   if(n===2){ loadInventory().then(renderInv); syncQuickSettings(); }
   if(n===3) renderReview();
   // adopt a running send when landing on step 4 (e.g. after a reload)
-  if(n===4){ loadGate(); renderQueuePeek(); syncQuickSettings(); if(!state.pollTimer) state.pollTimer = setInterval(pollSend, 1000); pollSend(); }
+  if(n===4){ loadGate(); syncQuickSettings(); if(!state.pollTimer) state.pollTimer = setInterval(pollSend, 1000); pollSend(); }
 }
 
 /* ---- quick settings (edit right before generate/send; live config) ---- */
@@ -827,7 +816,6 @@ function renderCards(){
         <div class="ph">${ICONS.gift}</div>
         ${badge}
         <div class="ckmark"><svg viewBox="0 0 12 12"><path d="M1.5 6l3 3 6-6" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-        <button class="combo-gear" type="button" title="Set combo targets for this item" aria-label="Set combo targets for ${esc(first.name)}" onclick="event.stopPropagation();comboFor('${esc(asset)}')">⚙</button>
       </div>
       <div class="cbody">
         <div class="cname" title="${esc(first.name)}">${esc(first.name)}</div>
@@ -850,8 +838,7 @@ function toggleSel(asset, el){
   // one card shows each asset, so toggling the class on the clicked card
   // is the whole visual update - no grid rebuild
   el.classList.toggle("selected", selected);
-  // no modal on click: selecting is just selecting. Combo targets open from
-  // the gear on the selected card (or a right-click), never by ambush.
+  if(selected){ pendingAsset = asset; $("targetModal").classList.add("open"); }
 }
 function clearTargets(){
   $("t2").value = ""; $("t3").value = ""; $("t4").value = "";
@@ -1376,37 +1363,6 @@ const ST_LABEL = {queued:"Queued", sending:"Sending…", retry:"Retrying", sent:
 
 // The staged queue answers "what will actually fire" - synced from the
 // server's persisted queue so a restored run shows up too.
-async function renderQueuePeek(){
-  try{
-    const r = await fetch("/api/queue");
-    if(r.ok){
-      const d = await r.json();
-      if(Array.isArray(d.queue)) state.queue = d.queue;
-    }
-  }catch(e){}
-  const q = state.queue;
-  $("queuePeekN").textContent = q.length;
-  let gV = 0;
-  $("queuePeekList").innerHTML = q.map((t, i)=>{
-    const p = t.payload || {};
-    const off = p.offer || {}, req = p.require || {};
-    const oN = Object.values(off).reduce((s, n)=> s + (Number(n) || 0), 0);
-    const rN = Object.values(req).reduce((s, n)=> s + (Number(n) || 0), 0);
-    const oR = Number(p.offer_robux) || 0, rR = Number(p.require_robux) || 0;
-    let oV = 0;
-    for(const [id, qty] of Object.entries(off)){
-      const c = state.inv.find(x=>String(x.asset_id) === String(id));
-      oV += ((c && (c.value || c.rap)) || 0) * (qty || 1);
-    }
-    gV += oV + oR;
-    return `<div class="trow"><span class="tline">${i + 1}.</span>` +
-      `<span class="tdesc"><b>${esc(t.group_name || t.name || ("trade " + (i + 1)))}</b> — ` +
-      `give ${oN} item(s)${oR ? " + " + fmtNum(oR) + " R$" : ""} · ` +
-      `get ${rN} item(s)${rR ? " + " + fmtNum(rR) + " R$" : ""}</span></div>`;
-  }).join("") || '<div class="hint">Nothing staged — queue trades from Review.</div>';
-  $("queuePeekSum").textContent = q.length ? `· you give ≈ ${fmtNum(gV)}` : "";
-}
-
 async function startSend(){
   await pushCapCfg();
   const dry = localStorage.getItem("tb_dry") === "1"; // dev flag: localStorage.tb_dry="1"
