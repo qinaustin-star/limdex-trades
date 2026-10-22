@@ -75,6 +75,15 @@ class TradeBotService:
         self._modal = None        # pending UI warning popup (see _open_modal)
         self._report = []         # per-group run report (built at phase=done)
 
+        # live Discord status: one webhook message, edited in place as the
+        # run progresses instead of a new message per milestone
+        self._live_msg_id = None
+        self._live_last = 0.0     # last webhook write (rate-limit throttle)
+        self._live_title = ""
+        self._live_desc = ""
+        self._live_color = 0x3498DB
+        self._live_candidates = 0
+
     # ---------- startup warning popup (8h hold/cap warnings) ----------
     def _open_modal(self, kind, hold_wait_min=None, cap_wait_min=None,
                     cap_fit=None):
@@ -481,6 +490,49 @@ class TradeBotService:
                 self.client.send_discord_webhook(self.discord_webhook_url, content)
             except Exception as e:
                 self.print(f"Discord webhook failed: {e}")
+
+    def _live_payload(self):
+        fields = []
+        if self._live_candidates:
+            fields.append({"name": "Candidates",
+                           "value": str(self._live_candidates), "inline": True})
+        fields.append({"name": "Trades sent",
+                       "value": str(self._status.get("trades_sent", 0)),
+                       "inline": True})
+        return {"embeds": [{"title": self._live_title,
+                            "description": self._live_desc,
+                            "color": self._live_color,
+                            "fields": fields,
+                            "footer": {"text": "Roblox Trade Bot"}}]}
+
+    def live_webhook(self, title=None, desc=None, color=None, force=False):
+        """One Discord message that edits itself as the run progresses.
+        Milestones rewrite the embed instead of stacking messages; non-forced
+        calls are throttled so a send burst can't hit webhook rate limits."""
+        if title is not None:
+            self._live_title, self._live_desc, self._live_color = \
+                title, desc or "", color
+        if not self.discord_webhook_url:
+            return
+        now = time.time()
+        if not force and now - self._live_last < 4:
+            return
+        # throttle failed attempts too, else a dead URL retried every send
+        self._live_last = now
+        try:
+            payload = self._live_payload()
+            if self._live_msg_id is None:
+                self._live_msg_id = self.client.create_discord_message(
+                    self.discord_webhook_url,
+                    dict(payload, username="Roblox Trade Bot"))
+            else:
+                self.client.edit_discord_message(
+                    self.discord_webhook_url, self._live_msg_id, payload)
+        except Exception as e:
+            # message gone (deleted in Discord?) - recreate on next update
+            if getattr(getattr(e, "response", None), "status_code", None) == 404:
+                self._live_msg_id = None
+            self.print(f"Discord webhook failed: {e}")
 
     # ---------- local groups -> trade types ----------
     def load_local_groups(self):
@@ -1142,7 +1194,11 @@ class TradeBotService:
         # copies, previous runs) must not leak into this run's export
         state.session_upgrade_ccids.clear()
         state.session_hard_ccids.clear()
-        self.send_discord_webhook("🚀 **Trade Bot Started**\nInitializing run...")
+        # fresh run = a fresh live message (the old one stays as history)
+        self._live_msg_id = None
+        self._live_last = 0.0
+        self.live_webhook("Trade Bot Started", "Initializing run…",
+                          0x3498DB, force=True)
 
         self.your_user_id = self.client.get_user_id()
         if not self.your_user_id:
@@ -1233,7 +1289,10 @@ class TradeBotService:
             ordered_ids = [str(u) for u, _ in global_user_priority]
             if ordered_ids:
                 self._avatar_prefetch(ordered_ids)  # first chunk (<=100), rest roll in later
-            self.send_discord_webhook(f"✅ **Candidates Found**\nFound {total_candidates} users to process.")
+            self._live_candidates = total_candidates
+            self.live_webhook("Trade Bot Running",
+                              f"Found {total_candidates} users to process.",
+                              0x3498DB, force=True)
 
             cap_wait = 0.0
             if auto:
@@ -1322,9 +1381,11 @@ class TradeBotService:
                         if c is not None and total_sent_this_run + sent_base >= c:
                             self._mark_remaining("dim", "Cap reached")
                             self._set_phase("done", f"Cap reached ({sent_base + total_sent_this_run}/{c})")
-                            self.send_discord_webhook(
-                                f"🛑 **Trade Cap Reached**\nSent {sent_base + total_sent_this_run} trades "
-                                f"(limit: {c}). Bot stopping.")
+                            self.live_webhook(
+                                "Trade Cap Reached",
+                                f"Sent {sent_base + total_sent_this_run} trades "
+                                f"(limit: {c}). Bot stopping.",
+                                0xF1C40F, force=True)
                             return
                         if self.only_one_trade_per_tradegroup:
                             current_group, _ = parse_trade_group(trade_type_name)
@@ -1356,15 +1417,18 @@ class TradeBotService:
                                           "would send this trade" if dry_run else "")
                                 total_sent_this_run += 1
                                 self._status["trades_sent"] = total_sent_this_run
+                                self.live_webhook()
                                 consecutive_too_many_requests = 0
                                 c = cap()
                                 if c is not None and total_sent_this_run + sent_base >= c:
                                     self.print(f"\nReached max trades limit ({c}). Stopping trade bot.")
                                     self._mark_remaining("dim", "Cap reached")
                                     self._set_phase("done", f"Cap reached ({sent_base + total_sent_this_run}/{c})")
-                                    self.send_discord_webhook(
-                                        f"🛑 **Trade Cap Reached**\nSent {sent_base + total_sent_this_run} trades "
-                                        f"(limit: {c}). Bot stopping.")
+                                    self.live_webhook(
+                                        "Trade Cap Reached",
+                                        f"Sent {sent_base + total_sent_this_run} trades "
+                                        f"(limit: {c}). Bot stopping.",
+                                        0xF1C40F, force=True)
                                     return
                                 if self.only_one_trade_per_tradegroup:
                                     current_group, _ = parse_trade_group(trade_type_name)
@@ -1401,6 +1465,8 @@ class TradeBotService:
                                 if trade_result is True:
                                     status_cb("sent")
                                     total_sent_this_run += 1
+                                    self._status["trades_sent"] = total_sent_this_run
+                                    self.live_webhook()
                                     consecutive_too_many_requests = 0
                                     c = cap()
                                     if c is not None and total_sent_this_run + sent_base >= c:
@@ -1416,8 +1482,10 @@ class TradeBotService:
                                 self.print(f"\nRoblox trade limit reached for {username}. Stopping run.")
                                 self._mark_remaining("dim", "Trade limit reached")
                                 self._set_phase("done", "Stopped: Roblox trade limit reached")
-                                self.send_discord_webhook(
-                                    "🛑 **Roblox Trade Limit Reached**\nDaily cap hit - run stopping.")
+                                self.live_webhook(
+                                    "Roblox Trade Limit Reached",
+                                    "Daily cap hit — run stopping.",
+                                    0xED4245, force=True)
                             if self._stop_event.is_set():
                                 break
                             self._stoppable_sleep(self.delay_between_trade_types)
@@ -1440,22 +1508,27 @@ class TradeBotService:
             self.print("\nFinished processing all users.")
             if self._phase != "done":
                 self._set_phase("done", f"Done · sent {total_sent_this_run}")
-            self.send_discord_webhook(
-                f"🏁 **Run Finished**\nProcessed all {len(global_user_priority)} candidates.\n"
-                f"Total trades sent: {total_sent_this_run}")
+            self.live_webhook(
+                "Run Finished",
+                f"Processed all {len(global_user_priority)} candidates.\n"
+                f"Total trades sent: {total_sent_this_run}",
+                0x57F287, force=True)
         except KeyboardInterrupt:
             self.print("\nBot stopped by user.")
             self._mark_remaining("stopped", "Stopped")
             self._set_phase("done", "Stopped by user")
-            self.send_discord_webhook("🛑 **Bot Stopped**\nUser manually stopped the bot.")
+            self.live_webhook("Bot Stopped", "Stopped manually.",
+                              0x99AAB5, force=True)
         except Exception as e:
             self.print(f"Error in run loop: {e}")
             for ln in traceback.format_exc().rstrip().splitlines():
                 self.print(ln)
             self._mark_remaining("stopped", "Run error")
             self._set_phase("done", f"Error: {e}")
-            self.send_discord_webhook(
-                f"🚨 **Critical Error**\nAn unexpected error occurred in the main loop:\n```{str(e)}```")
+            self.live_webhook(
+                "Critical Error",
+                f"Unexpected error in the main loop:\n```{str(e)}```",
+                0xED4245, force=True)
 
     # ---------- background-thread wrapper ----------
     def start(self, max_trades_sent=None, dry_run=False):
@@ -1481,8 +1554,10 @@ class TradeBotService:
                         self.print(ln)
                     self._mark_remaining("stopped", "Run error")
                     self._set_phase("done", f"Error: {e}")
-                    self.send_discord_webhook(
-                        f"🚨 **Critical Error**\nThe trade bot run died unexpectedly:\n```{str(e)}```")
+                    self.live_webhook(
+                        "Critical Error",
+                        f"The trade bot run died unexpectedly:\n```{str(e)}```",
+                        0xED4245, force=True)
                 finally:
                     self._status["running"] = False
 
