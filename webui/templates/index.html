@@ -160,7 +160,7 @@
     #customModal .invname { font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     #customModal .invmeta { font-size:11px; color:var(--dim); }
     @media(max-width:900px){ #customModal .catgrid { grid-template-columns:repeat(4,1fr); } }
-    input[type=text],input[type=number],select {
+    input[type=text],input[type=number],input[type=password],select {
       background:var(--card); border:1px solid var(--border); color:var(--text);
       font-family:var(--mono); font-size:13px; padding:8px 12px; border-radius:8px; outline:none; }
     input:focus,select:focus { border-color:var(--accent); }
@@ -340,7 +340,7 @@ tr.row-excluded td { opacity:.4; }
 #settingsOverlay .setrow input[type="checkbox"] { width:16px; height:16px; accent-color:var(--fill); }
 .setrow { display:flex; align-items:center; gap:8px; margin:3px 0; }
 .setrow label { min-width:150px; font-size:12px; color:var(--muted); word-break:break-all; }
-.setrow input[type=text], .setrow textarea { flex:1; background:var(--card); color:var(--text);
+.setrow input[type=text], .setrow input[type=password], .setrow textarea { flex:1; background:var(--card); color:var(--text);
   border:1px solid var(--border); border-radius:6px; padding:3px 6px; font-family:var(--mono); font-size:12px; }
 .rngrow input[data-kind="range"] { width:110px; flex:0 0 auto; }
 .rngrow input.rbuf { width:80px; flex:0 0 auto; }
@@ -392,8 +392,7 @@ tr.row-excluded td { opacity:.4; }
 <main>
   <!-- STEP 1: downgrade -->
   <section class="view active" id="v1">
-    <h2>Step 1: Downgrade<span class="h2info" title="Click the items you want to trade away - target boxes appear once you pick something."><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.01"/></svg></span></h2>
-    <div class="hint" style="margin:0 0 6px">right-click a selected card for combo targets</div>
+    <h2>Step 1: Downgrade<span class="h2info" title="Click the items you want to trade away - target boxes appear once you pick something. Right-click a selected card for combo targets."><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.01"/></svg></span></h2>
     <div class="grid" id="downCards"></div>
     <div class="row" style="margin-top:14px">
       <button class="btn btn-ghost" onclick="loadInventory({force:true}).then(renderCards)">Refresh</button>
