@@ -142,6 +142,18 @@ class RobloxClient:
         except Exception as e:
             self._log(f"Error sending Discord webhook: {e}")
 
+    def create_discord_message(self, webhook_url, payload):
+        """POST with ?wait=true and return the message id for later edits."""
+        r = requests.post(webhook_url + "?wait=true", json=payload,
+                          timeout=REQUEST_TIMEOUT)
+        r.raise_for_status()
+        return (r.json() or {}).get("id")
+
+    def edit_discord_message(self, webhook_url, message_id, payload):
+        r = requests.patch(f"{webhook_url}/messages/{message_id}",
+                           json=payload, timeout=REQUEST_TIMEOUT)
+        r.raise_for_status()
+
     # ------------------------------------------------------- rolimons reads
 
     def fetch_rolimons_item_details(self):
