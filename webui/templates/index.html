@@ -996,7 +996,8 @@ const ICONS = {
   gift:'<svg class="ico" viewBox="0 0 24 24"><path d="M20 12v9H4v-9M2 7h20v5H2zM12 21V7M12 7s-1-4-4-4a2 2 0 0 0 0 4M12 7s1-4 4-4a2 2 0 0 1 0 4"/></svg>',
   x:'<svg class="ico" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   rotate:'<svg class="ico" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
-  check:'<svg class="ico" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>'
+  check:'<svg class="ico" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>',
+  plus:'<svg class="ico" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg>'
 };
 const iclockSVG = '<svg class="iclock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>';
 const state = { gate:[], inv:[], results:[], queue:[], pollTimer:null, wantUpgrades:false, jobsSig:null, logSig:null };
@@ -1529,7 +1530,7 @@ function renderCustomTrade(){
       const id = list[i];
       if(id != null){ h += customSlotHTML(id, side, i); continue; }
       const armed = customArmed && customArmed.side === side && customArmed.idx === i;
-      h += '<div class="slot empty" onclick="customArm(\''+side+'\','+i+')"><span>'+(armed ? "SELECT" : "＋")+'</span></div>';
+      h += '<div class="slot empty" onclick="customArm(\''+side+'\','+i+')"><span>'+(armed ? "SELECT" : ICONS.plus)+'</span></div>';
     }
     return h;
   };
