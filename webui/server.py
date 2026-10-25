@@ -332,8 +332,9 @@ def create_app():
             # discord webhook_url is a bearer secret: blank = leave unchanged.
             if isinstance(body.get("discord"), dict):
                 for k, v in body["discord"].items():
-                    if k == "webhook_url" and (
-                            v is None or (isinstance(v, str) and v.strip() == "")):
+                    if k in ("webhook_url", "bot_token") and (
+                            v is None or (isinstance(v, str) and v.strip() == "")
+                            or (isinstance(v, str) and set(v.strip()) <= {"*"})):
                         continue
                     cfg.setdefault("discord", {})[k] = v
             core_config.save_config(cfg)

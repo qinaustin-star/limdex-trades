@@ -41,6 +41,8 @@ class TradeBotService:
         self.owned_max_days = f.get("owned_since_max_days", 900)
         self.last_online_days = f.get("last_online_max_days", 140)
         self.discord_webhook_url = cfg.get("discord", {}).get("webhook_url", "")
+        self.bot_token = cfg.get("discord", {}).get("bot_token", "")
+        self.bot_channel = cfg.get("discord", {}).get("channel_id", "")
 
         self.script_start_time = time.time()
         self.item_names_cache = self._load_names_cache()
@@ -485,6 +487,14 @@ class TradeBotService:
             self.print(f"Cleaned up {purged} stale owner cache file(s).")
 
     def send_discord_webhook(self, content):
+        if self.bot_token and self.bot_channel:
+            try:
+                from core import discord_bot
+                discord_bot.post(self.bot_token, self.bot_channel,
+                                 {"content": content})
+                return
+            except Exception as e:
+                self.print(f"Discord bot post failed: {e}")
         if self.discord_webhook_url:
             try:
                 self.client.send_discord_webhook(self.discord_webhook_url, content)
@@ -512,7 +522,7 @@ class TradeBotService:
         if title is not None:
             self._live_title, self._live_desc, self._live_color = \
                 title, desc or "", color
-        if not self.discord_webhook_url:
+        if not (self.discord_webhook_url or (self.bot_token and self.bot_channel)):
             return
         now = time.time()
         if not force and now - self._live_last < 4:
@@ -521,6 +531,20 @@ class TradeBotService:
         self._live_last = now
         try:
             payload = self._live_payload()
+            if self.bot_token and self.bot_channel:
+                from core import discord_bot
+                if self._live_msg_id is None:
+                    self._live_msg_id = discord_bot.create(
+                        self.bot_token, self.bot_channel, payload)
+                    if self._live_msg_id is None:
+                        raise RuntimeError("bot message create failed")
+                else:
+                    ok, status = discord_bot.patch(
+                        self.bot_token, self.bot_channel,
+                        self._live_msg_id, payload)
+                    if status == 404:
+                        self._live_msg_id = None
+                return
             if self._live_msg_id is None:
                 self._live_msg_id = self.client.create_discord_message(
                     self.discord_webhook_url,
