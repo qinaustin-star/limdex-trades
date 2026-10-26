@@ -1046,6 +1046,58 @@ class TradeBotService:
             out += f" ({'+' if pct >= 0 else ''}{pct:.1f}% overpay)"
         return out
 
+    def _post_trade_card(self, target_user_id, target_username, offering_items,
+                         offer_robux, required_items, req_robux):
+        """Rolimons-style card PNG for a sent trade; bot path only."""
+        if not (self.bot_token and self.bot_channel):
+            return
+        try:
+            from core import discord_bot, trade_card
+            values = getattr(self.client, "rolimons_item_values", None) or {}
+            def _mk(items):
+                out = []
+                for asset_id, info in items.items():
+                    qty = info.get("qty", 1) if isinstance(info, dict) else int(info)
+                    e = values.get(str(asset_id)) or []
+                    raw = (e[3] if len(e) > 3 and e[3] != -1
+                           else (e[2] if len(e) > 2 else 0))
+                    v = raw if isinstance(raw, (int, float)) and raw > 0 else 0
+                    for _ in range(int(qty)):
+                        out.append({"id": int(asset_id),
+                                    "name": self._item_name(asset_id),
+                                    "value": v, "rap": v, "is_tag": False,
+                                    "is_projected": False})
+                return out
+            off = _mk(offering_items)
+            req = _mk(required_items)
+            ov = sum(i["value"] for i in off)
+            rv = sum(i["value"] for i in req)
+            pct = (rv - ov) / ov * 100 if ov else 0.0
+            pseudo = {"player_name": target_username,
+                      "player_id": target_user_id,
+                      "offer_items": off, "request_items": req,
+                      "offer_value": ov, "offer_rap": ov,
+                      "offer_robux": offer_robux or 0,
+                      "request_value": rv, "request_rap": rv}
+            png = trade_card.render_trade_card(pseudo, badge=f"{pct:+.1f}%")
+            inner = []
+            files = None
+            if png:
+                inner.append({"type": 12, "items":
+                              [{"media": {"url": "attachment://trade.png"}}]})
+                files = {"files[0]": ("trade.png", png, "image/png")}
+            inner.append({"type": 1, "components": [
+                {"type": 2, "style": 5, "label": "Rolimons Profile",
+                 "url": f"https://www.rolimons.com/player/{target_user_id}"},
+                {"type": 2, "style": 5, "label": "Send Trade",
+                 "url": f"https://www.roblox.com/users/{target_user_id}/trade"}]})
+            payload = {"flags": 32768, "username": "Roblox Trade Bot",
+                       "components": [{"type": 17, "accent_color": 0x2ECC71,
+                                       "components": inner}]}
+            discord_bot.post(self.bot_token, self.bot_channel, payload, files)
+        except Exception as e:
+            self.print(f"trade card post failed: {e}")
+
     def send_trade(self, target_user_id, target_username, target_uaids, trade_type,
                    trade_types, dry_run=False, status_cb=None):
         trade_type_info = next((t for t in trade_types if t["type"] == trade_type), None)
@@ -1160,6 +1212,10 @@ class TradeBotService:
                 payload, target_username, user_id_str, trade_type,
                 record_sent=record_sent, record_skipped=record_skipped,
                 ccid_labels=ccid_labels)
+            if result is True:
+                self._post_trade_card(
+                    target_user_id, target_username, offering_items,
+                    offer_robux, trade_type_info["required_items"], req_robux)
             if result is not True and status_cb:
                 # False covers hard failures AND privacy/on-hold skips; the
                 # SKIPPED marker the client records tells them apart.
