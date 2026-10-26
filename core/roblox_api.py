@@ -128,32 +128,6 @@ class RobloxClient:
 
     # --------------------------------------------------------------- discord
 
-    def send_discord_webhook(self, webhook_url, content):
-        if not webhook_url:
-            return
-        data = {
-            "content": content,
-            "username": "Roblox Trade Bot"
-        }
-        try:
-            response = requests.post(webhook_url, json=data, timeout=REQUEST_TIMEOUT)
-            if response.status_code not in [200, 204]:
-                self._log(f"Failed to send Discord webhook: {response.status_code} - {response.text}")
-        except Exception as e:
-            self._log(f"Error sending Discord webhook: {e}")
-
-    def create_discord_message(self, webhook_url, payload):
-        """POST with ?wait=true and return the message id for later edits."""
-        r = requests.post(webhook_url + "?wait=true", json=payload,
-                          timeout=REQUEST_TIMEOUT)
-        r.raise_for_status()
-        return (r.json() or {}).get("id")
-
-    def edit_discord_message(self, webhook_url, message_id, payload):
-        r = requests.patch(f"{webhook_url}/messages/{message_id}",
-                           json=payload, timeout=REQUEST_TIMEOUT)
-        r.raise_for_status()
-
     # ------------------------------------------------------- rolimons reads
 
     def fetch_rolimons_item_details(self):

@@ -63,6 +63,7 @@ _DETAILS = {
 class StableTmpTestCase(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.mkdtemp(prefix="gate_test_")
+        ccid_gate._load_memo = (None, None)
         patcher = mock.patch.object(state, "data_dir", lambda: self._tmp)
         patcher.start()
         self.addCleanup(patcher.stop)

@@ -1994,17 +1994,19 @@ function closeTop(){
 })();
 function editor(path, val){
   const label = esc(SET_LABELS[path] || path.split(".").pop());
+  const fid = esc("set_" + String(path).replace(/[^A-Za-z0-9_]/g, "_"));
+  const dp = esc(String(path));
   if(typeof val === "boolean")
-    return `<div class="setrow"><label>${label}</label><input type="checkbox" data-path="${path}" data-kind="bool" ${val?"checked":""}></div>`;
+    return `<div class="setrow"><label for="${fid}">${label}</label><input type="checkbox" id="${fid}" data-path="${dp}" data-kind="bool" ${val?"checked":""}></div>`;
   if(Array.isArray(val))
-    return `<div class="setrow"><label>${label}</label><textarea rows="3" data-path="${path}" data-kind="array" placeholder="one per line">${esc(val.join("\n"))}</textarea></div>`;
+    return `<div class="setrow"><label for="${fid}">${label}</label><textarea rows="3" id="${fid}" data-path="${dp}" data-kind="array" placeholder="one per line">${esc(val.join("\n"))}</textarea></div>`;
   if(val && typeof val === "object"){
     const entries = Object.entries(val).filter(([k])=>k!=="schema_version");
     return entries.map(([k,v])=>editor(path?path+"."+k:k, v)).join("");
   }
   const secret = /cookie|secret|key|token|verification|webhook|roli_data/i.test(path);
   const type = secret ? "password" : "text";
-  return `<div class="setrow"><label>${label}</label><input type="${type}"${secret?' autocomplete="off" spellcheck="false"':""} data-path="${path}" data-kind="scalar" data-wasnum="${typeof val==="number"?1:0}" data-wasnull="${val===null?1:0}" value="${esc(String(val ?? ""))}"></div>`;
+  return `<div class="setrow"><label for="${fid}">${label}</label><input type="${type}" id="${fid}"${secret?' autocomplete="off" spellcheck="false"':""} data-path="${dp}" data-kind="scalar" data-wasnum="${typeof val==="number"?1:0}" data-wasnull="${val===null?1:0}" value="${esc(String(val ?? ""))}"></div>`;
 }
 async function saveSettings(){
   const root = JSON.parse(JSON.stringify(state.settingsCfg));

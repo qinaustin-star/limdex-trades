@@ -539,13 +539,15 @@ class TradeBotService:
                         self._live_msg_id, payload)
                     if status == 404:
                         self._live_msg_id = None
+                    elif not ok:
+                        self.print(f"Discord bot patch failed: HTTP {status}")
                 return
 
         except Exception as e:
             # message gone (deleted in Discord?) - recreate on next update
             if getattr(getattr(e, "response", None), "status_code", None) == 404:
                 self._live_msg_id = None
-            self.print(f"Discord webhook failed: {e}")
+            self.print(f"Discord bot message failed: {e}")
 
     # ---------- local groups -> trade types ----------
     def load_local_groups(self):
@@ -1048,41 +1050,47 @@ class TradeBotService:
                 for asset_id, info in items.items():
                     qty = info.get("qty", 1) if isinstance(info, dict) else int(info)
                     e = values.get(str(asset_id)) or []
-                    raw = (e[3] if len(e) > 3 and e[3] != -1
-                           else (e[2] if len(e) > 2 else 0))
-                    v = raw if isinstance(raw, (int, float)) and raw > 0 else 0
+                    rap = e[2] if len(e) > 2 and isinstance(e[2], (int, float)) else 0
+                    v = (e[3] if len(e) > 3
+                         and isinstance(e[3], (int, float))
+                         and e[3] > 0 else rap)
                     for _ in range(int(qty)):
                         out.append({"id": int(asset_id),
                                     "name": self._item_name(asset_id),
-                                    "value": v, "rap": v, "is_tag": False,
+                                    "value": v, "rap": rap, "is_tag": False,
                                     "is_projected": False})
                 return out
             off = _mk(offering_items)
             req = _mk(required_items)
-            ov = sum(i["value"] for i in off)
-            rv = sum(i["value"] for i in req)
             pseudo = {"player_name": target_username,
                       "player_id": target_user_id,
                       "offer_items": off, "request_items": req,
-                      "offer_value": ov, "offer_rap": ov,
+                      "offer_value": sum(i["value"] for i in off),
+                      "offer_rap": sum(i["rap"] for i in off),
                       "offer_robux": offer_robux or 0,
-                      "request_value": rv, "request_rap": rv}
+                      "request_value": sum(i["value"] for i in req),
+                      "request_rap": sum(i["rap"] for i in req),
+                      "request_robux": req_robux or 0}
             png = trade_card.render_trade_card(pseudo)
-            inner = []
-            files = None
-            if png:
-                inner.append({"type": 12, "items":
-                              [{"media": {"url": "attachment://trade.png"}}]})
-                files = {"files[0]": ("trade.png", png, "image/png")}
+            if not png:
+                self.print("trade card post failed: render produced no image")
+                return
+            inner = [{"type": 12, "items":
+                      [{"media": {"url": "attachment://trade.png"}}]}]
+            files = {"files[0]": ("trade.png", png, "image/png")}
             inner.append({"type": 1, "components": [
                 {"type": 2, "style": 5, "label": "Rolimons Profile",
                  "url": f"https://www.rolimons.com/player/{target_user_id}"},
                 {"type": 2, "style": 5, "label": "Send Trade",
                  "url": f"https://www.roblox.com/users/{target_user_id}/trade"}]})
-            payload = {"flags": 32768, "username": "Roblox Trade Bot",
+            payload = {"flags": 32768,
+                       "allowed_mentions": {"parse": []},
                        "components": [{"type": 17, "accent_color": 0x2ECC71,
                                        "components": inner}]}
-            discord_bot.post(self.bot_token, self.bot_channel, payload, files)
+            ok, status, _ = discord_bot.post(self.bot_token, self.bot_channel,
+                                             payload, files)
+            if not ok:
+                self.print(f"trade card post failed: HTTP {status}")
         except Exception as e:
             self.print(f"trade card post failed: {e}")
 

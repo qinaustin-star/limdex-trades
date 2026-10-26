@@ -94,7 +94,7 @@ _DEFAULTS = {
             "max_item_percentage": 70,
         },
     },
-    "discord": {"webhook_url": ""},
+    "discord": {"webhook_url": "", "bot_token": "", "channel_id": ""},
     "app": {"user_id": None},
 }
 
