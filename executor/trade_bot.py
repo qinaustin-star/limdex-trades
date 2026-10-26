@@ -40,7 +40,6 @@ class TradeBotService:
         self.owned_min_days = f.get("owned_since_min_days", 2)
         self.owned_max_days = f.get("owned_since_max_days", 900)
         self.last_online_days = f.get("last_online_max_days", 140)
-        self.discord_webhook_url = cfg.get("discord", {}).get("webhook_url", "")
         self.bot_token = cfg.get("discord", {}).get("bot_token", "")
         self.bot_channel = cfg.get("discord", {}).get("channel_id", "")
 
