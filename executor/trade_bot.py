@@ -495,11 +495,7 @@ class TradeBotService:
                 return
             except Exception as e:
                 self.print(f"Discord bot post failed: {e}")
-        if self.discord_webhook_url:
-            try:
-                self.client.send_discord_webhook(self.discord_webhook_url, content)
-            except Exception as e:
-                self.print(f"Discord webhook failed: {e}")
+
 
     def _live_payload(self):
         fields = []
@@ -522,7 +518,7 @@ class TradeBotService:
         if title is not None:
             self._live_title, self._live_desc, self._live_color = \
                 title, desc or "", color
-        if not (self.discord_webhook_url or (self.bot_token and self.bot_channel)):
+        if not (self.bot_token and self.bot_channel):
             return
         now = time.time()
         if not force and now - self._live_last < 4:
@@ -545,13 +541,7 @@ class TradeBotService:
                     if status == 404:
                         self._live_msg_id = None
                 return
-            if self._live_msg_id is None:
-                self._live_msg_id = self.client.create_discord_message(
-                    self.discord_webhook_url,
-                    dict(payload, username="Roblox Trade Bot"))
-            else:
-                self.client.edit_discord_message(
-                    self.discord_webhook_url, self._live_msg_id, payload)
+
         except Exception as e:
             # message gone (deleted in Discord?) - recreate on next update
             if getattr(getattr(e, "response", None), "status_code", None) == 404:
