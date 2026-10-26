@@ -1072,14 +1072,13 @@ class TradeBotService:
             req = _mk(required_items)
             ov = sum(i["value"] for i in off)
             rv = sum(i["value"] for i in req)
-            pct = (rv - ov) / ov * 100 if ov else 0.0
             pseudo = {"player_name": target_username,
                       "player_id": target_user_id,
                       "offer_items": off, "request_items": req,
                       "offer_value": ov, "offer_rap": ov,
                       "offer_robux": offer_robux or 0,
                       "request_value": rv, "request_rap": rv}
-            png = trade_card.render_trade_card(pseudo, badge=f"{pct:+.1f}%")
+            png = trade_card.render_trade_card(pseudo)
             inner = []
             files = None
             if png:
