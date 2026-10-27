@@ -103,6 +103,141 @@ class Test2faMismatchRepost(unittest.TestCase):
         self.assertFalse(result)
         fake_session.post.assert_called_once()
 
+    def test_mismatch_repost_429_code14_returns_trade_limit(self):
+        """A 429 on the challenge-refresh re-POST must run through
+        _classify_429: code 14 is terminal, never an ordinary False that
+        re-enters the challenge for another POST."""
+        c = _bare_client()
+        original = _resp(403, headers=_challenge_headers("hdr-1", "meta-diff"))
+        limited = _resp(429, jbody={"errors": [{"code": 14,
+                                              "message": "too many trade requests"}]})
+        fake_session = mock.MagicMock()
+        fake_session.post.return_value = limited
+        with mock.patch.object(c, "get_csrf_token", return_value="fresh"), \
+             mock.patch("core.roblox_api.requests.Session", return_value=fake_session), \
+             mock.patch("core.roblox_api.time.sleep"):
+            result = c.handle_2fa_challenge(original, {}, "bob", trade_type="UpTest1")
+        self.assertEqual(result, "TRADE_LIMIT")
+        fake_session.post.assert_called_once()
+
+    def test_mismatch_repost_generic_429_returns_retry(self):
+        """A non-code-14 429 on the re-POST keeps generic rate-limit semantics."""
+        c = _bare_client()
+        original = _resp(403, headers=_challenge_headers("hdr-1", "meta-diff"))
+        limited = _resp(429, jbody={"errors": [{"code": 8, "message": "slow down"}]})
+        fake_session = mock.MagicMock()
+        fake_session.post.return_value = limited
+        with mock.patch.object(c, "get_csrf_token", return_value="fresh"), \
+             mock.patch.object(c, "_stoppable_sleep") as slept, \
+             mock.patch("core.roblox_api.requests.Session", return_value=fake_session), \
+             mock.patch("core.roblox_api.time.sleep"):
+            result = c.handle_2fa_challenge(original, {}, "bob", trade_type="UpTest1")
+        self.assertEqual(result, "TOO_MANY_REQUESTS")
+        slept.assert_called_once_with(15)
+        fake_session.post.assert_called_once()
+
+
+class TestTradeLimitPropagation(unittest.TestCase):
+    def test_final_2fa_trade_429_code14_returns_trade_limit(self):
+        """Code 14 on the final 2FA trade POST propagates to the caller."""
+        c = _bare_client()
+        original = _resp(403, headers=_challenge_headers("cid-1", "cid-1"))
+        fake_session = mock.MagicMock()
+        fake_session.post.side_effect = [
+            _resp(200, jbody={"verificationToken": "vt"}),
+            _resp(200, jbody={}),
+            _resp(429, jbody={"errors": [{"code": 14,
+                                          "message": "too many trade requests"}]}),
+        ]
+        with mock.patch.object(c, "get_csrf_token", return_value="fresh"), \
+             mock.patch("core.roblox_api.requests.Session", return_value=fake_session), \
+             mock.patch("core.roblox_api.time.sleep"), \
+             mock.patch("core.roblox_api.pyotp.TOTP") as totp:
+            totp.return_value.now.return_value = "123456"
+            result = c.handle_2fa_challenge(original, {}, "bob", trade_type="UpTest1")
+        self.assertEqual(result, "TRADE_LIMIT")
+        self.assertEqual(fake_session.post.call_count, 3)
+
+    def test_csrf_retry_429_code14_returns_trade_limit(self):
+        """Code 14 on the CSRF-refresh retry POST propagates to the caller."""
+        c = _bare_client()
+        r = _resp(403, headers={"x-csrf-token": "new"}, jbody={})
+        limited = _resp(429, jbody={"errors": [{"code": 14,
+                                              "message": "too many trade requests"}]})
+        c.roblox_session.post.return_value = limited
+        out = c._handle_response(r, {}, {}, "bob", "1", "DownX1",
+                                 lambda u, t: None, lambda u, t: None)
+        self.assertEqual(out, "TRADE_LIMIT")
+
+    def test_2fa_trade_limit_propagates_from_error_handler(self):
+        c = _bare_client()
+        r = _resp(403, headers={"rblx-challenge-type": "twostepverification"},
+                  jbody={})
+        with mock.patch.object(c, "handle_2fa_challenge",
+                               return_value="TRADE_LIMIT"):
+            out = c._handle_error_response(r, {}, "bob", "1", "T",
+                                           lambda u, t: None, lambda u, t: None)
+        self.assertEqual(out, "TRADE_LIMIT")
+
+
+class Test2faLogHygiene(unittest.TestCase):
+    OTP = "246810"
+    TEXT_SENT = "RAW_BODY_SECRET_7f3a"
+    MSG_SENT = "MESSAGE_TOKEN_9c2b"
+    FD_SENT = "FIELDDATA_TOKEN_5d1e"
+
+    def _secret_resp(self, status, headers=None):
+        return _resp(status, body=self.TEXT_SENT, headers=headers,
+                     jbody={"verificationToken": "vt-secret",
+                            "errors": [{"code": 6, "message": self.MSG_SENT,
+                                        "fieldData": [self.FD_SENT]}]})
+
+    def _posts_for_stage(self, stage):
+        fresh = _resp(403, headers=_challenge_headers("fresh", "fresh"))
+        ok_twostep = _resp(200, jbody={"verificationToken": "vt"})
+        ok_continue = _resp(200, jbody={})
+        invalid_id = _resp(400, body="Invalid challenge ID " + self.TEXT_SENT,
+                           jbody={})
+        return {
+            "repost": [self._secret_resp(500)],
+            "twostep": [fresh, self._secret_resp(500)],
+            "twostep_retry": [fresh, invalid_id, self._secret_resp(500)],
+            "continue": [fresh, ok_twostep, self._secret_resp(500)],
+            "trade": [fresh, ok_twostep, ok_continue, self._secret_resp(500)],
+        }[stage]
+
+    def test_otp_and_response_bodies_stay_out_of_logs(self):
+        """At every 2FA stage the generated TOTP, raw response bodies and
+        error message/fieldData values (which may carry verification tokens)
+        must stay out of the log; the OTP itself still goes on the wire."""
+        original = _resp(403, headers=_challenge_headers("hdr-1", "meta-diff"))
+        for stage in ("repost", "twostep", "twostep_retry", "continue", "trade"):
+            with self.subTest(stage=stage):
+                c = _bare_client()
+                c.park_cb = None
+                logs = []
+                c.log_fn = logs.append
+                fake_session = mock.MagicMock()
+                fake_session.post.side_effect = self._posts_for_stage(stage)
+                with mock.patch.object(c, "get_csrf_token", return_value="fresh"), \
+                     mock.patch.object(c, "_stoppable_sleep"), \
+                     mock.patch("core.roblox_api.requests.Session",
+                                return_value=fake_session), \
+                     mock.patch("core.roblox_api.time.sleep"), \
+                     mock.patch("core.roblox_api.pyotp.TOTP") as totp:
+                    totp.return_value.now.return_value = self.OTP
+                    result = c.handle_2fa_challenge(original, {}, "bob",
+                                                    trade_type="UpTest1")
+                self.assertFalse(result)
+                blob = "\n".join(logs)
+                self.assertNotIn(self.OTP, blob)
+                self.assertNotIn(self.TEXT_SENT, blob)
+                self.assertNotIn(self.MSG_SENT, blob)
+                self.assertNotIn(self.FD_SENT, blob)
+                if stage != "repost":
+                    twostep = fake_session.post.call_args_list[1]
+                    self.assertEqual(twostep.kwargs["json"]["code"], self.OTP)
+
 
 class TestCsrfRefreshKeepsToken(unittest.TestCase):
     def test_failed_refresh_keeps_working_token(self):

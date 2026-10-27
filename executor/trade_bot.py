@@ -1209,6 +1209,11 @@ class TradeBotService:
                 record_sent=record_sent, record_skipped=record_skipped,
                 ccid_labels=ccid_labels)
             if result is True:
+                for asset_id, ccids in picked_by_asset.items():
+                    sent_ccids = set(ccids)
+                    self.user_ccids[asset_id] = [
+                        e for e in self.user_ccids.get(asset_id, [])
+                        if str(e.get("ccid")) not in sent_ccids]
                 self._post_trade_card(
                     target_user_id, target_username, offering_items,
                     offer_robux, trade_type_info["required_items"], req_robux)
@@ -1350,12 +1355,19 @@ class TradeBotService:
         if auto and hold_wait > self.WARN_THRESHOLD_MIN:
             self._open_modal("startup", hold_wait_min=hold_wait / 60.0)
         total_trades = sum(len(v) for v in self.sent_trades.values())
-        self.print(f"Loaded {total_trades} previously sent trades across "
-                   f"{len(self.sent_trades)} users")
+        hist_sent, hist_skipped = self._history_counts()
+        self.print(f"History ledger: {hist_sent} sent + {hist_skipped} skipped = "
+                   f"{total_trades} retained rows across {len(self.sent_trades)} users")
+        self.print(f"Ledger scope: data root {state.data_dir()}, account "
+                   f"{self.your_user_id}; local counts exclude unknown outcomes, "
+                   f"sends from other data roots, and manual sends")
         sent_base = total_trades if self.max_trades_from_file else 0
         if sent_base:
-            self.print(f"File-based cap enabled: {total_trades} historical trades count toward the limit")
+            self.print(f"File-based cap enabled: {total_trades} retained history "
+                       f"rows count toward the limit")
         self.print(f"Max trades limit: {cap()}")
+        self.print(f"Known 24h sends in this data root: "
+                   f"{len(state.load_trade_log())}/{self.ROBLOX_24H_CAP}")
         total_sent_this_run = 0
         consecutive_too_many_requests = 0
 
@@ -1553,7 +1565,7 @@ class TradeBotService:
                                 elif trade_result == "TOO_MANY_REQUESTS":
                                     status_cb("failed", "gave up after 10 rate-limit retries")
                                     self.print(f"  Giving up on {username} after {max_retry_attempts} rate limit retries")
-                            elif trade_result == "TRADE_LIMIT":
+                            if trade_result == "TRADE_LIMIT":
                                 status_cb("failed", "Roblox trade limit reached (code 14)")
                                 self.print(f"\nRoblox trade limit reached for {username}. Stopping run.")
                                 self._mark_remaining("dim", "Trade limit reached")
@@ -1562,6 +1574,7 @@ class TradeBotService:
                                     "Roblox Trade Limit Reached",
                                     "Daily cap hit — run stopping.",
                                     0xED4245, force=True)
+                                return
                             if self._stop_event.is_set():
                                 break
                             self._stoppable_sleep(self.delay_between_trade_types)
@@ -1643,6 +1656,18 @@ class TradeBotService:
     def stop(self):
         self._stop_event.set()
 
+    def _history_counts(self):
+        sent, skipped = 0, 0
+        for entries in list(self.sent_trades.values()):
+            for e in entries:
+                is_skip = (e.get("k") == "skipped") if isinstance(e, dict) \
+                    else str(e).endswith(":SKIPPED")
+                if is_skip:
+                    skipped += 1
+                else:
+                    sent += 1
+        return sent, skipped
+
     def status(self):
         with self._cells_lock:
             out = dict(self._status, phase=self._phase, summary=self._summary)
@@ -1654,4 +1679,12 @@ class TradeBotService:
             self._tl_cache_n = len(state.load_trade_log())
         out["trades_24h"] = getattr(self, "_tl_cache_n", 0)
         out["cap_24h"] = self.ROBLOX_24H_CAP
+        hist_sent, hist_skipped = self._history_counts()
+        out["history_sent"] = hist_sent
+        out["history_skipped"] = hist_skipped
+        out["data_root"] = str(state.data_dir())
+        out["account_id"] = self.your_user_id
+        out["cap_scope_warning"] = ("Local success counts exclude unknown "
+                                    "outcomes, sends from other data roots, "
+                                    "and manual sends")
         return out

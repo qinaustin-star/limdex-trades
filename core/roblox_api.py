@@ -851,8 +851,10 @@ class RobloxClient:
                     trade_id = self._extract_trade_id(retry_response)
                     self._log(f"[2FA] {target_username}: challenge-mismatch re-POST accepted (trade ID {trade_id})")
                     return True
+                if retry_response.status_code == 429:
+                    return self._classify_429(retry_response, target_username, '2FA')
                 if retry_response.status_code != 403 or 'rblx-challenge-id' not in retry_response.headers:
-                    self._log(f"2FA retry failed for {target_username}: {retry_response.status_code} - {retry_response.text}")
+                    self._log(f"2FA retry failed for {target_username}: HTTP {retry_response.status_code}")
                     return False
 
                 # Get new challenge details
@@ -895,7 +897,7 @@ class RobloxClient:
             'X-CSRF-TOKEN': self.x_csrf_token
         }
 
-        self._log(f"[2FA] {target_username}: TOTP {otp} -> verifying challenge")
+        self._log(f"[2FA] {target_username}: verifying challenge")
         twostep_response = session.post(twostep_url, json=twostep_payload, headers=headers,
                                         timeout=REQUEST_TIMEOUT)
 
@@ -925,10 +927,10 @@ class RobloxClient:
                 twostep_response = session.post(twostep_url, json=twostep_payload, headers=headers,
                                                 timeout=REQUEST_TIMEOUT)
                 if twostep_response.status_code != 200:
-                    self._log(f"2FA retry failed for {target_username} at TWOSTEP: {twostep_response.status_code} - {twostep_response.text}")
+                    self._log(f"2FA retry failed for {target_username} at TWOSTEP: HTTP {twostep_response.status_code}")
                     return False
             else:
-                self._log(f"2FA failed for {target_username} at TWOSTEP: {twostep_response.status_code} - {twostep_response.text}")
+                self._log(f"2FA failed for {target_username} at TWOSTEP: HTTP {twostep_response.status_code}")
                 return False
 
         # Step 2: CONTINUE - Submit verification token
@@ -958,7 +960,7 @@ class RobloxClient:
                                              timeout=REQUEST_TIMEOUT)
 
         if continue_response.status_code != 200:
-            self._log(f"2FA failed for {target_username} at CONTINUE: {continue_response.status_code} - {continue_response.text}")
+            self._log(f"2FA failed for {target_username} at CONTINUE: HTTP {continue_response.status_code}")
             return False
 
         # Step 3: TRADE - Resend trade with 2FA headers
@@ -986,14 +988,11 @@ class RobloxClient:
                 if 'errors' in error_data:
                     for error in error_data['errors']:
                         if error.get('code') == 14 and 'too many trade requests' in error.get('message', '').lower():
-                            self._log(f"2FA failed for {target_username} at TRADE: {trade_response.status_code} - {trade_response.text}")
+                            self._log(f"2FA failed for {target_username} at TRADE: HTTP {trade_response.status_code}")
                             return "TRADE_LIMIT"
             except (json.JSONDecodeError, KeyError):
                 pass
             parsed = self._parse_trade_errors(trade_response, ccid_labels)
             self._maybe_park(trade_response, parsed)
-            if parsed and parsed not in ("PRIVACY", "ON_HOLD", "TRADE_LIMIT"):
-                self._log(f"[2FA] {target_username}: FAILED at TRADE - {parsed}")
-            else:
-                self._log(f"2FA failed for {target_username} at TRADE: {trade_response.status_code} - {trade_response.text}")
+            self._log(f"2FA failed for {target_username} at TRADE: HTTP {trade_response.status_code}")
             return False

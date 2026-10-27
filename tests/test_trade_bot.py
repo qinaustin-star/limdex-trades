@@ -58,6 +58,19 @@ class FakeClient:
         return True
 
 
+class _ResultClient(FakeClient):
+    """execute_trade_send returns canned results without recording anything."""
+
+    def __init__(self, results):
+        super().__init__()
+        self.results = list(results)
+
+    def execute_trade_send(self, payload, username, uid, ttype, record_sent,
+                           record_skipped, ccid_labels=None):
+        self.sent.append((username, ttype))
+        return self.results.pop(0) if self.results else False
+
+
 def _seed_group(name="DownTest1"):
     state.save_trade_groups([{
         "name": name, "offer": {"50": 1}, "require": {"60": 1},
@@ -321,6 +334,190 @@ class TestTradeBot(_StableTmpTestCase):
             svc.run(max_trades_sent=None)
         self.assertEqual(len(client.sent), 2)
 
+    def _two_owners(self):
+        return OWNERS + [{"user_id": 333, "username": "carl", "days_owned": 6.0,
+                          "last_online_days": 2.0, "uaid": "u-10"}]
+
+    def _two_user_inv(self, uid):
+        return [{"uaid": "u-9", "ccid": "t-cc-1"}] if uid == 222 \
+            else [{"uaid": "u-10", "ccid": "t-cc-2"}]
+
+    def test_code14_initial_result_is_terminal(self):
+        """An initial TRADE_LIMIT must stop the run - no next trade or user."""
+        _seed_group()
+        client = _ResultClient(["TRADE_LIMIT"])
+        svc = TradeBotService(client, CFG, log_fn=lambda m: None)
+        with mock.patch.object(svc, "_get_raw_item_owners",
+                               return_value=self._two_owners()), \
+             mock.patch.object(client, "fetch_cloud_v2_inventory",
+                               side_effect=self._two_user_inv), \
+             mock.patch.object(svc, "live_webhook") as hook:
+            svc.run(max_trades_sent=5)
+        self.assertEqual(len(client.sent), 1)
+        st = svc.status()
+        self.assertEqual(st["phase"], "done")
+        self.assertEqual(st["summary"], "Stopped: Roblox trade limit reached")
+        titles = [c.args[0] for c in hook.call_args_list if c.args]
+        self.assertIn("Roblox Trade Limit Reached", titles)
+        self.assertNotIn("Run Finished", titles)
+
+    def test_code14_after_generic_429_retry_is_terminal(self):
+        """A TRADE_LIMIT arriving after a generic-429 retry converges on the
+        same terminal branch instead of falling through to the next user."""
+        _seed_group()
+        client = _ResultClient(["TOO_MANY_REQUESTS", "TRADE_LIMIT"])
+        svc = TradeBotService(client, CFG, log_fn=lambda m: None)
+        with mock.patch.object(svc, "_stoppable_sleep"), \
+             mock.patch.object(svc, "_get_raw_item_owners",
+                               return_value=self._two_owners()), \
+             mock.patch.object(client, "fetch_cloud_v2_inventory",
+                               side_effect=self._two_user_inv), \
+             mock.patch.object(svc, "live_webhook") as hook:
+            svc.run(max_trades_sent=5)
+        self.assertEqual(len(client.sent), 2)
+        st = svc.status()
+        self.assertEqual(st["phase"], "done")
+        self.assertEqual(st["summary"], "Stopped: Roblox trade limit reached")
+        titles = [c.args[0] for c in hook.call_args_list if c.args]
+        self.assertIn("Roblox Trade Limit Reached", titles)
+        self.assertNotIn("Run Finished", titles)
+
+    def test_generic_429_retry_still_succeeds(self):
+        """Generic 429 retry behavior is unchanged: retry -> success."""
+        _seed_group()
+        client = _ResultClient(["TOO_MANY_REQUESTS", True])
+        svc = TradeBotService(client, CFG, log_fn=lambda m: None)
+        sent_ok = []
+
+        orig = client.execute_trade_send
+
+        def wrapped(payload, username, uid, ttype, record_sent, record_skipped,
+                    ccid_labels=None):
+            r = orig(payload, username, uid, ttype, record_sent, record_skipped,
+                     ccid_labels=ccid_labels)
+            if r is True:
+                sent_ok.append(ttype)
+            return r
+
+        with mock.patch.object(svc, "_stoppable_sleep"), \
+             mock.patch.object(svc, "_get_raw_item_owners", return_value=OWNERS), \
+             mock.patch.object(client, "fetch_cloud_v2_inventory",
+                               side_effect=self._two_user_inv), \
+             mock.patch.object(client, "execute_trade_send",
+                               side_effect=wrapped):
+            svc.run(max_trades_sent=5)
+        self.assertEqual(len(client.sent), 2)
+        self.assertEqual(sent_ok, ["DownTest1"])
+        self.assertEqual(svc.status()["summary"], "Done · sent 1")
+
+    def _send_ready_svc(self, client):
+        _seed_group()
+        svc = TradeBotService(client, CFG, log_fn=lambda m: None)
+        svc.fetch_own_inventory()
+        svc.your_user_id = 111
+        return svc, svc.generate_trade_types()
+
+    def test_success_consumes_offered_ccids(self):
+        """Sent copies leave the pool: the next candidate cannot reuse cc-1."""
+        svc, tt = self._send_ready_svc(FakeClient())
+        client = svc.client
+        with mock.patch.object(client, "fetch_cloud_v2_inventory",
+                               return_value=[{"uaid": "u-9", "ccid": "t-cc-1"}]):
+            self.assertTrue(svc.send_trade(222, "bob", ["u-9"], "DownTest1", tt))
+        self.assertEqual(svc.user_ccids[50], [{"ccid": "cc-2"}])
+
+        with mock.patch.object(client, "fetch_cloud_v2_inventory",
+                               return_value=[{"uaid": "u-10", "ccid": "t-cc-2"}]):
+            ok = svc.send_trade(333, "carl", ["u-10"], "DownTest1", tt)
+        self.assertFalse(ok)
+        self.assertEqual(len(client.sent), 1)
+
+    def test_rejection_and_nonbool_results_preserve_ccid_pool(self):
+        """False / TRADE_LIMIT / TOO_MANY_REQUESTS never remove offered copies."""
+        client = _ResultClient([False, "TRADE_LIMIT", "TOO_MANY_REQUESTS"])
+        svc, tt = self._send_ready_svc(client)
+        with mock.patch.object(client, "fetch_cloud_v2_inventory",
+                               return_value=[{"uaid": "u-9", "ccid": "t-cc-1"}]):
+            self.assertFalse(svc.send_trade(222, "bob", ["u-9"], "DownTest1", tt))
+            self.assertEqual(svc.send_trade(333, "carl", ["u-9"], "DownTest1", tt),
+                             "TRADE_LIMIT")
+            self.assertEqual(svc.send_trade(444, "dan", ["u-9"], "DownTest1", tt),
+                             "TOO_MANY_REQUESTS")
+        ccids = sorted(e["ccid"] for e in svc.user_ccids[50])
+        self.assertEqual(ccids, ["cc-1", "cc-2"])
+
+    def test_dry_run_preserves_ccid_pool(self):
+        svc, tt = self._send_ready_svc(FakeClient())
+        self.assertTrue(svc.send_trade(222, "bob", ["u-9"], "DownTest1", tt,
+                                       dry_run=True))
+        self.assertEqual(len(svc.user_ccids[50]), 2)
+
+    def test_success_consumes_only_the_picked_ccid(self):
+        """2 free + 1 held: exactly the offered copy leaves the pool and the
+        next user's send offers the remaining free copy, never a held one."""
+        _seed_group()
+
+        class ThreeCopyClient(FakeClient):
+            def __init__(self):
+                super().__init__()
+                self.payloads = []
+
+            def iter_tradable_items(self, user_id):
+                yield {"itemTarget": {"targetId": 50},
+                       "collectibleItemInstanceId": "cc-1", "isOnHold": False}
+                yield {"itemTarget": {"targetId": 50},
+                       "collectibleItemInstanceId": "cc-2", "isOnHold": True}
+                yield {"itemTarget": {"targetId": 50},
+                       "collectibleItemInstanceId": "cc-3", "isOnHold": False}
+
+            def execute_trade_send(self, payload, username, uid, ttype,
+                                   record_sent, record_skipped, ccid_labels=None):
+                self.sent.append((username, ttype))
+                self.payloads.append(payload)
+                record_sent(uid, ttype)
+                return True
+
+        client = ThreeCopyClient()
+        svc, tt = self._send_ready_svc(client)
+        with mock.patch.object(client, "fetch_cloud_v2_inventory",
+                               return_value=[{"uaid": "u-9", "ccid": "t-cc-1"}]):
+            self.assertTrue(svc.send_trade(222, "bob", ["u-9"], "DownTest1", tt))
+        self.assertEqual(client.payloads[0]["senderOffer"]
+                         ["collectibleItemInstanceIds"], ["cc-1"])
+        self.assertEqual([e["ccid"] for e in svc.user_ccids[50]],
+                         ["cc-3", "cc-2"])
+
+        with mock.patch.object(client, "fetch_cloud_v2_inventory",
+                               return_value=[{"uaid": "u-10", "ccid": "t-cc-2"}]):
+            self.assertTrue(svc.send_trade(333, "carl", ["u-10"], "DownTest1", tt))
+        self.assertEqual(client.payloads[1]["senderOffer"]
+                         ["collectibleItemInstanceIds"], ["cc-3"])
+        self.assertEqual([e["ccid"] for e in svc.user_ccids[50]], ["cc-2"])
+
+    def test_run_file_based_cap_counts_sent_and_skipped_rows(self):
+        """sent_base counts all retained rows (2 sent + 2 skipped = cap of 4
+        consumed), while the rolling 24h ledger stays a separate count."""
+        _seed_group()
+        sig = TradeBotService(FakeClient(), CFG,
+                              log_fn=lambda m: None).generate_trade_types()[0]["sig"]
+        state.save_sent_trades({
+            "999": [{"f": sig, "g": "DownTest", "k": "sent", "t": 0.0},
+                    {"f": sig, "g": "DownTest", "k": "skipped", "t": 0.0},
+                    "DownTest1", "DownTest1:SKIPPED"]})
+        cfg = {**CFG, "trading_limits": {**CFG["trading_limits"],
+                                         "max_trades_from_file": True}}
+        client = FakeClient()
+        svc = TradeBotService(client, cfg, log_fn=lambda m: None)
+        inv = lambda uid: [{"uaid": "u-9", "ccid": "t-cc-1"}]
+        with mock.patch.object(svc, "_get_raw_item_owners", return_value=OWNERS), \
+             mock.patch.object(client, "fetch_cloud_v2_inventory", side_effect=inv):
+            svc.run(max_trades_sent=3)
+        self.assertEqual(client.sent, [])
+        st = svc.status()
+        self.assertEqual(st["history_sent"], 2)
+        self.assertEqual(st["history_skipped"], 2)
+        self.assertEqual(st["trades_24h"], 0)
+
     def test_stoppable_sleep_returns_early_when_stopped(self):
         # Regression: Stop was only checked between users, so configured
         # delays + rate-limit retries made the button appear dead.
@@ -335,6 +532,69 @@ class TestTradeBot(_StableTmpTestCase):
         t0 = time.time()
         svc._stoppable_sleep(0.6)
         self.assertGreaterEqual(time.time() - t0, 0.5)
+
+
+class TestLedgerVisibility(_StableTmpTestCase):
+    def test_status_splits_sent_skipped_and_reports_scope(self):
+        """Retained history rows split sent/skipped (dict + legacy string);
+        the rolling 24h log stays a separate quantity."""
+        svc = TradeBotService(FakeClient(), CFG, log_fn=lambda m: None)
+        svc.sent_trades = {"u1": [{"f": "a", "g": "G", "k": "sent", "t": 0.0},
+                                  {"f": "b", "g": "G", "k": "skipped", "t": 0.0},
+                                  "DownTest1", "DownTest1:SKIPPED"],
+                           "u2": ["OtherG2"]}
+        svc.your_user_id = 111
+        st = svc.status()
+        self.assertEqual(st["history_sent"], 3)
+        self.assertEqual(st["history_skipped"], 2)
+        self.assertEqual(st["trades_sent"], 0)
+        self.assertEqual(st["trades_24h"], 0)
+        self.assertEqual(st["cap_24h"], 100)
+        self.assertEqual(st["data_root"], str(state.data_dir()))
+        self.assertEqual(st["account_id"], 111)
+        self.assertIn("unknown outcomes", st["cap_scope_warning"])
+
+    def test_run_labels_history_ledger_not_all_sent(self):
+        """The startup ledger line must not call skipped rows 'sent trades'."""
+        _seed_group()
+        sig = TradeBotService(FakeClient(), CFG,
+                              log_fn=lambda m: None).generate_trade_types()[0]["sig"]
+        state.save_sent_trades({
+            "999": [{"f": sig, "g": "DownTest", "k": "sent", "t": 0.0},
+                    {"f": sig, "g": "DownTest", "k": "skipped", "t": 0.0},
+                    "DownTest1", "DownTest1:SKIPPED"]})
+        logs = []
+        client = FakeClient()
+        svc = TradeBotService(client, CFG, log_fn=logs.append)
+        inv = lambda uid: [{"uaid": "u-9", "ccid": "t-cc-1"}]
+        with mock.patch.object(svc, "_get_raw_item_owners", return_value=OWNERS), \
+             mock.patch.object(client, "fetch_cloud_v2_inventory", side_effect=inv):
+            svc.run(max_trades_sent=1)
+        text = "\n".join(logs)
+        self.assertIn("History ledger: 2 sent + 2 skipped = 4 retained rows "
+                      "across 1 users", text)
+        self.assertIn(f"data root {state.data_dir()}", text)
+        self.assertIn("account 111", text)
+        self.assertIn("exclude unknown outcomes", text)
+        self.assertIn("Known 24h sends in this data root: 0/100", text)
+        self.assertNotIn("previously sent trades", text)
+
+    def test_history_counts_uses_snapshot_of_entry_lists(self):
+        """A recipient dict gaining a key mid-count must not raise and must
+        not count the newly added key."""
+        svc = TradeBotService(FakeClient(), CFG, log_fn=lambda m: None)
+
+        class MutatingList(list):
+            def __iter__(self):
+                svc.sent_trades["u2"] = [{"f": "b", "g": "G", "k": "sent",
+                                          "t": 0.0}]
+                return super().__iter__()
+
+        svc.sent_trades = {"u1": MutatingList(
+            [{"f": "a", "g": "G", "k": "sent", "t": 0.0}])}
+        st = svc.status()
+        self.assertEqual(st["history_sent"], 1)
+        self.assertEqual(st["history_skipped"], 0)
 
 
 class TestOwnersFetchAbort(unittest.TestCase):
