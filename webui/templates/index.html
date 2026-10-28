@@ -95,7 +95,7 @@
       header h1 { display:none; }
       .step-tab + .step-tab::before { width:var(--space-4); margin:0 var(--space-2); }
     }
-    @media(max-width:880px){ .step-label { display:none; } }
+    @media(max-width:880px){ .step-label { display:none; } .step-tab.active .step-label { display:inline; } }
     .step-tab .step-dot { width:20px; height:20px; border-radius:var(--radius-full); display:inline-flex;
                           align-items:center; justify-content:center; font-size:var(--fs-xs);
                           font-weight:var(--fw-semibold); border:1px solid var(--line); color:var(--muted); flex:0 0 auto; }
@@ -152,11 +152,11 @@
     #customModal .invimg img { width:95%; height:95%; object-fit:contain; display:none; }
     #customModal .invimg img.on { display:block; }
     #customModal #cPicker { margin-top:14px; }
-    #customModal .invcard .qbadge { position:absolute; top:4px; right:4px; font-size:11px; color:var(--text); background:rgba(0,0,0,.55); border-radius:4px; padding:0 4px; z-index:2; }
+    #customModal .invcard .qbadge { position:absolute; top:4px; right:4px; font-size:11px; color:var(--on-fill); background:rgba(0,0,0,.55); border-radius:4px; padding:0 4px; z-index:2; }
     #customModal #cSearch:focus-visible { box-shadow:none; }
     #customModal .invimg .ph { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--dim); font-size:24px; }
-    #customModal .cbadge { position:absolute; top:6px; right:6px; font-size:12px; line-height:1; font-family:inherit; filter:drop-shadow(0 1px 2px rgba(0,0,0,.7)); pointer-events:none; z-index:2; }
-    #customModal .qbadge { position:absolute; top:2px; right:4px; font-size:11px; color:var(--text); background:rgba(0,0,0,.55); border-radius:4px; padding:0 4px; }
+    #customModal .cbadge { position:absolute; top:6px; right:6px; font-size:12px; line-height:1; font-family:inherit; filter:none; pointer-events:none; z-index:2; }
+    #customModal .qbadge { position:absolute; top:2px; right:4px; font-size:11px; color:var(--on-fill); background:rgba(0,0,0,.55); border-radius:4px; padding:0 4px; }
     #customModal .invname { font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     #customModal .invmeta { font-size:11px; color:var(--dim); }
     @media(max-width:900px){ #customModal .catgrid { grid-template-columns:repeat(4,1fr); } }
@@ -195,7 +195,7 @@
     .cimg img { width:80%; height:80%; object-fit:contain; display:none; }
     .cimg img.on { display:block; }
     .ph { font-size:34px; color:var(--muted); }
-    .cbadge { position:absolute; top:6px; left:6px; font-size:12px; line-height:1; font-family:inherit; filter:drop-shadow(0 1px 2px rgba(0,0,0,.7)); pointer-events:none; }
+    .cbadge { position:absolute; top:6px; left:6px; font-size:12px; line-height:1; font-family:inherit; filter:none; background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:var(--radius-xs); padding:1px 5px; pointer-events:none; }
     .cbadge.hold { left:auto; right:6px; }
     .iclock { width:11px; height:11px; margin-left:2px; vertical-align:-1px; }
     .iclock circle, .iclock path { stroke:var(--text); stroke-width:2.2; fill:none; stroke-linecap:round; }
@@ -339,7 +339,7 @@ tr.row-excluded td { opacity:.4; }
 #settingsOverlay details[open] summary { margin-bottom:10px; }
 #settingsOverlay .setrow input[type="checkbox"] { width:16px; height:16px; accent-color:var(--fill); }
 .setrow { display:flex; align-items:center; gap:8px; margin:3px 0; }
-.setrow label { min-width:150px; font-size:12px; color:var(--muted); word-break:break-all; }
+.setrow label { min-width:150px; font-size:12px; color:var(--muted); overflow-wrap:break-word; }
 .setrow input[type=text], .setrow input[type=password], .setrow textarea { flex:1; background:var(--card); color:var(--text);
   border:1px solid var(--border); border-radius:6px; padding:3px 6px; font-family:var(--mono); font-size:12px; }
 .rngrow input[data-kind="range"] { width:110px; flex:0 0 auto; }
@@ -393,6 +393,7 @@ tr.row-excluded td { opacity:.4; }
   <!-- STEP 1: downgrade -->
   <section class="view active" id="v1">
     <h2>Step 1: Downgrade<span class="h2info" title="Click the items you want to trade away - target boxes appear once you pick something. Right-click a selected card for combo targets."><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.01"/></svg></span></h2>
+    <div class="hint">Click an item card to set 2-, 3-, or 4-item downgrade target totals; right-click a selected card to edit its targets.</div>
     <div class="grid" id="downCards"></div>
     <div class="row" style="margin-top:14px">
       <button class="btn btn-ghost" onclick="loadInventory({force:true}).then(renderCards)">Refresh</button>
@@ -403,15 +404,18 @@ tr.row-excluded td { opacity:.4; }
 
   <!-- STEP 2: upgrade -->
   <section class="view" id="v2">
-    <h2>Step 2: Upgrade<span class="h2info" title="Optionally type an override value per item (blank = custom_values.txt when present, otherwise Rolimons Value - RAP for RAP-only items). Use the exclude button to leave an item out of UPGRADE generation this session (all copies, this session only)."><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.01"/></svg></span></h2>
+    <h2>Step 2: Upgrade<span class="h2info" title="Optionally type an override value per item (blank = custom_values.txt when present, otherwise Rolimons Value - RAP for RAP-only items). Use the exclude button to leave a copy out of UPGRADE generation this session (this copy, this session only)."><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.01"/></svg></span></h2>
     <div class="row" style="margin-bottom:10px">
       <label class="hint" style="margin-bottom:0">Robux you offer
-        <input id="upRobux" type="number" min="0" style="width:90px;margin-left:6px" onchange="pushUpgradeCfg()"></label>
+        <input id="upRobux" type="number" min="0" style="width:90px;margin-left:6px" oninput="renderRobuxHint()" onchange="pushUpgradeCfg()"></label>
       <label class="hint" style="margin-bottom:0;margin-left:18px">Robux group size
-        <input id="upRobuxGroup" type="number" min="1" style="width:80px;margin-left:6px" onchange="pushUpgradeCfg()"></label>
+        <input id="upRobuxGroup" type="number" min="1" style="width:80px;margin-left:6px" oninput="renderRobuxHint()" onchange="pushUpgradeCfg()"></label>
     </div>
+    <div class="hint" id="upRobuxHint" role="status"></div>
+    <div style="overflow-x:auto">
     <table class="inv"><thead><tr><th>Item</th><th>Serial</th><th>RAP</th><th>Effective Value</th><th>Override value</th><th></th></tr></thead>
       <tbody id="invBody"></tbody></table>
+    </div>
     <div class="hint">Blank override = custom_values.txt when present, otherwise Rolimons Value (RAP for RAP-only items).</div>
     <div class="nav">
       <button class="btn btn-ghost" onclick="show(1)">Back</button>
@@ -518,8 +522,9 @@ tr.row-excluded td { opacity:.4; }
 
 <!-- combo totals popup - opens when a card is clicked -->
 <div class="modal-back" id="targetModal">
-  <div class="modal" role="dialog" aria-modal="true" aria-label="Combo totals">
-    <h3>Combo totals</h3>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="targetTitle" aria-describedby="targetContext">
+    <h3 id="targetTitle">Combo totals</h3>
+    <div class="hint" id="targetContext"></div>
     <div class="field"><label for="t2">2-item combo total (blank = skip)</label><input type="text" id="t2" onkeydown="return numOnly(event)" title="numbers only" /></div>
     <div class="field"><label for="t3">3-item combo total (blank = skip)</label><input type="text" id="t3" onkeydown="return numOnly(event)" title="numbers only" /></div>
     <div class="field"><label for="t4">4-item combo total (blank = skip)</label><input type="text" id="t4" onkeydown="return numOnly(event)" title="numbers only" /></div>
@@ -643,7 +648,10 @@ function renderSteps(cur){
       + ` onclick="show(${n})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();show(${n})}">`
       + `<span class="step-dot">${mark}</span><span class="step-label">${s}</span></span>`;
   }).join("");
+  revealActiveStep();
 }
+function revealActiveStep(){ $("steps").querySelector(".active .step-label")?.scrollIntoView({block:"nearest",inline:"nearest"}); }
+window.addEventListener("resize", revealActiveStep);
 function show(n){
   document.querySelectorAll(".view").forEach(v=>v.classList.remove("active"));
   $("v"+n).classList.add("active");
@@ -663,6 +671,7 @@ async function syncQuickSettings(){
     if(cfg.finders && cfg.finders.upgrade){
       $("upRobux").value = cfg.finders.upgrade.robux ?? 0;
       $("upRobuxGroup").value = cfg.finders.upgrade.robux_group_amount ?? 100;
+      renderRobuxHint();
     }
     const tl = cfg.trading_limits || {};
     $("capInput").value = tl.max_trades_sent ?? "";
@@ -676,10 +685,21 @@ async function pushUpgradeCfg(){
   up.robux = Number($("upRobux").value) || 0;
   up.robux_group_amount = Number($("upRobuxGroup").value) || 100;
   quickCfg.finders.upgrade = up;
+  renderRobuxHint();
   try{
     await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({finders:{upgrade:up}})});
   }catch(e){}
+}
+function renderRobuxHint(){
+  const budget = Number($("upRobux").value) || 0;
+  const group = Number($("upRobuxGroup").value) || 100;
+  const hint = $("upRobuxHint");
+  hint.style.color = "";
+  if(!Number.isFinite(budget) || !Number.isFinite(group) || budget < 0 || group <= 0){ hint.textContent = ""; return; }
+  const tooLarge = budget > 0 && budget < group;
+  hint.textContent = tooLarge ? "Group size exceeds Robux offered - 0 R$ will be added" : `Up to ${fmt(Math.floor(budget / group))} groups of ${fmt(group)} R$ (capped at 50% of offered RAP).`;
+  if(tooLarge) hint.style.color = "var(--warn)";
 }
 async function pushCapCfg(){
   const raw = String($("capInput").value).trim();
@@ -841,7 +861,7 @@ function toggleSel(asset, el){
   // one card shows each asset, so toggling the class on the clicked card
   // is the whole visual update - no grid rebuild
   el.classList.toggle("selected", selected);
-  if(selected){ pendingAsset = asset; $("targetModal").classList.add("open"); }
+  if(selected){ pendingAsset = asset; showTargets(copies[0]); }
 }
 function clearTargets(){
   $("t2").value = ""; $("t3").value = ""; $("t4").value = "";
@@ -853,18 +873,23 @@ function closeTargets(){
   clearTargets();
   $("targetModal").classList.remove("open");
 }
+function showTargets(item){
+  $("targetTitle").textContent = "Combo totals - "+item.name;
+  $("targetContext").textContent = `Value: ${fmt(item.value)} | RAP: ${fmt(item.rap)}`;
+  $("targetModal").classList.add("open");
+}
 function renderInv(){
   const firstOfAsset = new Map();
   for(const c of state.inv){
     const k = String(c.asset_id);
-    if(!firstOfAsset.has(k)) firstOfAsset.set(k, c.idx);
+    if(!c.upgrade_excluded && !firstOfAsset.has(k)) firstOfAsset.set(k, c.idx);
   }
   $("invBody").innerHTML = state.inv.map((i)=>{
     const dup = firstOfAsset.get(String(i.asset_id)) !== i.idx;
     return `<tr class="${i.upgrade_excluded?'row-excluded':''}">
       <td>${esc(i.name)}${i.is_on_hold?' '+iclockSVG:''}</td><td>${i.serial_number ?? "-"}</td><td>${fmt(i.rap)}</td><td>${fmt(i.effective_value ?? i.value)}${i.is_rap_only?' (RAP-only)':''}</td>
       <td><input class="val${dup?" dup":""}" type="text" data-asset="${esc(String(i.asset_id))}" value="${esc(i.value_typed)}"
-        ${i.upgrade_excluded?"disabled":""}${dup?' title="One override per item — this copies the first row" style="opacity:.55"':""} oninput="overrideSync(this)"></td>
+        ${i.upgrade_excluded?"disabled":""}${dup?' readonly title="Shared override - edit the first included copy"':""} oninput="overrideSync(this)">${dup?'<span class="hint">Shared override</span>':""}</td>
       <td><button class="btn btn-warn xbtn" title="${i.upgrade_excluded?'include this copy again in upgrades':'exclude this copy from upgrades'}"
         onclick="exclItem(${i.idx})">${i.upgrade_excluded?ICONS.rotate:ICONS.x}</button></td></tr>`;
   }).join("") || `<tr><td colspan="6">${emptyState("No items", "Your inventory is empty. Refresh to try again.", '<button class="btn btn-primary" onclick="loadInventory({force:true}).then(renderInv)">Refresh inventory</button>')}</td></tr>`;
@@ -907,7 +932,7 @@ function comboFor(asset){
   $("t2").value = t[2] ?? "";
   $("t3").value = t[3] ?? "";
   $("t4").value = t[4] ?? "";
-  $("targetModal").classList.add("open");
+  showTargets(copies[0]);
 }
 async function runCombo(){
   if(pendingAsset === null){ toast("Click an item first"); return; }
