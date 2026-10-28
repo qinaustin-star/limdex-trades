@@ -425,15 +425,17 @@ def create_app():
         client.last_gen_bundles = (
             sorted(v["name"] for v in pool.values() if v.get("is_bundle"))
             if exclude_bundles else [])
-        client.last_gen_drops = []
+        cache = getattr(client, "_details_cache", None)
+        generation = {"itemdetails_fetched_at": cache[0] if cache else None,
+                      "drop_detection": {}}
         dd = ctx["cfg"].get("drop_detection") or cfg_combo.get("drop_detection") or {}
-        if dd.get("enabled"):
-            filtered = drop_detection.apply_drop_detection(
-                items=pool, dd_config=dd,
-                already_blacklisted=set(cfg_combo.get("blacklisted_ids") or []))
-            client.last_gen_drops = sorted(
-                pool[k]["name"] for k in set(pool) - set(filtered) if k in pool)
-            pool = filtered
+        filtered = drop_detection.apply_drop_detection(
+            items=pool, dd_config=dd,
+            already_blacklisted=set(cfg_combo.get("blacklisted_ids") or []),
+            status=generation["drop_detection"])
+        client.last_gen_drops = sorted(
+            pool[k]["name"] for k in set(pool) - set(filtered) if k in pool)
+        pool = filtered
         # Receive-side candidates: EVERY valued Rolimons item (values sit in
         # ~500/1000 steps so exact-sum targets hit). No RAP substitution.
         # Original Downgrade Maker parity: demand -1 items excluded unless
@@ -500,8 +502,14 @@ def create_app():
                 "total_value": total,
                 "give_rap": sum(raps),
                 "avg_demand": round(sum(demands) / len(demands)) if demands else -1,
+                "generation": generation,
             })
-        return jsonify({"results": results, "drop_detection_error": drop_detection.last_real_error()})
+        dd_status = generation["drop_detection"]
+        dd_err = (dd_status.get("reason")
+                  if dd_status.get("state") in ("failed", "incomplete")
+                  else None)
+        return jsonify({"results": results, "drop_detection_error": dd_err,
+                        "generation": generation})
 
     # ---- catalog search (custom-trade popup: item picker) ----
     def _catalog_pool():
@@ -607,10 +615,16 @@ def create_app():
         held = {i["ccid"] for i in _gate_snapshot() if i.get("is_on_hold")}
         excluded = (set(state.session_upgrade_ccids)
                     | (held - state.session_upgrade_hold_included))
+        generation = {}
         results = upgrade_finder.generate_upgrades(
             ctx["client"], ucfg, user_id, excluded_ccids=excluded,
-            value_overrides=body.get("value_overrides"))
-        return jsonify({"results": results, "drop_detection_error": drop_detection.last_real_error()})
+            value_overrides=body.get("value_overrides"), generation=generation)
+        dd_status = generation.get("drop_detection") or {}
+        dd_err = (dd_status.get("reason")
+                  if dd_status.get("state") in ("failed", "incomplete")
+                  else None)
+        return jsonify({"results": results, "drop_detection_error": dd_err,
+                        "generation": generation})
 
     # ---- temporary debug export: everything the filters/exclusions removed ----
     def _build_export_text():

@@ -580,8 +580,8 @@ tr.row-excluded td { opacity:.4; }
 
 <!-- drop-detection failure popup (shown once per app session) -->
 <div class="modal-back" id="ddWarnModal">
-  <div class="modal" role="alertdialog" aria-modal="true" aria-label="Drop detection failed">
-    <h3>Drop detection failed</h3>
+  <div class="modal" role="alertdialog" aria-modal="true" aria-label="Drop detection warning">
+    <h3>Drop detection warning</h3>
     <div class="field" id="ddWarnBody" style="color:var(--muted);font-size:13px;line-height:1.6"></div>
     <div class="row" style="justify-content:flex-end;margin:0">
       <button class="btn btn-ok" onclick="$('ddWarnModal').classList.remove('open')">OK</button>
@@ -937,26 +937,44 @@ async function runCombo(){
       body:JSON.stringify({anchor_asset_id:anchor, targets})});
     if(!r.ok){ $("comboNote").textContent = "Generation failed: "+((await r.json()).error||"unknown error"); return; }
     const cdata = await r.json();
-    maybeDropWarn(cdata.drop_detection_error);
-    const made = cdata.results.map(x=>({path:"downgrade", base_id:x.base_id, group_name:x.group_name,
+    maybeDropWarn(cdata.generation && cdata.generation.drop_detection);
+    const made = cdata.results.map(x=>({path:"downgrade", base_id:x.base_id, group_name:x.group_name, generation:x.generation,
       payload:{anchor_asset_id:x.base_id, item_ids:x.item_ids, size:x.size, total_value:x.total_value}, detail:
       `Give: ${x.base_name} (${fmt(x.anchor_value)}) | Get: ${countNames(x.item_names)} (${fmt(x.total_value)}) | Overpay: ${pctStr(x.overpay_pct)} | AvgDemand: ${fmt(x.avg_demand)} | RAP: ${fmt(x.give_rap)}`}));
     state.results = state.results.filter(x=>!(x.path==="downgrade" && String(x.base_id)===String(anchor))).concat(made);
     const n = state.results.filter(x=>x.path==="downgrade").length;
     const s = made.length>1?"s":"";
-    $("comboNote").textContent = !made.length ? "No combos for these values."
+    const cSum = generationSummary(cdata.generation);
+    $("comboNote").textContent = (!made.length ? "No combos for these values."
       : n>made.length ? `✓ ${made.length} new combo trade${s} — ${n} total.`
-      : `✓ ${made.length} combo trade${s} ready.`;
+      : `✓ ${made.length} combo trade${s} ready.`) + (cSum ? "  " + cSum : "");
     
     if($("v3").classList.contains("active")) renderReview();
   } finally { genBusy = false; setGenBusy(false); }
 }
-let ddWarnShown = false;
-function maybeDropWarn(err){
-  if(!err || ddWarnShown) return;
-  ddWarnShown = true;
-  $("ddWarnBody").textContent = "Drop detection didn't run this generation: " + err +
-    ". Some low-value items may not have been filtered out. Check the Rolimons wrapper and data\\Values.txt, then generate again.";
+function generationSummary(gen){
+  if(!gen) return "";
+  const dd = gen.drop_detection || {};
+  const st = dd.state || "unknown";
+  const fmtTs = t => (typeof t === "number" && t > 0) ? new Date(t*1000).toLocaleString() : "unavailable";
+  const bpTs = dd.best_prices_fetched_at;
+  const bp = (st === "disabled" || !(bpTs > 0)) ? "not used" : new Date(bpTs*1000).toLocaleString();
+  let s = "drop detection " + st;
+  if(st !== "disabled"){
+    s += " - checked " + (dd.checked_count|0) + "/" + (dd.eligible_count|0) + " eligible";
+    if(dd.missing_best_price_count) s += ", " + dd.missing_best_price_count + " missing prices";
+    if(dd.reason) s += " (" + dd.reason + ")";
+  }
+  return s + " | item details snapshot: " + fmtTs(gen.itemdetails_fetched_at) +
+    " | best-price snapshot: " + bp + " (session-cached snapshots, not live)";
+}
+function maybeDropWarn(dd){
+  if(!dd || (dd.state !== "failed" && dd.state !== "incomplete")) return;
+  const what = dd.state === "incomplete"
+    ? "Drop detection is incomplete this generation"
+    : "Drop detection didn't run this generation";
+  $("ddWarnBody").textContent = what + ": " + (dd.reason || "unknown reason") +
+    ". Some low-value items may not have been filtered out. Review the drop-detection settings and data\\Values.txt value tiers. Generating again does not refresh session-cached prices.";
   $("ddWarnModal").classList.add("open");
 }
 async function runUpgrade(fromLoad=false){
@@ -981,12 +999,14 @@ async function runUpgrade(fromLoad=false){
       body:JSON.stringify({user_id:Number(uid), value_overrides:overrides})});
     if(!r.ok){ $("upgradeNote").textContent = "Generation failed: "+((await r.json()).error||"unknown error"); return; }
     const udata = await r.json();
-    maybeDropWarn(udata.drop_detection_error);
-    const made = udata.results.map(x=>({path:"upgrade", group_name:x.group_name,
+    maybeDropWarn(udata.generation && udata.generation.drop_detection);
+    const made = udata.results.map(x=>({path:"upgrade", group_name:x.group_name, generation:x.generation,
       payload:{get_id:x.get_id, give_ids:x.give_ids, robux_added:x.robux_added|0}, detail:
       `Give: ${countNames(x.give_names)}${(x.robux_added|0)>0?`, Robux ${x.robux_added|0}`:""} (${fmt(x.give_value)}) | Get: ${x.get_name} (${fmt(x.get_value)}) | Overpay: ${(x.overpay_pct*100).toFixed(2)}% | AvgDemand: ${fmt(x.avg_demand)} | RAP: ${fmt(x.give_rap)}`}));
     state.results = state.results.filter(x=>x.path!=="upgrade").concat(made);
     noteUpgrade(made.length);
+    const uSum = generationSummary(udata.generation);
+    if(uSum) $("upgradeNote").textContent += "  " + uSum;
     
     if($("v3").classList.contains("active")) renderReview();
   } finally { genBusy = false; setGenBusy(false); }
@@ -1014,7 +1034,7 @@ function renderReview(){
       ${pathBadge(t.path)}
       <input class="rn" type="text" value="${esc(t.group_name)}" aria-label="Trade ${i + 1} name" title="Rename this trade"
         oninput="state.results[${i}].group_name=this.value">
-      <div class="tdetail">${esc(t.detail)}</div>
+      <div class="tdetail">${esc(t.detail + (t.generation ? " | " + generationSummary(t.generation) : ""))}</div>
       <button class="btn btn-ghost btn-x" title="Remove this trade" onclick="state.results.splice(${i},1);renderReview()">${ICONS.x}</button>
     </div>`).join("") || emptyState("Nothing generated yet", "Go back to the Upgrade step and generate some trades.", '<button class="btn btn-ghost" onclick="show(2)">Back to Upgrade</button>');
   filterReview();
@@ -1258,7 +1278,9 @@ function saveCustomTrade(){
   renderReview();
 }
 function queueAll(){
-  state.queue = state.queue.concat(state.results.splice(0));
+  const batch = state.results.splice(0);
+  for(const t of batch) delete t.generation;
+  state.queue = state.queue.concat(batch);
   saveQueue().then(ok=>{ if(ok){ renderReview(); show(4); } });
 }
 

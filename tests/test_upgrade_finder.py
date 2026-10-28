@@ -1,11 +1,13 @@
 """Tests for finders.upgrade_finder (parity port of RolimonsUpgradeFinder)."""
 
+import os
 import tempfile
 import shutil
 import unittest
 from unittest import mock
 
 from finders import upgrade_finder as uf
+from finders import drop_detection as dd_mod
 
 
 def _pool():
@@ -249,6 +251,173 @@ class TestGenerateEndToEnd(StableTmpTestCase):
     def test_empty_details_returns_empty(self):
         client = self.FakeClient(None, [])
         self.assertEqual(uf.generate_upgrades(client, _cfg(), 1), [])
+
+
+class TestGenerationMetadata(StableTmpTestCase):
+    """BF-13: per-generation metadata (details snapshot ts + drop status)."""
+
+    class FakeClient:
+        def __init__(self, details, pages, ts=None):
+            self._details = details
+            self._pages = pages
+            if ts is not None:
+                self._details_cache = (ts, details)
+
+        def fetch_rolimons_item_details(self):
+            return self._details
+
+        def iter_tradable_items(self, user_id):
+            for page in self._pages:
+                yield from page
+
+    def setUp(self):
+        super().setUp()
+        uf.state.clear_session_exclusions()
+        self.addCleanup(uf.state.clear_session_exclusions)
+        self._orig_skip = dd_mod.last_skip_reason
+        dd_mod.last_skip_reason = None
+        self._orig_cache = (dd_mod._best_prices_cache, dd_mod._best_prices_ts)
+        dd_mod._best_prices_cache = None
+        dd_mod._best_prices_ts = 0.0
+        p = mock.patch.object(dd_mod, "data_dir", return_value=self._tmp)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def tearDown(self):
+        dd_mod.last_skip_reason = self._orig_skip
+        dd_mod._best_prices_cache, dd_mod._best_prices_ts = self._orig_cache
+
+    def _details_payload(self):
+        return {"assets": {str(i): [it["name"], it["acronym"], it["rap"],
+                                    it["value"] if it["is_valued"] else -1,
+                                    0, it["demand"], 0, 0]
+                           for i, it in _pool().items()}, "bundles": {}}
+
+    def _pages(self):
+        return [[
+            {"collectibleItemInstanceId": "k1", "itemTarget": {"targetId": "1"},
+             "isOnHold": False},
+            {"collectibleItemInstanceId": "k2", "itemTarget": {"targetId": "1"},
+             "isOnHold": False},
+            {"collectibleItemInstanceId": "k3", "itemTarget": {"targetId": "1"},
+             "isOnHold": False},
+            {"collectibleItemInstanceId": "b2", "itemTarget": {"targetId": "2"},
+             "isOnHold": False},
+        ]]
+
+    def _seed_values(self, text="1000, 5000"):
+        with open(os.path.join(self._tmp, "Values.txt"), "w",
+                  encoding="utf-8") as f:
+            f.write(text)
+
+    def _enabled_dd_cfg(self, **over):
+        d = {"enabled": True, "price_ranges": {"0-200000": 100},
+             "max_value_threshold": 100000, "drop_whitelist": [],
+             "log_file": "dropped_items.txt"}
+        d.update(over)
+        return _cfg(drop_detection=d)
+
+    def test_disabled_status_after_prior_failure_and_attached(self):
+        dd_mod.last_skip_reason = "best-price fetch failed"
+        client = self.FakeClient(self._details_payload(), self._pages(), ts=111.0)
+        generation = {}
+        res = uf.generate_upgrades(client, _cfg(), 7, generation=generation)
+        self.assertIsInstance(res, list)
+        self.assertTrue(res)
+        self.assertEqual(generation["drop_detection"]["state"], "disabled")
+        self.assertIsNone(generation["drop_detection"]["reason"])
+        self.assertEqual(generation["itemdetails_fetched_at"], 111.0)
+        self.assertTrue(all(r["generation"] is generation for r in res))
+
+    def test_empty_results_still_fill_generation(self):
+        client = self.FakeClient(self._details_payload(), [], ts=222.0)
+        generation = {}
+        res = uf.generate_upgrades(client, _cfg(), 7, generation=generation)
+        self.assertEqual(res, [])
+        self.assertEqual(generation["itemdetails_fetched_at"], 222.0)
+        self.assertEqual(generation["drop_detection"]["state"], "disabled")
+
+    def test_details_timestamp_absent_cache_is_none(self):
+        client = self.FakeClient(self._details_payload(), [])
+        generation = {}
+        uf.generate_upgrades(client, _cfg(), 7, generation=generation)
+        self.assertIsNone(generation["itemdetails_fetched_at"])
+
+    def test_details_unavailable_enabled_reports_failed(self):
+        client = self.FakeClient(None, [])
+        generation = {}
+        res = uf.generate_upgrades(client, self._enabled_dd_cfg(), 7,
+                                   generation=generation)
+        self.assertEqual(res, [])
+        self.assertEqual(generation["drop_detection"]["state"], "failed")
+        self.assertIn("itemdetails unavailable",
+                      generation["drop_detection"]["reason"])
+
+    def test_details_unavailable_disabled_reports_disabled(self):
+        client = self.FakeClient(None, [])
+        generation = {}
+        res = uf.generate_upgrades(client, _cfg(), 7, generation=generation)
+        self.assertEqual(res, [])
+        self.assertEqual(generation["drop_detection"]["state"], "disabled")
+
+    def test_enabled_full_run_reports_applied_and_counts(self):
+        self._seed_values()
+        client = self.FakeClient(self._details_payload(), self._pages(), ts=333.0)
+        priced = {i: 999999 for i in _pool()}
+        generation = {}
+        with mock.patch.object(dd_mod, "fetch_best_prices", return_value=priced):
+            res = uf.generate_upgrades(client, self._enabled_dd_cfg(), 7,
+                                       generation=generation)
+        st = generation["drop_detection"]
+        self.assertEqual(st["state"], "applied")
+        self.assertGreater(st["eligible_count"], 0)
+        self.assertEqual(st["checked_count"], st["eligible_count"])
+        self.assertEqual(st["missing_best_price_count"], 0)
+        self.assertTrue(res)
+
+    def test_apply_target_invokes_shared_apply_when_disabled(self):
+        called = {}
+        real = uf.apply_drop_detection
+
+        def spy(**kw):
+            called["status"] = kw.get("status")
+            return real(**kw)
+
+        f = uf._Finder(_cfg(), _pool(), [], {}, {})
+        f.rebuild_sorted_targets()
+        status = {}
+        with mock.patch.object(uf, "apply_drop_detection", side_effect=spy):
+            f.apply_drop_detection_to_targets({"enabled": False}, status=status)
+        self.assertIs(called.get("status"), status)
+        self.assertEqual(status.get("state"), "disabled")
+        self.assertEqual(f.last_dd_dropped_names, [])
+
+    def test_generations_are_independent(self):
+        client = self.FakeClient(self._details_payload(), [])
+        g1, g2 = {}, {}
+        uf.generate_upgrades(client, self._enabled_dd_cfg(), 7, generation=g1)
+        uf.generate_upgrades(client, _cfg(), 7, generation=g2)
+        self.assertEqual(g1["drop_detection"]["state"], "failed")
+        self.assertEqual(g2["drop_detection"]["state"], "disabled")
+        self.assertIsNot(g1["drop_detection"], g2["drop_detection"])
+
+    def test_rebuilt_client_new_details_ts_same_bestprice_ts(self):
+        self._seed_values()
+        details = self._details_payload()
+        c1 = self.FakeClient(details, [], ts=111.0)
+        c2 = self.FakeClient(details, [], ts=222.0)
+        inner = mock.Mock(return_value={i: 999999 for i in _pool()})
+        g1, g2 = {}, {}
+        with mock.patch.object(dd_mod, "_fetch_best_prices_async",
+                               side_effect=inner):
+            uf.generate_upgrades(c1, self._enabled_dd_cfg(), 7, generation=g1)
+            uf.generate_upgrades(c2, self._enabled_dd_cfg(), 7, generation=g2)
+        self.assertEqual(inner.call_count, 1)
+        self.assertEqual(g1["itemdetails_fetched_at"], 111.0)
+        self.assertEqual(g2["itemdetails_fetched_at"], 222.0)
+        bp1 = g1["drop_detection"]["best_prices_fetched_at"]
+        self.assertIsNotNone(bp1)
+        self.assertEqual(bp1, g2["drop_detection"]["best_prices_fetched_at"])
 
 
 if __name__ == "__main__":

@@ -313,6 +313,7 @@ def apply_drop_detection(
     items: Dict[int, dict],
     dd_config: dict,
     already_blacklisted: Set[int],
+    status: Optional[dict] = None,
 ) -> Dict[int, dict]:
     """
     Apply drop detection to a dict of items and return the filtered dict.
@@ -326,12 +327,24 @@ def apply_drop_detection(
         dd_config:           The 'drop_detection' block from config.
         already_blacklisted: Set of IDs already blacklisted by the main config
                              (used to avoid double-logging).
+        status:              Optional caller-owned dict populated for this
+                             invocation only: state ('disabled', 'applied',
+                             'incomplete', 'failed'), reason,
+                             best_prices_fetched_at, eligible_count,
+                             checked_count, missing_best_price_count.
 
     Returns:
         Filtered dict with drop candidates removed.
     """
     # ---- Feature toggle ----
     global last_skip_reason
+    if status is None:
+        status = {}
+    status.update({
+        "state": "disabled", "reason": None, "best_prices_fetched_at": None,
+        "eligible_count": 0, "checked_count": 0,
+        "missing_best_price_count": 0,
+    })
     if not dd_config.get("enabled", False):
         last_skip_reason = None
         return items
@@ -347,7 +360,9 @@ def apply_drop_detection(
 
     if not price_ranges:
         log("[Drop Detection] WARNING: No price_ranges defined in config. Skipping.")
-        last_skip_reason = "no price_ranges in config"
+        status["state"] = "incomplete"
+        status["reason"] = "no price_ranges in config"
+        last_skip_reason = status["reason"]
         return items
 
     # ---- Parse Values.txt (data dir, seeded verbatim on first use) ----
@@ -358,7 +373,9 @@ def apply_drop_detection(
         # Fatal - without tiers we cannot run any checks
         log(f"[Drop Detection] ERROR: {e}")
         log("[Drop Detection] Aborting drop detection. No items have been removed.")
-        last_skip_reason = f"could not load value tiers ({e})"
+        status["state"] = "failed"
+        status["reason"] = f"could not load value tiers ({e})"
+        last_skip_reason = status["reason"]
         return items
 
     log(f"[Drop Detection] Loaded {len(value_tiers)} value tiers from Values.txt.")
@@ -368,11 +385,15 @@ def apply_drop_detection(
     best_prices = fetch_best_prices()
     if best_prices is None:
         log("[Drop Detection] Could not fetch best prices. Skipping drop detection.")
-        last_skip_reason = "best-price fetch failed"
+        status["state"] = "failed"
+        status["reason"] = "best-price fetch failed"
+        last_skip_reason = status["reason"]
         return items
 
     log(f"[Drop Detection] Fetched best prices for {len(best_prices):,} items.")
     last_skip_reason = None  # checks are actually running this generation
+    status["state"] = "applied"
+    status["best_prices_fetched_at"] = _best_prices_ts or None
 
     # ---- Open log file (overwrite previous run) ----
     try:
@@ -437,12 +458,15 @@ def apply_drop_detection(
             continue
 
         # Get best price from wrapper data
+        status["eligible_count"] += 1
         best_price = best_prices.get(item_id)
         if best_price is None:
             # No best price data available - skip check, keep item
+            status["missing_best_price_count"] += 1
             skipped_no_best_price += 1
             passed[item_id] = item
             continue
+        status["checked_count"] += 1
 
         rap: int = item.get("rap", 0)
 
@@ -500,5 +524,15 @@ def apply_drop_detection(
     log(f"  Items remaining:            {len(passed):,}")
     if dropped_count > 0:
         log(f"  Dropped items logged to:    {log_path}")
+
+    if not best_prices:
+        status["state"] = "incomplete"
+        status["reason"] = "best-price map empty"
+    elif status["missing_best_price_count"]:
+        status["state"] = "incomplete"
+        status["reason"] = (
+            f"{status['missing_best_price_count']} of "
+            f"{status['eligible_count']} eligible items missing "
+            "best-price data")
 
     return passed

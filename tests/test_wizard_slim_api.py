@@ -1,4 +1,8 @@
 ﻿"""wizard-slim backend: combo market-pool (valued items only) + upgrade overrides."""
+import os
+import shutil
+import subprocess
+import tempfile
 import unittest
 from unittest import mock
 
@@ -203,7 +207,7 @@ class TestUpgradeOverrides(unittest.TestCase):
     def test_overrides_threaded_to_finder(self):
         captured = {}
         def fake_generate(client, ucfg, uid, excluded_ccids=None, verbose=False,
-                          value_overrides=None):
+                          value_overrides=None, generation=None):
             captured["vo"] = value_overrides
             return [{"group_name": "UpT1"}]
         ctx = _stub_ctx({})
@@ -483,7 +487,8 @@ class TestScopedExclusionToggle(unittest.TestCase):
         ctx = _AttrsCtx({})
         seen = {}
 
-        def spy(client, ucfg, user_id, excluded_ccids=None, value_overrides=None):
+        def spy(client, ucfg, user_id, excluded_ccids=None, value_overrides=None,
+                generation=None):
             seen["excluded"] = set(excluded_ccids or [])
             return []
 
@@ -634,3 +639,335 @@ class TestExportRoute(unittest.TestCase):
         self.assertIn("(blank = any)", body)           # whitelisted ids empty
         self.assertIn("legacy-ccid", body)             # unknown ccid falls back to raw id
         self.assertIn("Exclude bundles: On", body)
+
+
+class TestGenerationMetadataApi(unittest.TestCase):
+    """BF-13: per-request generation metadata in combo/upgrade responses."""
+
+    def setUp(self):
+        srv._ctx.clear()
+        self.app = srv.create_app().test_client()
+        self._orig_skip = srv.drop_detection.last_skip_reason
+        srv.drop_detection.last_skip_reason = None
+
+    def tearDown(self):
+        srv.drop_detection.last_skip_reason = self._orig_skip
+        srv._ctx.clear()
+
+    class _Client:
+        def __init__(self, details, ts=None):
+            self._details = details
+            if ts is not None:
+                self._details_cache = (ts, details)
+
+        def get_rolimons_fetch_error(self):
+            return None
+
+        def fetch_rolimons_item_details(self):
+            return self._details
+
+    def _ctx(self, details, combo=None, dd=None, ts=None):
+        return {"client": self._Client(details, ts=ts),
+                "cfg": {"finders": {"upgrade": {}, "combo": combo or {}},
+                        "drop_detection": dd}}
+
+    @staticmethod
+    def _post_combo(app):
+        return app.post("/api/combo/generate",
+                        json={"anchor_asset_id": "102", "targets": {"2": "350"}})
+
+    def test_combo_disabled_metadata_and_stale_global_ignored(self):
+        srv.drop_detection.last_skip_reason = "best-price fetch failed"
+        ctx = self._ctx(_DETAILS, ts=111.0)
+        with mock.patch.object(srv, "_build_context", return_value=ctx):
+            r = self._post_combo(self.app)
+        body = r.get_json()
+        gen = body["generation"]
+        self.assertEqual(gen["drop_detection"]["state"], "disabled")
+        self.assertIsNone(gen["drop_detection"]["reason"])
+        self.assertIsNone(body["drop_detection_error"])
+        self.assertEqual(gen["itemdetails_fetched_at"], 111.0)
+        self.assertTrue(body["results"])
+        self.assertTrue(all(x["generation"] == gen for x in body["results"]))
+
+    def test_combo_zero_results_still_carry_metadata(self):
+        ctx = self._ctx(_DETAILS)
+        with mock.patch.object(srv, "_build_context", return_value=ctx):
+            r = self.app.post("/api/combo/generate",
+                              json={"anchor_asset_id": "102",
+                                    "targets": {"2": "999999"}})
+        body = r.get_json()
+        self.assertEqual(body["results"], [])
+        self.assertEqual(body["generation"]["drop_detection"]["state"], "disabled")
+        self.assertIn("itemdetails_fetched_at", body["generation"])
+
+    def test_combo_failed_status_surfaces_reason_not_global(self):
+        def fake(items, dd_config, already_blacklisted, status=None):
+            status.update({"state": "failed",
+                           "reason": "could not load value tiers (x)",
+                           "best_prices_fetched_at": None, "eligible_count": 0,
+                           "checked_count": 0, "missing_best_price_count": 0})
+            srv.drop_detection.last_skip_reason = "a DIFFERENT stale error"
+            return items
+        ctx = self._ctx(_DETAILS, dd={"enabled": True})
+        with mock.patch.object(srv, "_build_context", return_value=ctx), \
+             mock.patch.object(srv.drop_detection, "apply_drop_detection",
+                               side_effect=fake):
+            r = self._post_combo(self.app)
+        body = r.get_json()
+        self.assertEqual(body["generation"]["drop_detection"]["state"], "failed")
+        self.assertIn("value tiers", body["drop_detection_error"])
+        self.assertNotIn("DIFFERENT", body["drop_detection_error"])
+
+    def test_combo_applied_status_null_error_despite_global(self):
+        def fake(items, dd_config, already_blacklisted, status=None):
+            status.update({"state": "applied", "reason": None,
+                           "best_prices_fetched_at": 42.0, "eligible_count": 2,
+                           "checked_count": 2, "missing_best_price_count": 0})
+            srv.drop_detection.last_skip_reason = "best-price fetch failed"
+            return items
+        ctx = self._ctx(_DETAILS, dd={"enabled": True})
+        with mock.patch.object(srv, "_build_context", return_value=ctx), \
+             mock.patch.object(srv.drop_detection, "apply_drop_detection",
+                               side_effect=fake):
+            r = self._post_combo(self.app)
+        body = r.get_json()
+        self.assertEqual(body["generation"]["drop_detection"]["state"], "applied")
+        self.assertIsNone(body["drop_detection_error"])
+
+    def test_combo_sequential_generations_independent(self):
+        statuses = []
+        real = srv.drop_detection.apply_drop_detection
+
+        def spy(items, dd_config, already_blacklisted, status=None):
+            statuses.append(status)
+            return real(items, dd_config, already_blacklisted, status=status)
+
+        ctx = self._ctx(_DETAILS)
+        with mock.patch.object(srv, "_build_context", return_value=ctx), \
+             mock.patch.object(srv.drop_detection, "apply_drop_detection",
+                               side_effect=spy):
+            r1 = self._post_combo(self.app)
+            r2 = self._post_combo(self.app)
+        self.assertEqual(len(statuses), 2)
+        self.assertIsNot(statuses[0], statuses[1])
+        g1 = r1.get_json()["generation"]
+        g2 = r2.get_json()["generation"]
+        self.assertEqual(g1["drop_detection"]["state"], "disabled")
+        self.assertEqual(g2["drop_detection"]["state"], "disabled")
+
+    def test_upgrade_response_generation_from_finder(self):
+        def fake(client, ucfg, uid, excluded_ccids=None, verbose=False,
+                 value_overrides=None, generation=None):
+            generation["itemdetails_fetched_at"] = 55.0
+            generation["drop_detection"] = {
+                "state": "disabled", "reason": None,
+                "best_prices_fetched_at": None, "eligible_count": 0,
+                "checked_count": 0, "missing_best_price_count": 0}
+            return [{"group_name": "UpT1", "generation": generation}]
+
+        srv.drop_detection.last_skip_reason = "best-price fetch failed"
+        ctx = self._ctx({})
+        with mock.patch.object(srv, "_build_context", return_value=ctx), \
+             mock.patch.object(srv.upgrade_finder, "generate_upgrades",
+                               side_effect=fake):
+            r = self.app.post("/api/upgrade/generate", json={"user_id": 7})
+        body = r.get_json()
+        self.assertEqual(body["generation"]["itemdetails_fetched_at"], 55.0)
+        self.assertEqual(body["generation"]["drop_detection"]["state"], "disabled")
+        self.assertIsNone(body["drop_detection_error"])
+        self.assertEqual(body["results"][0]["generation"], body["generation"])
+
+    def test_upgrade_zero_results_still_return_generation(self):
+        def fake(client, ucfg, uid, excluded_ccids=None, verbose=False,
+                 value_overrides=None, generation=None):
+            generation["itemdetails_fetched_at"] = None
+            generation["drop_detection"] = {
+                "state": "failed",
+                "reason": "itemdetails unavailable; drop detection not run",
+                "best_prices_fetched_at": None, "eligible_count": 0,
+                "checked_count": 0, "missing_best_price_count": 0}
+            return []
+
+        ctx = self._ctx({})
+        with mock.patch.object(srv, "_build_context", return_value=ctx), \
+             mock.patch.object(srv.upgrade_finder, "generate_upgrades",
+                               side_effect=fake):
+            r = self.app.post("/api/upgrade/generate", json={"user_id": 7})
+        body = r.get_json()
+        self.assertEqual(body["results"], [])
+        self.assertIn("itemdetails unavailable", body["drop_detection_error"])
+        self.assertEqual(body["generation"]["drop_detection"]["state"], "failed")
+
+    def test_upgrade_error_derived_from_this_generation_not_global(self):
+        def fake(client, ucfg, uid, excluded_ccids=None, verbose=False,
+                 value_overrides=None, generation=None):
+            generation["drop_detection"] = {
+                "state": "applied", "reason": None,
+                "best_prices_fetched_at": 9.0, "eligible_count": 3,
+                "checked_count": 3, "missing_best_price_count": 0}
+            srv.drop_detection.last_skip_reason = "boom"
+            return []
+
+        ctx = self._ctx({})
+        with mock.patch.object(srv, "_build_context", return_value=ctx), \
+             mock.patch.object(srv.upgrade_finder, "generate_upgrades",
+                               side_effect=fake):
+            r = self.app.post("/api/upgrade/generate", json={"user_id": 7})
+        self.assertIsNone(r.get_json()["drop_detection_error"])
+
+
+class TestGenerationSummaryJs(unittest.TestCase):
+    """BF-13 UI helpers in index.html, exercised under node if installed."""
+
+    @staticmethod
+    def _extract_fn(src, name):
+        i = src.index(f"function {name}(")
+        j = src.index("{", i)
+        depth = 0
+        for k in range(j, len(src)):
+            if src[k] == "{":
+                depth += 1
+            elif src[k] == "}":
+                depth -= 1
+                if depth == 0:
+                    return src[i:k + 1]
+        raise AssertionError(f"{name} not closed")
+
+    def test_summary_and_warn_helpers(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node runtime not installed")
+        src = open(os.path.join(os.path.dirname(__file__), "..",
+                                "webui", "templates", "index.html"),
+                   encoding="utf-8").read()
+        fns = "\n".join(self._extract_fn(src, n)
+                        for n in ("esc", "generationSummary", "maybeDropWarn"))
+        harness = fns + r"""
+const els = {};
+const document = { getElementById: id =>
+  els[id] || (els[id] = {textContent: "", classList: {add(){ this.open = true; }}}) };
+const $ = id => document.getElementById(id);
+function assert(cond, msg){ if(!cond){ console.error("FAIL: " + msg); process.exit(1); } }
+
+maybeDropWarn({state: "disabled", reason: null});
+assert(!$("ddWarnModal").classList.open, "disabled must not warn");
+maybeDropWarn({state: "failed", reason: "best-price fetch failed"});
+assert(els.ddWarnBody.textContent.indexOf("best-price fetch failed") >= 0,
+       "failed reason shown");
+els.ddWarnBody.textContent = "";
+maybeDropWarn({state: "incomplete", reason: "2 of 5 eligible items missing best-price data"});
+assert(els.ddWarnBody.textContent.indexOf("missing best-price data") >= 0,
+       "second generation warns again");
+assert(els.ddWarnBody.textContent.indexOf("is incomplete this generation") >= 0,
+       "incomplete stated neutrally");
+assert(els.ddWarnBody.textContent.indexOf("didn't run") < 0,
+       "incomplete is not reported as 'didn't run'");
+assert(els.ddWarnBody.textContent.indexOf("does not refresh session-cached prices") >= 0,
+       "no implied refresh of cached prices");
+
+const g = generationSummary({itemdetails_fetched_at: 1700000000,
+  drop_detection: {state: "applied", reason: null,
+                   best_prices_fetched_at: 1700000100,
+                   eligible_count: 5, checked_count: 5,
+                   missing_best_price_count: 0}});
+assert(g.indexOf("applied") >= 0, "summary names state");
+assert(g.indexOf("5") >= 0 && g.indexOf("checked") >= 0, "counts shown");
+assert(!/1970|1969/.test(g), "unix seconds converted, not treated as ms");
+assert(/snapshot/.test(g) && /not live|session/.test(g), "snapshot honesty");
+const g2 = generationSummary({drop_detection: {state: "disabled"}});
+assert(g2.indexOf("unavailable") >= 0, "absent details -> 'unavailable'");
+assert(g2.indexOf("not used") >= 0, "disabled -> best price 'not used'");
+const g3 = generationSummary({drop_detection: {
+  state: "incomplete", reason: "no price_ranges in config",
+  checked_count: 0, eligible_count: 0, missing_best_price_count: 0}});
+assert(g3.indexOf("not used") >= 0, "pre-fetch incomplete -> 'not used'");
+assert(generationSummary(null) === "", "null generation -> empty string");
+const evil = generationSummary({drop_detection: {
+  state: "failed", reason: "<img src=x onerror=alert(1)>",
+  checked_count: 0, eligible_count: 0, missing_best_price_count: 0}});
+assert(esc(evil).indexOf("<img") < 0, "reason escaped by esc()");
+assert(esc(evil).indexOf("&lt;img") >= 0, "reason escaped by esc() (entity)");
+console.log("JS-OK");
+"""
+        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False,
+                                         encoding="utf-8") as f:
+            f.write(harness)
+            path = f.name
+        try:
+            r = subprocess.run([node, path], capture_output=True, text=True,
+                               timeout=30)
+        finally:
+            os.unlink(path)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("JS-OK", r.stdout)
+
+    def test_render_and_queue_wiring(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node runtime not installed")
+        src = open(os.path.join(os.path.dirname(__file__), "..",
+                                "webui", "templates", "index.html"),
+                   encoding="utf-8").read()
+        fns = "\n".join(self._extract_fn(src, n)
+                        for n in ("esc", "generationSummary", "renderReview",
+                                  "queueAll"))
+        harness = fns + r"""
+const els = {};
+const document = { getElementById: id =>
+  els[id] || (els[id] = {innerHTML: "", textContent: ""}) };
+const $ = id => document.getElementById(id);
+const state = {results: [], queue: []};
+const ICONS = {x: "x"};
+const pathBadge = () => "";
+const emptyState = () => "";
+const filterReview = () => {};
+const show = () => {};
+const saveQueue = async () => true;
+function assert(cond, msg){ if(!cond){ console.error("FAIL: " + msg); process.exit(1); } }
+
+state.results = [
+  {path: "downgrade", group_name: "D1",
+   generation: {itemdetails_fetched_at: null,
+     drop_detection: {state: "failed",
+       reason: "<img src=x onerror=alert(1)>",
+       checked_count: 0, eligible_count: 0, missing_best_price_count: 0}},
+   detail: "Give: A (250) | Get: B (350)"},
+  {path: "upgrade", group_name: "U1",
+   generation: {itemdetails_fetched_at: 1700000000,
+     drop_detection: {state: "applied", reason: null,
+       best_prices_fetched_at: 1700000000,
+       checked_count: 2, eligible_count: 2, missing_best_price_count: 0}},
+   detail: "Give: C | Get: D"}
+];
+renderReview();
+const html = els.reviewList.innerHTML;
+assert(html.indexOf("Give: A (250) | Get: B (350)") >= 0,
+       "financial detail rendered");
+assert(html.indexOf("&lt;img") >= 0 && html.indexOf("<img") < 0,
+       "hostile reason escaped by esc");
+assert(html.indexOf("snapshot") >= 0, "generation summary rendered at review");
+assert(state.results[0].generation && state.results[1].generation,
+       "generation stays with each review result");
+queueAll();
+assert(state.queue.length === 2 && state.results.length === 0,
+       "all results queued");
+assert(!("generation" in state.queue[0]) && !("generation" in state.queue[1]),
+       "generation stripped before queue serialization");
+assert(state.queue[0].detail === "Give: A (250) | Get: B (350)",
+       "queued detail keeps original financial text only");
+assert(state.queue[0].detail.indexOf("snapshot") < 0,
+       "no provenance text in queued detail");
+console.log("JS-OK");
+"""
+        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False,
+                                         encoding="utf-8") as f:
+            f.write(harness)
+            path = f.name
+        try:
+            r = subprocess.run([node, path], capture_output=True, text=True,
+                               timeout=30)
+        finally:
+            os.unlink(path)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("JS-OK", r.stdout)

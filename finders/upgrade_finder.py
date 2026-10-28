@@ -178,15 +178,15 @@ class _Finder:
         self.sorted_rolimons_values = sorted(items_list, key=lambda x: x["value"])
         self.sorted_values_only = [x["value"] for x in self.sorted_rolimons_values]
 
-    def apply_drop_detection_to_targets(self, dd_config):
+    def apply_drop_detection_to_targets(self, dd_config, status=None):
         """Source lines 348-390: filters the TARGET pool only."""
         if not dd_config.get("enabled", False):
             self.log("Drop detection is disabled in config. Skipping.")
-            return
         filtered = apply_drop_detection(
             items=self.rolimons_items,
             dd_config=dd_config,
             already_blacklisted=self.blacklisted_ids,
+            status=status,
         )
         removed_ids = set(self.rolimons_items.keys()) - set(filtered.keys())
         # names of what drop detection removed - surfaced by the send-tab export
@@ -561,14 +561,30 @@ def scan_inventory(client, user_id, rolimons_items, skipped_ccids,
 
 
 def generate_upgrades(client, ucfg, user_id, excluded_ccids=None, verbose=False,
-                      value_overrides=None):
+                      value_overrides=None, generation=None):
     """Full pipeline: fetch pool -> overrides -> inventory -> drop detection ->
     core search -> named editable results. Returns list of result dicts.
     value_overrides: {str(asset_id): value} from the UI Override column; wins
-    over both custom_values.txt entries and raw Rolimons values."""
+    over both custom_values.txt entries and raw Rolimons values.
+    generation: optional caller-owned dict for this call's metadata
+    (itemdetails_fetched_at + per-call drop_detection status), attached to
+    every result dict."""
+    if generation is None:
+        generation = {}
+    dd_status = {
+        "state": "disabled", "reason": None, "best_prices_fetched_at": None,
+        "eligible_count": 0, "checked_count": 0, "missing_best_price_count": 0,
+    }
+    generation["drop_detection"] = dd_status
     details = client.fetch_rolimons_item_details()
+    cache = getattr(client, "_details_cache", None)
+    generation["itemdetails_fetched_at"] = cache[0] if cache else None
     if not details:
         log("Failed to fetch Rolimons data.")
+        if (ucfg.get("drop_detection") or {}).get("enabled", False):
+            dd_status["state"] = "failed"
+            dd_status["reason"] = ("itemdetails unavailable; "
+                                   "drop detection not run")
         return []
 
     rolimons_items = build_rolimons_pool(
@@ -592,11 +608,15 @@ def generate_upgrades(client, ucfg, user_id, excluded_ccids=None, verbose=False,
     finder = _Finder(ucfg, rolimons_items, inventory,
                      custom_values, target_values)
     finder.rebuild_sorted_targets()
-    finder.apply_drop_detection_to_targets(ucfg.get("drop_detection", {}))
+    finder.apply_drop_detection_to_targets(ucfg.get("drop_detection", {}),
+                                           status=dd_status)
     # what the filters removed this generation - surfaced by the send-tab export
     client.last_gen_drops = getattr(finder, "last_dd_dropped_names", [])
     client.last_gen_bundles = (
         sorted(v["name"] for v in rolimons_items.values() if v.get("is_bundle"))
         if ucfg.get("exclude_bundles", True) else [])
     finder.find_upgrades()
-    return finder.build_results()
+    results = finder.build_results()
+    for r in results:
+        r["generation"] = generation
+    return results
