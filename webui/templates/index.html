@@ -56,7 +56,7 @@
       --border:#d2d2d7; --accent:#0071e3; --accent2:#1e74d6; --selected:#e8f1fd;
       --hold:#855c00; --warn:#c2410c; --warn-fill:#c2410c; --ok:#1f7a37; --text:#1d1d1f; --muted:#6e6e73;
       --text-dim:#6e6e73;
-      --fill:#2f8ceb; --on-fill:#fff; --link-soft:#0066cc; --sent:#1d7a34; --fail:#d70015;
+      --fill:var(--accent2); --on-fill:#fff; --link-soft:#0066cc; --sent:#1d7a34; --fail:#d70015;
       --sunken:#fff; --avatar:#e8e8ed; --hairline:#e8e8ed; --line:#98989d;
       --card-hover-border:#c8c8cd; --tint-warm:#fdf3d9; --scrim:rgba(0,0,0,.3);
       --hl-bg:#fff4d6; --hl-line:#c78f00;
@@ -430,7 +430,7 @@ tr.row-excluded td { opacity:.4; }
   <!-- STEP 3: review/edit -->
   <section class="view" id="v3">
     <h2>Step 3: Review &amp; Edit Trades</h2>
-    <input id="reviewSearch" type="text" placeholder="Search trades..."
+    <input id="reviewSearch" type="text" placeholder="Search trades…" aria-label="Search trades"
            oninput="filterReview()">
     <div id="reviewList"></div>
     <div class="row" style="margin-top:12px">
@@ -447,17 +447,21 @@ tr.row-excluded td { opacity:.4; }
     <div class="row" style="align-items:center;margin-bottom:12px">
       <button class="btn btn-primary" id="startBtn" onclick="startSend()">Start send</button>
       <button id="stopBtn" class="btn btn-warn" onclick="stopSend()">Stop</button>
-      <label class="hint" style="margin-bottom:0;margin-left:6px">Max trades / run
-        <input id="capInput" type="number" min="1" style="width:80px;margin-left:6px;height:32px;padding:0 8px" placeholder="no limit" title="Leave blank for no per-run cap" onchange="pushCapCfg()"></label>
-      <button class="btn btn-ghost" style="padding:8px 10px" onclick="exportDrops()">Export drops/excluded</button>
-      <button class="btn btn-ghost" style="padding:8px 10px" onclick="clearSentTrades()" title="Empty sent_trades.json (stale trade set)">Delete sent history</button>
-      <label class="hint" style="margin-bottom:0;margin-left:6px">
-        <input id="capFromFile" type="checkbox" onchange="pushCapCfg()"> Count history towards the cap</label>
       <div class="viewtoggle" style="margin-left:auto">
         <button id="vtCards" class="on" onclick="setSendView('cards')">Cards</button>
         <button id="vtLog" onclick="setSendView('log')">Log</button>
         <button id="vtUsers" onclick="setSendView('users')">Users</button>
       </div>
+    </div>
+    <div class="row" role="group" aria-label="Run limits">
+      <label class="hint" style="margin-bottom:0;margin-left:6px">Max trades / run
+        <input id="capInput" type="number" min="1" style="width:80px;margin-left:6px;height:32px;padding:0 8px" placeholder="no limit" title="Leave blank for no per-run cap" onchange="pushCapCfg()"></label>
+      <label class="hint" style="margin-bottom:0;margin-left:6px">
+        <input id="capFromFile" type="checkbox" onchange="pushCapCfg()"> Count history towards the cap</label>
+    </div>
+    <div class="row" role="group" aria-label="History and exports">
+      <button class="btn btn-ghost" style="padding:8px 10px" onclick="exportDrops()">Export drops/excluded</button>
+      <button class="btn btn-ghost" style="padding:8px 10px" onclick="clearSentTrades()" title="Empty sent_trades.json (stale trade set)">Delete sent history</button>
     </div>
     <div class="status-line" id="sendStatus" role="status" aria-live="polite">idle</div>
     <div class="hint" id="sendStripKey" style="margin:4px 0 8px">Session blacklist — click a card to never offer it this run (struck-through = excluded).</div>
@@ -546,14 +550,14 @@ tr.row-excluded td { opacity:.4; }
         <h4>Offer</h4>
         <div class="slots" id="cOfferSlots"></div>
         <div class="totals" id="cOfferTotals">Value 0 · RAP 0</div>
-        <div class="stationrobux"><label class="hint" style="margin:0">Robux you offer <input type="text" id="cRobux" placeholder="0" oninput="robuxCheck()" onkeydown="return numOnly(event)" title="numbers only" style="width:90px;margin-left:6px"></label></div>
+        <div class="stationrobux"><label class="hint" style="margin:0">Robux you offer <input type="text" id="cRobux" placeholder="0" oninput="renderCustomTotals();robuxCheck()" onkeydown="return numOnly(event)" title="numbers only" style="width:90px;margin-left:6px"></label></div>
         <div class="hint" id="robuxNote" style="text-align:center;color:var(--err);margin:4px 0 0"></div>
       </div>
       <div class="offcell" id="cReqStation" onclick="customFocus('request')">
         <h4>Request</h4>
         <div class="slots" id="cReqSlots"></div>
         <div class="totals" id="cReqTotals">Value 0 · RAP 0</div>
-        <div class="stationrobux"><label class="hint" style="margin:0">Robux you request <input type="text" id="cReqRobux" placeholder="0" onkeydown="return numOnly(event)" title="numbers only" style="width:90px;margin-left:6px"></label></div>
+        <div class="stationrobux"><label class="hint" style="margin:0">Robux you request <input type="text" id="cReqRobux" placeholder="0" oninput="renderCustomTotals()" onkeydown="return numOnly(event)" title="numbers only" style="width:90px;margin-left:6px"></label></div>
       </div>
     </div>
     <div id="cPicker" style="display:none">
@@ -579,7 +583,7 @@ tr.row-excluded td { opacity:.4; }
       <button class="btn btn-ghost" onclick="answerWarning('cancel')">Cancel</button>
       <button class="btn btn-ghost" id="warnWaitBtn" onclick="answerWarning('wait')">Wait it out</button>
       <button class="btn btn-ok" id="warnCapBtn" style="display:none" onclick="capFitAnswer()"></button>
-      <button class="btn btn-ok" onclick="answerWarning('proceed')">Start anyway</button>
+      <button class="btn btn-ok" onclick="answerWarning('proceed')">Start sending now (skip waits)</button>
     </div>
   </div>
 </div>
@@ -1084,7 +1088,7 @@ function renderReview(){
       <input class="rn" type="text" value="${esc(t.group_name)}" aria-label="Trade ${i + 1} name" title="Rename this trade"
         oninput="state.results[${i}].group_name=this.value">
       <div class="tdetail">${esc(t.detail + (t.generation ? " | " + generationSummary(t.generation) : ""))}</div>
-      <button class="btn btn-ghost btn-x" title="Remove this trade" onclick="state.results.splice(${i},1);renderReview()">${ICONS.x}</button>
+      <button class="btn btn-ghost btn-x" title="Remove this trade" aria-label="Remove trade" onclick="state.results.splice(${i},1);renderReview()">${ICONS.x}</button>
     </div>`).join("") || emptyState("Nothing generated yet", "Go back to the Upgrade step and generate some trades.", '<button class="btn btn-ghost" onclick="show(2)">Back to Upgrade</button>');
   filterReview();
 }
@@ -1167,15 +1171,22 @@ function customSyncSel(){
 }
 function customSlotHTML(id, side, idx){
   const c = customEntry(id);
+  const name = c.name || ("ID:"+id);
   const imgTag = c.image_url
     ? '<img src="'+esc(img(c.image_url))+'" alt="" onerror="this.classList.add(\'imgfail\')">'
     : '<span style="color:var(--muted);font-size:20px">?</span>';
-  return '<div class="slot" title="'+esc(c.name || ("ID:"+id))+' — click to remove" onclick="customRemove(\''+side+'\','+idx+')">'+imgTag+'</div>';
+  return '<div class="invname" title="'+esc(name)+' — click to remove" onclick="customRemove(\''+side+'\','+idx+')">'
+    +'<div class="slot">'+imgTag+'<span class="qbadge">1x</span></div>'+esc(name)+'</div>';
 }
-function customTotals(list){
+function customTotals(list, robux=0){
   let v = 0, r = 0;
   for(const id of list){ if(id == null) continue; const c = customEntry(id); v += Math.max(0, c.value||0); r += Math.max(0, c.rap||0); }
-  return "Value " + fmt(v) + " · RAP " + fmt(r);
+  const rob = Number(robux) || 0;
+  return "Value " + fmt(v) + " · RAP " + fmt(r) + (rob > 0 ? " + " + fmt(rob) + " R$" : "");
+}
+function renderCustomTotals(){
+  $("cOfferTotals").textContent = customTotals(customOffer, $("cRobux").value);
+  $("cReqTotals").textContent = customTotals(customReq, $("cReqRobux").value);
 }
 function customOfferRap(){
   let r = 0;
@@ -1203,8 +1214,7 @@ function renderCustomTrade(){
   };
   $("cOfferSlots").innerHTML = cells(customOffer, "offer");
   $("cReqSlots").innerHTML = cells(customReq, "request");
-  $("cOfferTotals").textContent = customTotals(customOffer);
-  $("cReqTotals").textContent = customTotals(customReq);
+  renderCustomTotals();
   const so = $("cOfferStation"), sr = $("cReqStation");
   if(so) so.classList.toggle("active", customFocusSide === "offer");
   if(sr) sr.classList.toggle("active", customFocusSide === "request");
@@ -1379,7 +1389,7 @@ async function loadUsersPreview(force=false){
     const msg = j.error || "no preview available";
     setSendStatus(msg, j.error ? "err" : "");
     $("usersView").innerHTML = emptyState("No users to show yet",
-      "Run a send to build the priority list, then reopen this view. The list keeps the first 100 users.");
+      "The priority list appears after a send run builds it. This read-only view sends no additional trades and shows the first 100 users.");
     usersPreviewCache = null;
     return;
   }
@@ -1420,7 +1430,7 @@ function renderUsersPreview(j){
       `</div></div>`);
   }
   $("usersView").innerHTML = out.join("") || emptyState("No users to show yet",
-    "Load the wizard queue and run a generation, then come back to this view.");
+    "The priority list appears after a send run builds it. This read-only view sends no additional trades and shows the first 100 users.");
   setSendStatus(`${j.preview.length} priority users`, "ok");
 }
 function uitemsHtml(items, robux){
@@ -1431,7 +1441,7 @@ function uitemsHtml(items, robux){
   return robux ? bits + `<span class="uitem"><b>${esc(fmtNum(robux))} R$</b></span>` : bits;
 }
 const ST_LABEL = {queued:"Queued", sending:"Sending…", retry:"Retrying", sent:"Sent ✓",
-                  dryrun:"[DRY] would send", skipped:"Skipped", failed:"Failed", dim:"—"};
+                  dryrun:"[DRY] would send", skipped:"Skipped", failed:"Failed", dim:"Not sent"};
 
 // The staged queue answers "what will actually fire" - synced from the
 // server's persisted queue so a restored run shows up too.
@@ -1534,7 +1544,7 @@ async function renderJobs(){
   $("jobPhase").textContent = done
     ? (j.summary || "Finished")
     : (j.cells.length
-        ? `${phaseBase} · sent ${j.sent??0} / ${j.cells.length} candidates`
+        ? `${phaseBase} · sent ${j.sent??0} trades · ${j.cells.length} candidate users`
         : (phaseBase || "idle"));
   const grid = $("cellsGrid");
   if(!j.cells.length && !done && j.phase!=="idle"){
@@ -1559,11 +1569,12 @@ async function renderJobs(){
     const rows = (from>0?`<div class="trow"><span class="tdesc" style="opacity:.6">… ${from} earlier</span></div>`:"")
       + all.slice(from,to).map(t=>{
       const clickable = t.log_line != null;
-      return `<div class="trow" ${clickable?`style="cursor:pointer" title="show in log" onclick="jumpToLog(${t.log_line})"`:""}>
+      return `<div class="trow" ${clickable?`role="button" tabindex="0" style="cursor:pointer" title="show in log" onclick="jumpToLog(${t.log_line})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();jumpToLog(${t.log_line})}"`:""}>
         <span class="badge-st st-${t.status}">${ST_LABEL[t.status]||t.status}</span>
         <span>${esc(t.name)}</span>
         <span class="tdesc">${esc(t.desc)}</span>
         ${t.detail?`<span class="tdet" ${clickable?`style="text-decoration:underline dotted" onclick="event.stopPropagation();jumpToLog(${t.log_line})"`:""}>${esc(t.detail)}</span>`:""}
+        ${clickable?`<span class="tdet">Show in log</span>`:""}
       </div>`;}).join("")
       + (to<all.length?`<div class="trow"><span class="tdesc" style="opacity:.6">… ${all.length-to} later</span></div>`:"");
     const hint = all.length>5 ? `<div class="thint">${from+1}–${to} of ${all.length}</div>` : "";
@@ -1600,11 +1611,16 @@ function renderWarning(j){
   if(m){
     if(m.kind === "startup"){
       $("warnTitle").textContent = "Long startup wait";
+      warnCapFit = m.cap_fit;
       $("warnBody").innerHTML =
         `Hold wait: ${m.hold_wait_min == null ? "none" : fmtWait(m.hold_wait_min)}<br>` +
         `24h trade cap wait: ${m.cap_wait_min == null ? "none" : fmtWait(m.cap_wait_min)}<br><br>` +
-        `Final wait is the larger of the two.`;
-      warnCapFit = m.cap_fit;
+        `Final wait is the larger of the two.<br>` +
+        `Wait it out keeps both waits. Start sending now skips both waits — ` +
+        `the 24h trade cap still applies.` +
+        (warnCapFit != null && warnCapFit > 0
+          ? `<br>Send up to ${warnCapFit} saves a trade limit of ${warnCapFit} and keeps the hold wait.`
+          : "");
       if(warnCapFit != null && warnCapFit > 0){
         const afterHolds = (m.hold_wait_min || 0) > 0;
         $("warnCapBtn").style.display = "";
@@ -1616,7 +1632,8 @@ function renderWarning(j){
       }
     } else {
       $("warnTitle").textContent = "Items still on hold";
-      $("warnBody").innerHTML = "Held copies are still on hold at the predicted clear time.";
+      $("warnBody").innerHTML = "Held copies are still on hold at the predicted clear time.<br>" +
+        "Wait it out keeps waiting. Start sending now skips that hold wait.";
       $("warnCapBtn").style.display = "none";
     }
     $("warnWaitBtn").style.display = m.can_wait ? "" : "none";

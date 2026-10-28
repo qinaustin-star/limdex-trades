@@ -1,0 +1,269 @@
+"""Send-side UX regressions (approved UX-5,6,8,11,16,17,18,20,21,22,23)."""
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+from tests.test_wizard_ux import _read, _script
+from tests.test_review_labels import _extract_fn as _fn
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TEMPLATE = os.path.join(HERE, "..", "webui", "templates", "index.html")
+NODE = shutil.which("node")
+USERS_COPY = ("The priority list appears after a send run builds it. "
+              "This read-only view sends no additional trades and shows "
+              "the first 100 users.")
+
+
+def _fn_async(src, name):
+    fn = _fn(src, name)
+    if re.search(r"async\s+function\s+%s\b" % re.escape(name), src) \
+            and not fn.lstrip().startswith("async"):
+        fn = "async " + fn
+    return fn
+
+
+class SendUxStaticTest(unittest.TestCase):
+    def setUp(self):
+        self.t = _read(TEMPLATE)
+        self.css = self.t[self.t.index("<style>") + len("<style>"):self.t.index("</style>")]
+
+    def test_accessible_names(self):
+        tag = re.search(r'<input id="reviewSearch"[^>]*>', self.t).group(0)
+        self.assertIn('aria-label="Search trades"', tag)
+        self.assertIn('placeholder="Search trades…"', tag)
+        btn = re.search(r'<button class="btn btn-ghost btn-x"[^>]*>', self.t).group(0)
+        self.assertIn('aria-label="Remove trade"', btn)
+
+    def test_control_groups_and_handlers(self):
+        order = ['id="startBtn"', 'id="stopBtn"', 'class="viewtoggle"',
+                 'aria-label="Run limits"', 'id="capInput"', 'id="capFromFile"',
+                 'aria-label="History and exports"', 'onclick="exportDrops()"',
+                 'onclick="clearSentTrades()"', 'id="sendStatus"']
+        pos, prev = [], self.t.index('id="v4"')
+        for needle in order:
+            prev = self.t.index(needle, prev)
+            pos.append(prev)
+        self.assertEqual(sorted(pos), pos)
+        self.assertIn('role="group" aria-label="Run limits"', self.t)
+        self.assertIn('role="group" aria-label="History and exports"', self.t)
+        for h in ('onclick="startSend()"', 'onclick="stopSend()"',
+                  'onchange="pushCapCfg()"', 'onclick="exportDrops()"',
+                  'onclick="clearSentTrades()"'):
+            self.assertIn(h, self.t)
+
+    def test_warning_copy_dispatch_and_labels(self):
+        self.assertIn("Start sending now (skip waits)", self.t)
+        self.assertNotIn("Start anyway", self.t)
+        self.assertIn("saves a trade limit of", self.t)
+        self.assertIn("Wait it out keeps both waits", self.t)
+        self.assertIn("Wait it out keeps waiting", self.t)
+        self.assertIn("skips that hold wait", self.t)
+        for a in ("'cancel'", "'wait'", "'proceed'"):
+            self.assertIn("answerWarning(%s)" % a, self.t)
+        self.assertIn('onclick="capFitAnswer()"', self.t)
+        self.assertIn('dim:"Not sent"', self.t)
+
+    def test_maker_wiring_and_users_copy(self):
+        self.assertIn('oninput="renderCustomTotals();robuxCheck()"', self.t)
+        req = re.search(r'<input type="text" id="cReqRobux"[^>]*>', self.t).group(0)
+        self.assertIn('oninput="renderCustomTotals()"', req)
+        self.assertIn("Offered Robux is more than half the offered RAP (", self.t)
+        self.assertEqual(2, self.t.count(USERS_COPY))
+
+    def test_theme_tokens(self):
+        light = re.search(r'\[data-theme="light"\] \{(.*?)\n    \}', self.css, re.S).group(1)
+        dark = re.search(r':root, \[data-theme="dark"\] \{(.*?)\n    \}', self.css, re.S).group(1)
+        self.assertIn("--fill:var(--accent2)", light)
+        self.assertIn("--accent2:#1e74d6", light)
+        self.assertIn("--ok:#1f7a37", light)
+        self.assertIn("--fill:#1470c9", dark)
+
+
+PREAMBLE = r'''
+"use strict";
+const ICONS = {check:"c", rotate:"r", x:"x", gift:"g", plus:"+"};
+function emptyState(t, m){ return "<EMPTY:"+t+"|"+m+">"; }
+function imgWarm(){}
+function syncQuickSettings(){}
+function toast(){}
+let customOffer = [], customReq = [], customFocusSide = null, customLocked = false;
+let customCache = {}, customArmed = null;
+let usersPreviewCache = null, warnShown = false, warnCapFit = null, quickCfg = null;
+let logPin = null;
+const state = {queue:[], inv:[], results:[], jobsSig:null, logSig:null, pollTimer:null};
+class El {
+  constructor(id){
+    this.id = id; this._html = ""; this.textContent = ""; this.value = "";
+    this.checked = false; this.style = {}; this.dataset = {};
+    const s = new Set();
+    this.classList = {
+      add: c => s.add(c), remove: c => s.delete(c),
+      toggle: (c,f) => { if(f===undefined) f = !s.has(c); if(f) s.add(c); else s.delete(c); return f; },
+      contains: c => s.has(c)
+    };
+  }
+  set innerHTML(v){ this._html = String(v); }
+  get innerHTML(){ return this._html; }
+}
+const els = {};
+function $(id){ if(!els[id]) els[id] = new El(id); return els[id]; }
+let RESP = {}, RESP_OK = true;
+const fetchCalls = [];
+async function fetch(u, o){
+  fetchCalls.push([u, o && o.body ? JSON.parse(o.body) : null]);
+  return {ok: RESP_OK, json: async () => RESP};
+}
+const document = {querySelector(){return null}, querySelectorAll(){return []}};
+const window = {addEventListener(){}};
+const localStorage = {getItem(){return null}};
+'''
+
+CONSTS = ["ST_LABEL", "PHASE_TEXT"]
+FUNCTIONS = ["esc", "fmt", "fmtNum", "img", "customEntry", "customSlotHTML",
+             "customTotals", "customOfferRap", "robuxCheck", "renderCustomTotals",
+             "renderCustomTrade", "renderJobs", "fmtWait", "renderWarning",
+             "capFitAnswer", "answerWarning", "setSendStatus",
+             "loadUsersPreview", "renderUsersPreview"]
+
+ASSERTS = r'''
+const assert = require("assert");
+
+customCache = {"11":{id:"11",name:'<b>Evil "Co"</b>',value:10,rap:20,image_url:""},
+               "22":{id:"22",name:"",value:1,rap:2,image_url:"http://cdn/x.png"}};
+customOffer = ["11","22","11",null]; customReq = ["22"];
+renderCustomTrade();
+const offer = $("cOfferSlots").innerHTML, req = $("cReqSlots").innerHTML;
+assert.strictEqual((offer.match(/class="qbadge"/g)||[]).length, 3);
+assert.strictEqual((offer.match(/class="slot empty"/g)||[]).length, 1);
+assert(offer.includes("&lt;b&gt;Evil &quot;Co&quot;&lt;/b&gt;") && !offer.includes("<b>Evil"));
+assert(offer.includes("ID:22") && offer.includes("customRemove("));
+assert.strictEqual((req.match(/class="qbadge"/g)||[]).length, 1);
+
+customCache = {"11":{id:"11",name:"A",value:100,rap:200,image_url:""}};
+customOffer = ["11","11",null]; customReq = ["11"];
+const readT = (ro,rr) => { $("cRobux").value=ro; $("cReqRobux").value=rr;
+  renderCustomTotals(); return [$("cOfferTotals").textContent, $("cReqTotals").textContent]; };
+assert.deepStrictEqual(readT("",""), ["Value 200 · RAP 400","Value 100 · RAP 200"]);
+assert.deepStrictEqual(readT("0","0"), ["Value 200 · RAP 400","Value 100 · RAP 200"]);
+assert.deepStrictEqual(readT("250","1000"),
+  ["Value 200 · RAP 400 + 250 R$","Value 100 · RAP 200 + 1,000 R$"]);
+assert.deepStrictEqual(readT("abc","-5"), ["Value 200 · RAP 400","Value 100 · RAP 200"]);
+$("cRobux").value = "75"; renderCustomTrade();
+assert.strictEqual($("cOfferTotals").textContent, "Value 200 · RAP 400 + 75 R$");
+
+RESP = {phase:"sending", sent:7, summary:"", modal:null, avatars:{}, report:[],
+  cells:[{user_id:1,state:"active",username:"U1",oldest_days:5,trades:[
+    {status:"queued",name:"TQ",desc:"dq"},
+    {status:"sent",name:"T0",desc:"d0",detail:"",log_line:0},
+    {status:"failed",name:"T5",desc:"d5",detail:"boom",log_line:5},
+    {status:"dim",name:"TN",desc:"dn"},
+    {status:"skipped",name:"TS",desc:"ds"},
+    {status:"sent",name:"T9",desc:"d9"}]},
+   {user_id:2,state:"queued",username:"U2",oldest_days:2,
+    trades:[{status:"queued",name:"U2T",desc:"x"}]}]};
+await renderJobs();
+assert.strictEqual($("jobPhase").textContent,
+  "Sending trades… · sent 7 trades · 2 candidate users");
+const grid = $("cellsGrid").innerHTML;
+assert.strictEqual((grid.match(/Show in log/g)||[]).length, 2);
+const tags = [...grid.matchAll(/<div class="trow"[^>]*>/g)].map(m=>m[0]);
+const click = tags.filter(t=>t.includes('role="button"'));
+const plain = tags.filter(t=>!t.includes('role="button"'));
+assert.strictEqual(click.length, 2);
+assert(plain.length >= 2);
+assert(tags.some(t=>t.includes("jumpToLog(0)")) && tags.some(t=>t.includes("jumpToLog(5)")));
+for(const tag of click){
+  const n = Number(tag.match(/jumpToLog\((\d+)\)/)[1]);
+  const kd = tag.match(/onkeydown="([^"]*)"/)[1], cl = tag.match(/onclick="([^"]*)"/)[1];
+  assert(tag.includes('tabindex="0"'));
+  let calls = [], pd = false;
+  const jumpToLog = x => calls.push(x);
+  let event = {key:"Enter", preventDefault(){pd=true}};
+  eval(kd); assert.deepStrictEqual(calls,[n]); assert(pd);
+  calls = []; pd = false; event = {key:" ", preventDefault(){pd=true}};
+  eval(kd); assert.deepStrictEqual(calls,[n]); assert(pd);
+  calls = []; pd = false; event = {key:"a", preventDefault(){pd=true}};
+  eval(kd); assert.deepStrictEqual(calls,[]); assert(!pd);
+  calls = []; eval(cl); assert.deepStrictEqual(calls,[n]);
+}
+for(const tag of plain)
+  for(const a of ["tabindex","onkeydown","onclick","jumpToLog"])
+    assert(!tag.includes(a));
+
+RESP = {phase:"done", sent:7, summary:"Run complete", cells:[], modal:null,
+        report:[{sent:7,failed:1,skipped:2}]};
+state.jobsSig = null; await renderJobs();
+assert.strictEqual($("jobPhase").textContent, "Run complete");
+assert.strictEqual($("runReport").innerHTML, "Sent 7 trades · 1 failed · 2 skipped");
+state.jobsSig = null; RESP = {phase:"searching", cells:[]};
+await renderJobs();
+assert.strictEqual($("jobPhase").textContent, "Finding candidate owners…");
+
+assert.strictEqual(ST_LABEL.dim, "Not sent");
+assert.strictEqual(ST_LABEL.failed, "Failed");
+assert.strictEqual(ST_LABEL.skipped, "Skipped");
+
+renderWarning({modal:{kind:"startup",hold_wait_min:95,cap_wait_min:30,cap_fit:5,can_wait:true}});
+let body = $("warnBody").innerHTML;
+assert(body.includes("Hold wait: 1h 35m") && body.includes("24h trade cap wait: 30m"));
+assert(body.includes("larger of the two") && body.includes("cap still applies"));
+assert(body.includes("Wait it out keeps both waits") && body.includes("Start sending now skips both waits"));
+assert(body.includes("Send up to 5 saves a trade limit of 5 and keeps the hold wait"));
+assert.strictEqual($("warnCapBtn").textContent, "Send up to 5 when holds clear");
+renderWarning({modal:{kind:"startup",hold_wait_min:0,cap_wait_min:30,cap_fit:null,can_wait:true}});
+assert(!$("warnBody").innerHTML.includes("Send up to"));
+assert.strictEqual($("warnCapBtn").style.display, "none");
+renderWarning({modal:{kind:"held",can_wait:true}});
+body = $("warnBody").innerHTML;
+assert(body.includes("Wait it out keeps waiting") && body.includes("Start sending now skips that hold wait"));
+
+warnCapFit = 5; fetchCalls.length = 0;
+await capFitAnswer();
+assert.deepStrictEqual(fetchCalls,
+  [["/api/config",{trading_limits:{max_trades_sent:5}}],
+   ["/api/send/hold-warning",{answer:"cap_fit"}]]);
+fetchCalls.length = 0;
+await answerWarning("proceed"); await answerWarning("wait"); await answerWarning("cancel");
+assert.deepStrictEqual(fetchCalls.map(c=>c[1].answer), ["proceed","wait","cancel"]);
+
+const copy = "The priority list appears after a send run builds it. This read-only view sends no additional trades and shows the first 100 users.";
+RESP_OK = false; RESP = {error:"no preview"}; usersPreviewCache = null;
+await loadUsersPreview();
+assert($("usersView").innerHTML.includes(copy));
+renderUsersPreview({preview:[]});
+assert($("usersView").innerHTML.includes(copy));
+
+console.log("send-ux node checks OK");
+'''
+
+
+@unittest.skipUnless(NODE, "node is required to run the extracted send JS")
+class SendJsTest(unittest.TestCase):
+    def test_real_helpers(self):
+        src = _script()
+        parts = [PREAMBLE]
+        for n in CONSTS:
+            m = re.search(r"const %s = \{[^}]*\};" % re.escape(n), src)
+            parts.append(m.group(0))
+        for n in FUNCTIONS:
+            parts.append(_fn_async(src, n))
+        driver = "\n".join(parts) + "\n(async()=>{\n" + ASSERTS + \
+                 "\n})().catch(e=>{console.error(e);process.exit(1)});\n"
+        fd, path = tempfile.mkstemp(suffix=".js", prefix="ua_send_")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(driver)
+            r = subprocess.run([NODE, path], capture_output=True, timeout=30)
+            stderr = r.stderr.decode("utf-8", "replace")
+            self.assertEqual(0, r.returncode, stderr)
+            self.assertIn("send-ux node checks OK",
+                          r.stdout.decode("utf-8", "replace"))
+        finally:
+            os.unlink(path)
+
+
+if __name__ == "__main__":
+    unittest.main()
