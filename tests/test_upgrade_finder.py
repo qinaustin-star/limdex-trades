@@ -96,6 +96,30 @@ class TestFinderCore(unittest.TestCase):
         self.assertEqual(r["group_name"], "UpZ1")    # acronym + rank
         self.assertEqual(r["give_ids"], [1, 1, 2])
         self.assertAlmostEqual(r["overpay_pct"], 30000 / 28400 - 1)
+        self.assertAlmostEqual(r["market_overpay_pct"], 30000 / 28400 - 1)
+        self.assertEqual(r["give_rap"], 26000)
+        self.assertEqual(r["get_rap"], 26000)
+        self.assertFalse(r["get_is_rap_only"])
+        self.assertIsNone(r["target_aim"])
+        self.assertIsNone(r["adjusted_target_aim"])
+        self.assertIsNone(r["target_window"])
+        pricing = {p["id"]: p for p in r["give_pricing"]}
+        self.assertEqual(pricing[1]["quantity"], 2)
+        self.assertEqual(pricing[1]["effective_value"], 10000)
+        self.assertEqual(pricing[1]["source"], "rolimons_value")
+        self.assertFalse(pricing[1]["is_rap_only"])
+        self.assertEqual(pricing[2]["quantity"], 1)
+        self.assertEqual(pricing[2]["effective_value"], 10000)
+        self.assertEqual(pricing[2]["source"], "rolimons_value")
+
+    def test_direct_finder_defaults_give_sources_to_file(self):
+        f = uf._Finder(_cfg(), _pool(), [1, 1, 2], {1: 10000}, {})
+        f.rebuild_sorted_targets()
+        f.find_upgrades()
+        pricing = {p["id"]: p for p in f.build_results()[0]["give_pricing"]}
+        self.assertEqual(pricing[1]["source"], "custom_values.txt")
+        self.assertEqual(pricing[1]["effective_value"], 10000)
+        self.assertEqual(pricing[2]["source"], "rolimons_value")
 
     def test_no_target_in_window(self):
         f = self._finder([1, 2])  # 2-item combos unused (only 3_items configured)
@@ -163,6 +187,22 @@ class TestFinderCore(unittest.TestCase):
         e = f.best_upgrades[6]
         self.assertEqual(e["robux_added"], 100)
         self.assertEqual(e["give_value"], 30100)
+        self.assertEqual(e["give_ids"], [1, 1, 2])
+        self.assertAlmostEqual(e["overpay_pct"], 30100 / 30104 - 1)
+        self.assertAlmostEqual(e["market_overpay_pct"], 30100 / 28400 - 1)
+        self.assertAlmostEqual(e["target_aim"], 28400.0)
+        self.assertAlmostEqual(e["adjusted_target_aim"], 30104.0)
+        lo, hi = e["target_window"]
+        self.assertAlmostEqual(lo, 29802.96)
+        self.assertAlmostEqual(hi, 30405.04)
+        r = f.build_results()[0]
+        self.assertAlmostEqual(r["target_aim"], 28400.0)
+        self.assertAlmostEqual(r["adjusted_target_aim"], 30104.0)
+        self.assertAlmostEqual(r["market_overpay_pct"], 30100 / 28400 - 1)
+        self.assertAlmostEqual(r["overpay_pct"], 30100 / 30104 - 1)
+        self.assertEqual(r["give_ids"], [1, 1, 2])
+        self.assertEqual(r["get_name"], "Zeta")
+        self.assertEqual(r["robux_added"], 100)
 
 
 class TestScanInventory(StableTmpTestCase):
@@ -247,6 +287,68 @@ class TestGenerateEndToEnd(StableTmpTestCase):
         self.assertEqual(res[0]["get_name"], "Zeta")
         self.assertEqual(res[0]["group_name"], "UpZ1")
         self.assertEqual(res[0]["give_ids"], [1, 1, 2])
+
+    def test_give_pricing_sources_and_effective_values(self):
+        details = {"assets": {
+            "100": ["ItA", "IA", 4500, 5000, -1, 2, 0, 0],
+            "200": ["ItB", "IB", 3500, 4000, -1, 1, 0, 0],
+            "300": ["ItC", "IC", 2800, 3000, -1, 1, 0, 0],
+            "400": ["ItD", "ID", 2500, -1, -1, 1, 0, 0],
+            "900": ["TgtA", "TA", 14000, 15000, -1, 2, 0, 0],
+            "901": ["TgtB", "TB", 15600, -1, -1, 1, 0, 0],
+        }, "bundles": {}}
+        pages = [[
+            {"collectibleItemInstanceId": "a1", "itemTarget": {"targetId": "100"},
+             "isOnHold": False},
+            {"collectibleItemInstanceId": "a2", "itemTarget": {"targetId": "100"},
+             "isOnHold": False},
+            {"collectibleItemInstanceId": "b1", "itemTarget": {"targetId": "200"},
+             "isOnHold": False},
+            {"collectibleItemInstanceId": "c1", "itemTarget": {"targetId": "300"},
+             "isOnHold": False},
+            {"collectibleItemInstanceId": "d1", "itemTarget": {"targetId": "400"},
+             "isOnHold": False},
+        ]]
+        client = self.FakeClient(details, pages)
+        with mock.patch.object(uf, "load_custom_values",
+                               return_value={100: 8000, 200: 6000}), \
+             mock.patch.object(uf, "load_target_values", return_value={}):
+            res = uf.generate_upgrades(client, _cfg(), 1,
+                                       value_overrides={"100": 7000})
+        by_get = {r["get_id"]: r for r in res}
+        self.assertEqual(set(by_get), {900, 901})
+
+        a = by_get[900]
+        self.assertEqual(a["give_ids"], [100, 200, 300])
+        self.assertEqual(a["give_value"], 16000)
+        pa = {p["id"]: p for p in a["give_pricing"]}
+        self.assertEqual((pa[100]["quantity"], pa[100]["effective_value"],
+                          pa[100]["source"]), (1, 7000, "ui_override"))
+        self.assertEqual((pa[200]["quantity"], pa[200]["effective_value"],
+                          pa[200]["source"]), (1, 6000, "custom_values.txt"))
+        self.assertEqual((pa[300]["quantity"], pa[300]["effective_value"],
+                          pa[300]["source"]), (1, 3000, "rolimons_value"))
+        self.assertFalse(pa[100]["is_rap_only"])
+        self.assertFalse(pa[200]["is_rap_only"])
+        self.assertEqual(a["give_rap"], 10800)
+        self.assertEqual(a["get_rap"], 14000)
+        self.assertFalse(a["get_is_rap_only"])
+        self.assertAlmostEqual(a["market_overpay_pct"], 16000 / 15000 - 1)
+        self.assertIsNone(a["target_aim"])
+
+        b = by_get[901]
+        self.assertEqual(b["give_ids"], [100, 100, 400])
+        self.assertEqual(b["give_value"], 16500)
+        pb = {p["id"]: p for p in b["give_pricing"]}
+        self.assertEqual((pb[100]["quantity"], pb[100]["effective_value"],
+                          pb[100]["source"]), (2, 7000, "ui_override"))
+        self.assertEqual((pb[400]["quantity"], pb[400]["effective_value"],
+                          pb[400]["source"]), (1, 2500, "rolimons_rap"))
+        self.assertTrue(pb[400]["is_rap_only"])
+        self.assertEqual(b["give_rap"], 11500)
+        self.assertEqual(b["get_rap"], 15600)
+        self.assertTrue(b["get_is_rap_only"])
+        self.assertAlmostEqual(b["market_overpay_pct"], 16500 / 15600 - 1)
 
     def test_empty_details_returns_empty(self):
         client = self.FakeClient(None, [])

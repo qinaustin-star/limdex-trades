@@ -487,6 +487,9 @@ def create_app():
         if a_val is None:
             a_val = entry[2] if (len(entry) > 2 and isinstance(entry[2], int)
                                  and entry[2] >= 0) else None
+        a_rap = entry[2] if (len(entry) > 2 and isinstance(entry[2], int)
+                             and entry[2] >= 0) else None
+        anchor_is_rap_only = len(entry) > 3 and entry[3] == -1
         results = []
         # Rank within the anchor's WHOLE generated set (user spec), never per size.
         for rank_offset, r in enumerate(raw_results, 1):
@@ -506,9 +509,11 @@ def create_app():
                 "base_id": anchor_id,
                 "base_name": a_name,
                 "anchor_value": a_val,
+                "anchor_is_rap_only": anchor_is_rap_only,
                 "overpay_pct": overpay,
                 "total_value": total,
-                "give_rap": sum(raps),
+                "give_rap": a_rap,
+                "get_rap": sum(raps),
                 "avg_demand": round(sum(demands) / len(demands)) if demands else -1,
                 "generation": generation,
             })
@@ -771,11 +776,17 @@ def create_app():
             for aid, qty in (assets or {}).items():
                 aid = str(aid)
                 det = details.get(aid) or []
+                raw_value = (det[3] if len(det) > 3
+                             and isinstance(det[3], (int, float)) else None)
+                rap = (det[2] if len(det) > 2
+                       and isinstance(det[2], (int, float)) else None)
                 rows.append({
                     "id": aid, "qty": qty,
                     "name": names_cache.get(aid) or (det[0] if det else None) or aid,
                     "image": ccid_gate.image_url(images_cache.get(aid)),
-                    "value": (det[3] if len(det) > 3 and isinstance(det[3], (int, float)) else None),
+                    "value": raw_value,
+                    "effective_value": (rap if raw_value == -1 else raw_value),
+                    "is_rap_only": (raw_value == -1),
                 })
             return rows
 
@@ -790,13 +801,19 @@ def create_app():
                     continue
                 offer = item_rows(g.get("offer", {}))
                 req = item_rows(g.get("require", {}))
-                offer_val = sum((r["value"] or 0) * r["qty"] for r in offer) + (g.get("offering_robux") or 0)
-                req_val = (sum((r["value"] or 0) * r["qty"] for r in req) + (g.get("required_robux") or 0))
+                offer_robux = g.get("offer_robux")
+                if offer_robux is None:
+                    offer_robux = g.get("offering_robux") or 0
+                req_robux = g.get("require_robux")
+                if req_robux is None:
+                    req_robux = g.get("required_robux") or 0
+                offer_val = sum((r["effective_value"] or 0) * r["qty"] for r in offer) + offer_robux
+                req_val = (sum((r["effective_value"] or 0) * r["qty"] for r in req) + req_robux)
                 u["trades"].append({
                     "type": tname,
                     "offer": offer, "required": req,
-                    "offering_robux": g.get("offering_robux") or 0,
-                    "required_robux": g.get("required_robux") or 0,
+                    "offering_robux": offer_robux,
+                    "required_robux": req_robux,
                     "offer_value": offer_val,
                     "required_value": req_val,
                     "profit": req_val - offer_val,

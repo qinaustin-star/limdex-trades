@@ -403,15 +403,16 @@ tr.row-excluded td { opacity:.4; }
 
   <!-- STEP 2: upgrade -->
   <section class="view" id="v2">
-    <h2>Step 2: Upgrade<span class="h2info" title="Optionally type an override value per item (blank = real Rolimons value). Use the exclude button to leave an item out of UPGRADE generation this session (all copies, this session only)."><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.01"/></svg></span></h2>
+    <h2>Step 2: Upgrade<span class="h2info" title="Optionally type an override value per item (blank = custom_values.txt when present, otherwise Rolimons Value - RAP for RAP-only items). Use the exclude button to leave an item out of UPGRADE generation this session (all copies, this session only)."><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.01"/></svg></span></h2>
     <div class="row" style="margin-bottom:10px">
       <label class="hint" style="margin-bottom:0">Robux you offer
         <input id="upRobux" type="number" min="0" style="width:90px;margin-left:6px" onchange="pushUpgradeCfg()"></label>
       <label class="hint" style="margin-bottom:0;margin-left:18px">Robux group size
         <input id="upRobuxGroup" type="number" min="1" style="width:80px;margin-left:6px" onchange="pushUpgradeCfg()"></label>
     </div>
-    <table class="inv"><thead><tr><th>Item</th><th>Serial</th><th>RAP</th><th>Value</th><th>Override value</th><th></th></tr></thead>
+    <table class="inv"><thead><tr><th>Item</th><th>Serial</th><th>RAP</th><th>Effective Value</th><th>Override value</th><th></th></tr></thead>
       <tbody id="invBody"></tbody></table>
+    <div class="hint">Blank override = custom_values.txt when present, otherwise Rolimons Value (RAP for RAP-only items).</div>
     <div class="nav">
       <button class="btn btn-ghost" onclick="show(1)">Back</button>
       <button class="btn btn-ghost" onclick="loadInventory({force:true}).then(renderInv)">Refresh</button>
@@ -728,7 +729,7 @@ function cardHTML(i, onclickExpr, extraClass=""){
         <div class="cname" title="${esc(i.name)}">${esc(i.name)}</div>
         <div class="crow"><span>Serial</span><b>${i.serial_number ?? "-"}</b></div>
         <div class="crow"><span>RAP</span><b>${fmt(i.rap)}</b></div>
-        <div class="crow"><span>Value</span><b>${fmt(i.value)}</b></div>
+        <div class="crow"><span>Effective Value</span><b>${fmt(i.effective_value ?? i.value)}${i.is_rap_only?' (RAP-only)':''}</b></div>
       </div>
     </div>`;
 }
@@ -781,6 +782,7 @@ async function loadInventory(opts){
   const prevSel = new Set(state.inv.filter(i=>i.selected).map(i=>String(i.asset_id)));
   state.inv = list.map((i,idx)=>({
     idx, asset_id:i.asset_id, name:i.name, acronym:i.acronym||"", rap:i.rap, value:i.value,
+    effective_value:i.effective_value, is_rap_only:!!i.is_rap_only,
     ccid:i.ccid, serial_number:i.serial_number, is_on_hold:i.is_on_hold,
     upgrade_excluded:!!i.upgrade_excluded, hard_excluded:!!i.hard_excluded,
     image_url:i.image_url||"", value_typed:prevVal.get(String(i.asset_id))||"",
@@ -822,7 +824,7 @@ function renderCards(){
         <div class="cname" title="${esc(first.name)}">${esc(first.name)}</div>
         <div class="crow"><span>Serial</span><b>${first.serial_number ?? "-"}</b></div>
         <div class="crow"><span>RAP</span><b>${fmt(first.rap)}</b></div>
-        <div class="crow"><span>Value</span><b>${fmt(first.value)}</b></div>
+        <div class="crow"><span>Effective Value</span><b>${fmt(first.effective_value ?? first.value)}${first.is_rap_only?' (RAP-only)':''}</b></div>
       </div>
     </div>`;
   }).join("") || emptyState("Nothing to trade yet", "Refresh your inventory to pull in your tradable items.", '<button class="btn" onclick="loadInventory({force:true}).then(renderCards)">Refresh inventory</button>');
@@ -860,7 +862,7 @@ function renderInv(){
   $("invBody").innerHTML = state.inv.map((i)=>{
     const dup = firstOfAsset.get(String(i.asset_id)) !== i.idx;
     return `<tr class="${i.upgrade_excluded?'row-excluded':''}">
-      <td>${esc(i.name)}${i.is_on_hold?' '+iclockSVG:''}</td><td>${i.serial_number ?? "-"}</td><td>${fmt(i.rap)}</td><td>${fmt(i.value)}</td>
+      <td>${esc(i.name)}${i.is_on_hold?' '+iclockSVG:''}</td><td>${i.serial_number ?? "-"}</td><td>${fmt(i.rap)}</td><td>${fmt(i.effective_value ?? i.value)}${i.is_rap_only?' (RAP-only)':''}</td>
       <td><input class="val${dup?" dup":""}" type="text" data-asset="${esc(String(i.asset_id))}" value="${esc(i.value_typed)}"
         ${i.upgrade_excluded?"disabled":""}${dup?' title="One override per item — this copies the first row" style="opacity:.55"':""} oninput="overrideSync(this)"></td>
       <td><button class="btn btn-warn xbtn" title="${i.upgrade_excluded?'include this copy again in upgrades':'exclude this copy from upgrades'}"
@@ -940,7 +942,7 @@ async function runCombo(){
     maybeDropWarn(cdata.generation && cdata.generation.drop_detection);
     const made = cdata.results.map(x=>({path:"downgrade", base_id:x.base_id, group_name:x.group_name, generation:x.generation,
       payload:{anchor_asset_id:x.base_id, item_ids:x.item_ids, size:x.size, total_value:x.total_value}, detail:
-      `Give: ${x.base_name} (${fmt(x.anchor_value)}) | Get: ${countNames(x.item_names)} (${fmt(x.total_value)}) | Overpay: ${pctStr(x.overpay_pct)} | AvgDemand: ${fmt(x.avg_demand)} | RAP: ${fmt(x.give_rap)}`}));
+      downgradeDetail(x)}));
     state.results = state.results.filter(x=>!(x.path==="downgrade" && String(x.base_id)===String(anchor))).concat(made);
     const n = state.results.filter(x=>x.path==="downgrade").length;
     const s = made.length>1?"s":"";
@@ -1002,7 +1004,7 @@ async function runUpgrade(fromLoad=false){
     maybeDropWarn(udata.generation && udata.generation.drop_detection);
     const made = udata.results.map(x=>({path:"upgrade", group_name:x.group_name, generation:x.generation,
       payload:{get_id:x.get_id, give_ids:x.give_ids, robux_added:x.robux_added|0}, detail:
-      `Give: ${countNames(x.give_names)}${(x.robux_added|0)>0?`, Robux ${x.robux_added|0}`:""} (${fmt(x.give_value)}) | Get: ${x.get_name} (${fmt(x.get_value)}) | Overpay: ${(x.overpay_pct*100).toFixed(2)}% | AvgDemand: ${fmt(x.avg_demand)} | RAP: ${fmt(x.give_rap)}`}));
+      upgradeDetail(x)}));
     state.results = state.results.filter(x=>x.path!=="upgrade").concat(made);
     noteUpgrade(made.length);
     const uSum = generationSummary(udata.generation);
@@ -1026,6 +1028,28 @@ function countNames(names){
   return Object.keys(c).map(n => c[n]>1 ? `${n} x ${c[n]}` : n).join(", ");
 }
 function pctStr(p){ return (p===null||p===undefined) ? "-" : (p*100).toFixed(2)+"%"; }
+function giveSourceLabel(p){
+  if(p.source === "ui_override") return "UI override";
+  if(p.source === "custom_values.txt") return "custom_values.txt";
+  if(p.source === "rolimons_rap") return "RAP-only";
+  return "Rolimons Value";
+}
+function downgradeDetail(x){
+  return `Give: ${x.base_name} (${fmt(x.anchor_value)}${x.anchor_is_rap_only?" RAP-only":""}) | Get: ${countNames(x.item_names)} (${fmt(x.total_value)}) | Overpay: ${pctStr(x.overpay_pct)} | AvgDemand: ${fmt(x.avg_demand)} | Give RAP: ${fmt(x.give_rap)} | Get RAP: ${fmt(x.get_rap)}`;
+}
+function upgradeDetail(x){
+  const priced = (x.give_pricing||[]).map(p=>
+    `${p.name}${(p.quantity||1)>1?" x"+p.quantity:""} @${fmt(p.effective_value)} (${giveSourceLabel(p)})`).join("; ");
+  const aim = (x.target_aim !== null && x.target_aim !== undefined)
+    ? ` | Target aim (target_values.txt): ${fmt(x.target_aim)} | Adjusted aim: ${fmt(x.adjusted_target_aim)} | Aim window: ${fmt(x.target_window[0])}–${fmt(x.target_window[1])} | Aim deviation: ${(x.overpay_pct*100).toFixed(2)}%`
+    : "";
+  return `Give: ${countNames(x.give_names)}${(x.robux_added|0)>0?`, Robux ${x.robux_added|0}`:""} (${fmt(x.give_value)})`
+    + (priced?` [${priced}]`:"")
+    + ` | Get: ${x.get_name} (${fmt(x.get_value)}${x.get_is_rap_only?" RAP-only":""})`
+    + aim
+    + ` | Market overpay: ${((x.market_overpay_pct ?? x.overpay_pct)*100).toFixed(2)}%`
+    + ` | AvgDemand: ${fmt(x.avg_demand)} | Give RAP: ${fmt(x.give_rap)} | Get RAP: ${fmt(x.get_rap)}`;
+}
 function renderReview(){
   
   $("reviewList").innerHTML = state.results.map((t,i)=>`
@@ -1343,7 +1367,7 @@ function setSendStatus(text, cls){
   el.className = "status-line" + (cls ? " "+cls : "");
 }
 function qtyVal(items, rob){ // Σ value*qty (+robux)
-  return rob + items.reduce((s,i)=> s + (Number(i.value)||0) * (i.qty||1), 0);
+  return rob + items.reduce((s,i)=> s + (Number(i.effective_value)||0) * (i.qty||1), 0);
 }
 const fmtNum = n => { n = Math.round(Number(n)||0); return n>=10000 ? Math.round(n/100)/10+"k" : n.toLocaleString(); };
 function renderUsersPreview(j){
@@ -1376,7 +1400,7 @@ function renderUsersPreview(j){
 }
 function uitemsHtml(items, robux){
   const bits = (items||[]).map(i=>{
-    const v = i.value ? ` <span class="muted">· ${esc(fmtNum(i.value))}</span>` : "";
+    const v = i.effective_value ? ` <span class="muted">· ${esc(fmtNum(i.effective_value))}${i.is_rap_only?" (RAP-only)":""}</span>` : "";
     return `<span class="uitem">${i.image?`<img src="${esc(img(i.image))}" alt="" onerror="this.remove();">`:""}<span>${i.qty>1?`<b>${i.qty}×</b> `:""}${esc(i.name)}</span>${v}</span>`;
   }).join("") || '<span class="muted">—</span>';
   return robux ? bits + `<span class="uitem"><b>${esc(fmtNum(robux))} R$</b></span>` : bits;

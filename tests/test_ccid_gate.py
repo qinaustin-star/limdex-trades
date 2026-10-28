@@ -84,6 +84,8 @@ class TestFetchInstances(StableTmpTestCase):
         self.assertTrue(a["is_on_hold"])
         self.assertEqual(a["rap"], 1100)
         self.assertEqual(a["value"], 1200)
+        self.assertEqual(a["effective_value"], 1200)
+        self.assertFalse(a["is_rap_only"])
         self.assertEqual(a["image_url"], "https://x/f.png")
 
         b = inst[1]
@@ -94,10 +96,32 @@ class TestFetchInstances(StableTmpTestCase):
         self.assertEqual(c["name"], "ID:103")     # no name anywhere
         self.assertIsNone(c["rap"])               # not in details
         self.assertIsNone(c["value"])
+        self.assertIsNone(c["effective_value"])
+        self.assertFalse(c["is_rap_only"])
         self.assertEqual(c["image_url"], "")      # thumbnail miss -> empty string
 
         # thumbnails requested once per instance; ids passed through as-is
         self.assertEqual(client.requested_ids, ["101", "102", 103])
+
+    def test_rap_only_item_gets_effective_value_and_flag(self):
+        raw = [
+            {"collectibleItemInstanceId": "ccid-r",
+             "itemTarget": {"targetId": "104"}, "itemName": "RapOnly"},
+            {"collectibleItemInstanceId": "ccid-v",
+             "itemTarget": {"targetId": "101"}, "itemName": "Fedora"},
+        ]
+        details = {"104": ["RapOnly", "RO", 500, -1],
+                   "101": ["Fedora", "FED", 1100, 1200]}
+        inst = {i["ccid"]: i for i in
+                ccid_gate.fetch_instances(_FakeClient(raw, details), user_id=1)}
+        r = inst["ccid-r"]
+        self.assertEqual(r["value"], -1)
+        self.assertEqual(r["effective_value"], 500)
+        self.assertTrue(r["is_rap_only"])
+        v = inst["ccid-v"]
+        self.assertEqual(v["value"], 1200)
+        self.assertEqual(v["effective_value"], 1200)
+        self.assertFalse(v["is_rap_only"])
 
     def _seed_images_cache(self, data):
         path = state.store_path(ccid_gate._IMAGES_CACHE_FILE)

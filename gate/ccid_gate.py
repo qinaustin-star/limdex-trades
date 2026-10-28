@@ -102,7 +102,8 @@ def fetch_instances(client, user_id):
     """Fetch all tradable instances fresh (never cached).
 
     Returns list of dicts:
-        {ccid, asset_id, name, serial_number, is_on_hold, rap, value}
+        {ccid, asset_id, name, serial_number, is_on_hold, rap, value,
+         effective_value, is_rap_only}
     """
     details = client.fetch_rolimons_item_details()
 
@@ -135,6 +136,8 @@ def fetch_instances(client, user_id):
             "is_on_hold": bool(raw.get("isOnHold", False)),
             "rap": rap,
             "value": value,
+            "effective_value": (rap if value == -1 else value),
+            "is_rap_only": (value == -1),
         })
 
     # Thumbnails server-side (thumbnails API sends no CORS headers, so the

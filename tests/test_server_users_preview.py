@@ -106,6 +106,67 @@ class TestUsersPreview(BaseTest):
         self.assertEqual(t["required_value"], 505)
         self.assertEqual(t["profit"], 395)
 
+    def test_preview_effective_values_and_canonical_robux(self):
+        self.cli.fetch_rolimons_item_details.return_value = {
+            "50": ["Silverthorn Antlers", "SA", 1, 100],
+            "51": ["Dark Minion", "DM", 1, 250],
+            "60": ["RapOnly", "RO", 500, -1]}
+        self.bot.last_user_priority = [
+            {"user_id": 7, "username": "alice", "oldest_days": 3,
+             "trade_types": ["growth"]}]
+        st = self._state()
+        st.load_trade_groups.return_value = [
+            {"name": "growth",
+             "offer": {"50": 1, "60": 2}, "require": {"51": 1, "60": 3},
+             "offer_robux": 10, "require_robux": 5,
+             "offering_robux": 999, "required_robux": 999}]
+        st.store_path.side_effect = lambda p: os.path.join(self.tmp, p)
+        j = self.c.get("/api/users/preview").get_json()
+        t = j["preview"][0]["trades"][0]
+        rap_offered = next(i for i in t["offer"] if i["id"] == "60")
+        self.assertEqual(rap_offered["value"], -1)
+        self.assertEqual(rap_offered["effective_value"], 500)
+        self.assertTrue(rap_offered["is_rap_only"])
+        rap_required = next(i for i in t["required"] if i["id"] == "60")
+        self.assertEqual(rap_required["value"], -1)
+        self.assertEqual(rap_required["effective_value"], 500)
+        self.assertTrue(rap_required["is_rap_only"])
+        val_row = next(i for i in t["offer"] if i["id"] == "50")
+        self.assertEqual(val_row["effective_value"], 100)
+        self.assertFalse(val_row["is_rap_only"])
+        self.assertEqual(t["offering_robux"], 10)
+        self.assertEqual(t["required_robux"], 5)
+        self.assertEqual(t["offer_value"], 1110)
+        self.assertEqual(t["required_value"], 1755)
+        self.assertEqual(t["profit"], 645)
+
+        st.load_trade_groups.return_value = [
+            {"name": "growth",
+             "offer": {"50": 1, "60": 2}, "require": {"51": 1},
+             "offer_robux": 0, "require_robux": 5,
+             "offering_robux": 999, "required_robux": 5}]
+        j = self.c.get("/api/users/preview").get_json()
+        t = j["preview"][0]["trades"][0]
+        self.assertEqual(t["offering_robux"], 0)
+        self.assertEqual(t["offer_value"], 1100)
+        self.assertEqual(t["required_value"], 255)
+
+    def test_preview_legacy_robux_keys_still_read(self):
+        self.bot.last_user_priority = [
+            {"user_id": 7, "username": "alice", "oldest_days": 3,
+             "trade_types": ["growth"]}]
+        st = self._state()
+        st.load_trade_groups.return_value = [
+            {"name": "growth", "offer": {50: 1}, "require": {51: 1},
+             "offering_robux": 40, "required_robux": 10}]
+        st.store_path.side_effect = lambda p: os.path.join(self.tmp, p)
+        j = self.c.get("/api/users/preview").get_json()
+        t = j["preview"][0]["trades"][0]
+        self.assertEqual(t["offering_robux"], 40)
+        self.assertEqual(t["required_robux"], 10)
+        self.assertEqual(t["offer_value"], 140)
+        self.assertEqual(t["required_value"], 260)
+
 
 class TestExportSaveFixedName(BaseTest):
     def test_save_overwrites_fixed_name_and_purges_old(self):

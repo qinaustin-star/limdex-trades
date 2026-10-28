@@ -157,8 +157,30 @@ class TestComboMarketPool(unittest.TestCase):
         results = r.get_json()["results"]
         self.assertTrue(results)
         first = results[0]
-        self.assertEqual(first["give_rap"], 150)   # Alpha 100 + Gamma 50
+        self.assertEqual(first["give_rap"], 90)
+        self.assertEqual(first["get_rap"], 150)    # Alpha 100 + Gamma 50
+        self.assertTrue(first["anchor_is_rap_only"])
         self.assertEqual(first["avg_demand"], 2)   # (3 + 1) / 2
+
+    def test_repeated_receive_ids_sum_rap_each_time(self):
+        r = self._post(targets={"2": "200"})
+        results = r.get_json()["results"]
+        self.assertTrue(results)
+        first = results[0]
+        self.assertEqual(first["item_ids"], [103, 103])
+        self.assertEqual(first["give_rap"], 90)
+        self.assertEqual(first["get_rap"], 100)
+
+    def test_missing_anchor_rap_is_none_not_zero(self):
+        with mock.patch.object(srv, "_build_context",
+                               return_value=_stub_ctx(_DETAILS)):
+            r = self.app.post("/api/combo/generate",
+                              json={"anchor_asset_id": "999",
+                                    "targets": {"2": "350"}})
+        first = r.get_json()["results"][0]
+        self.assertIsNone(first["give_rap"])
+        self.assertFalse(first["anchor_is_rap_only"])
+        self.assertEqual(first["get_rap"], 150)
 
     def test_group_names_unique_across_sizes(self):
         # Regression: ranks must run across the anchor's WHOLE set, not reset

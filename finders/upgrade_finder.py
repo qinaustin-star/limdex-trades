@@ -134,7 +134,7 @@ class _Finder:
     """Port of RolimonsUpgradeFinder internals; fields mirror the source."""
 
     def __init__(self, ucfg, rolimons_items, user_inventory,
-                 custom_values, target_values):
+                 custom_values, target_values, give_value_sources=None):
         self.user_id = None  # inventory already fetched by caller
         self.upgrade_targets = ucfg.get("upgrade_targets", {})
         self.blacklisted_ids = set(ucfg.get("blacklisted_ids", []))
@@ -155,6 +155,9 @@ class _Finder:
 
         self.custom_values = custom_values
         self.target_values = target_values
+        self.give_value_sources = (
+            dict(give_value_sources) if give_value_sources is not None
+            else {i: "custom_values.txt" for i in custom_values})
 
         self.rolimons_items = rolimons_items
         self.sorted_rolimons_values = []
@@ -169,6 +172,12 @@ class _Finder:
 
     def get_item_give_value(self, item_id):
         return self.custom_values.get(item_id, self.rolimons_items[item_id]["value"])
+
+    def get_item_give_source(self, item_id):
+        if item_id in self.give_value_sources:
+            return self.give_value_sources[item_id]
+        return ("rolimons_value" if self.rolimons_items[item_id]["is_valued"]
+                else "rolimons_rap")
 
     def rebuild_sorted_targets(self):
         items_list = [
@@ -372,6 +381,13 @@ class _Finder:
                         "give_value": total_value + robux_added,
                         "get_value": target["value"],
                         "overpay_pct": actual_overpay,
+                        "market_overpay_pct": (total_value + robux_added)
+                                              / target["value"] - 1.0,
+                        "target_aim": base_aim_value if is_custom else None,
+                        "adjusted_target_aim": (adjusted_aim_value
+                                                if is_custom else None),
+                        "target_window": ([lower_bound, upper_bound]
+                                          if is_custom else None),
                         "avg_demand": avg_demand,
                         "give_rap": give_rap_sum,
                         "target_demand": target["demand"],
@@ -455,6 +471,20 @@ class _Finder:
                 "overpay_pct": entry["overpay_pct"],
                 "avg_demand": entry["avg_demand"],
                 "give_rap": entry["give_rap"],
+                "get_rap": item.get("rap"),
+                "get_is_rap_only": not item["is_valued"],
+                "give_pricing": [
+                    {"id": i, "name": self.rolimons_items[i]["name"],
+                     "quantity": n,
+                     "effective_value": self.get_item_give_value(i),
+                     "source": self.get_item_give_source(i),
+                     "is_rap_only": not self.rolimons_items[i]["is_valued"]}
+                    for i, n in Counter(entry["give_ids"]).items()
+                ],
+                "market_overpay_pct": entry["market_overpay_pct"],
+                "target_aim": entry["target_aim"],
+                "adjusted_target_aim": entry["adjusted_target_aim"],
+                "target_window": entry["target_window"],
                 "target_demand": entry["target_demand"],
                 "robux_added": entry["robux_added"],
             })
@@ -593,6 +623,9 @@ def generate_upgrades(client, ucfg, user_id, excluded_ccids=None, verbose=False,
 
     data_dir = state.data_dir()
     custom_values = load_custom_values(data_dir)
+    give_value_sources = {i: "custom_values.txt" for i in custom_values}
+    for k in (value_overrides or {}):
+        give_value_sources[int(k)] = "ui_override"
     custom_values = {**custom_values,
                      **{int(k): v for k, v in (value_overrides or {}).items()}}
     target_values = load_target_values(data_dir)
@@ -606,7 +639,7 @@ def generate_upgrades(client, ucfg, user_id, excluded_ccids=None, verbose=False,
     log(f"Found {len(inventory)} eligible items in inventory.")
 
     finder = _Finder(ucfg, rolimons_items, inventory,
-                     custom_values, target_values)
+                     custom_values, target_values, give_value_sources)
     finder.rebuild_sorted_targets()
     finder.apply_drop_detection_to_targets(ucfg.get("drop_detection", {}),
                                            status=dd_status)
