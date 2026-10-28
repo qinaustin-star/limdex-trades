@@ -156,14 +156,15 @@ class TestPhase34Routes(unittest.TestCase):
 
     def test_rename_collision_refuses(self):
         for name in ("aaa", "bbb"):
-            r = self.app.post("/api/saves", json={"name": name, "data": {"v": name}})
+            r = self.app.post("/api/saves",
+                              json={"name": name, "data": {"assets": {"1": name}}})
             self.assertEqual(r.status_code, 200)
         r = self.app.post("/api/saves/rename", json={"from": "aaa", "to": "bbb"})
         self.assertEqual(r.status_code, 409)
         self.assertIn("already exists", r.get_json()["error"])
         # victim intact
         body = self.app.get("/api/saves/bbb").get_json()
-        self.assertEqual(body, {"v": "bbb", "version": 1})
+        self.assertEqual(body, {"assets": {"1": "bbb"}, "version": 1})
 
     def test_start_while_running_is_409(self):
         bot = _FakeBot()

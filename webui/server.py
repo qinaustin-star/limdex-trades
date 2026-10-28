@@ -221,6 +221,14 @@ def _safe_name(name):
     return re.sub(r"[^\w\- ]+", "", str(name)).strip()[:60]
 
 
+def _setup_data(data):
+    """Allowlisted fields of a setup save; anything else (injected session
+    ccids, hold flags, unknown keys) is dropped on write and on read."""
+    return {k: data[k] for k in ("version", "created", "assets", "combo_targets",
+                                 "combo_targets_by_item", "selected",
+                                 "ran_upgrades", "generated") if k in data}
+
+
 _CALLBACK_HOSTS = ("127.0.0.1", "localhost", "[::1]")
 _MUTATING_METHODS = ("POST", "PUT", "PATCH", "DELETE")
 _FOREIGN_ORIGINS = ("null", "file://")
@@ -896,9 +904,17 @@ def create_app():
         path = state.store_path(os.path.join("saves", _safe_name(name) + ".json"))
         try:
             with open(path, "r", encoding="utf-8") as f:
-                return jsonify(json.load(f))
+                data = json.load(f)
         except (OSError, ValueError):
             return jsonify({"error": "save not found"}), 404
+        if not isinstance(data, dict):
+            return jsonify({"error": "save not found"}), 404
+        filtered = _setup_data(data)
+        if filtered != data:
+            filtered["compatibility_notice"] = (
+                "Unsupported legacy setup fields were ignored. "
+                "Session exclusions and hold choices are never restored.")
+        return jsonify(filtered)
 
     @app.post("/api/saves")
     def saves_write():
@@ -909,6 +925,7 @@ def create_app():
             return jsonify({"error": "name and data required"}), 400
         d = state.store_path("saves")
         os.makedirs(d, exist_ok=True)
+        data = _setup_data(data)
         data.setdefault("version", 1)
         with open(os.path.join(d, name + ".json"), "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)

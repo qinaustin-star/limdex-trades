@@ -1271,10 +1271,8 @@ class TradeBotService:
             self._summary = ""
             self._report = []
         self._set_phase("setup")
-        # fresh run: stale "this session" exclusions (gate auto-X of held
-        # copies, previous runs) must not leak into this run's export
-        state.session_upgrade_ccids.clear()
-        state.session_hard_ccids.clear()
+        # session exclusions (gate X-choices, hold re-includes) carry over
+        # between runs; fetch_own_inventory re-observes holds fresh below
         # fresh run = a fresh live message (the old one stays as history)
         self._live_msg_id = None
         self._live_last = 0.0

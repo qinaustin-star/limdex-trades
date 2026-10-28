@@ -157,6 +157,58 @@ class TestTradeBot(_StableTmpTestCase):
         self.assertEqual(client.sent, [])
         self.assertFalse(svc.status()["running"])
 
+    def test_run_preserves_session_exclusions(self):
+        _seed_group()
+        state.clear_session_exclusions()
+        self.addCleanup(state.clear_session_exclusions)
+        state.toggle_session_ccid("hard", "cc-1", True)
+        state.toggle_session_ccid("upgrade", "cc-9", True)
+        state.session_hold_included.add("cc-h")
+        state.session_upgrade_hold_included.add("cc-uh")
+        svc, _ = self._svc()
+        with mock.patch.object(svc, "_get_raw_item_owners", return_value=OWNERS), \
+             mock.patch.object(svc, "live_webhook"):
+            svc.run(dry_run=True)
+        self.assertEqual(state.session_hard_ccids, {"cc-1"})
+        self.assertEqual(state.session_upgrade_ccids, {"cc-9"})
+        self.assertEqual(state.session_hold_included, {"cc-h"})
+        self.assertEqual(state.session_upgrade_hold_included, {"cc-uh"})
+        self.assertEqual(svc.user_ccids.get(50), [{"ccid": "cc-2"}])
+        self.assertIsNone(svc._pick_ccids(50, 1))
+
+    def test_upgrade_exclusion_leaves_sender_pool_alone(self):
+        _seed_group()
+        state.clear_session_exclusions()
+        self.addCleanup(state.clear_session_exclusions)
+        state.toggle_session_ccid("upgrade", "cc-1", True)
+        svc, _ = self._svc()
+        with mock.patch.object(svc, "_get_raw_item_owners", return_value=OWNERS), \
+             mock.patch.object(svc, "live_webhook"):
+            svc.run(dry_run=True)
+        self.assertEqual(state.session_upgrade_ccids, {"cc-1"})
+        self.assertEqual(state.session_hard_ccids, set())
+        self.assertEqual(svc.user_ccids.get(50),
+                         [{"ccid": "cc-1"}, {"ccid": "cc-2"}])
+        self.assertEqual(svc._pick_ccids(50, 1), ["cc-1"])
+
+    def test_auth_failure_preserves_session_exclusions(self):
+        state.clear_session_exclusions()
+        self.addCleanup(state.clear_session_exclusions)
+        state.toggle_session_ccid("hard", "cc-1", True)
+        state.toggle_session_ccid("upgrade", "cc-9", True)
+        state.session_hold_included.add("cc-h")
+        state.session_upgrade_hold_included.add("cc-uh")
+        client = FakeClient()
+        client.get_user_id = lambda: None
+        svc = TradeBotService(client, CFG, log_fn=lambda m: None)
+        with mock.patch.object(svc, "live_webhook"):
+            svc.run(dry_run=True)
+        self.assertEqual(svc.status()["phase"], "done")
+        self.assertEqual(state.session_hard_ccids, {"cc-1"})
+        self.assertEqual(state.session_upgrade_ccids, {"cc-9"})
+        self.assertEqual(state.session_hold_included, {"cc-h"})
+        self.assertEqual(state.session_upgrade_hold_included, {"cc-uh"})
+
     def test_run_real_send_records_history(self):
         _seed_group()
         svc, client = self._svc()

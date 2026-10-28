@@ -1728,10 +1728,9 @@ async function confirmSaveModal(){
       for(const i of state.inv) assets[String(i.asset_id)] = i.value_typed || "";
       const combo_targets = {2:comboTargets[2], 3:comboTargets[3], 4:comboTargets[4]};
       const selected = [...new Set(state.inv.filter(i=>i.selected).map(i=>String(i.asset_id)))];
-      const upgrade_excluded = state.inv.filter(i=>i.upgrade_excluded && i.ccid).map(i=>i.ccid);
       r = await fetch("/api/saves",{method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({name, data:{version:5, created:Date.now(), assets, combo_targets,
-          combo_targets_by_item:comboTargetsByItem, selected, upgrade_excluded,
+          combo_targets_by_item:comboTargetsByItem, selected,
           ran_upgrades:!!state.wantUpgrades}})});
     }
     if(!r.ok){ $("saveMsg").textContent = (await r.json().catch(()=>({}))).error || `Failed (HTTP ${r.status}).`; return; }
@@ -1812,6 +1811,8 @@ async function applySave(){
     if(!r.ok){ $("loadMsg").textContent = `Load failed (HTTP ${r.status}).`; return; }
     data = await r.json();
   } catch(e){ $("loadMsg").textContent = "Load failed: "+e; return; }
+  if(data.compatibility_notice)
+    await appConfirm(data.compatibility_notice, [{label:"OK",value:true,cls:"btn-ok"}]);
   const assets = data.assets || {};
   const cur = new Set(state.inv.map(i=>String(i.asset_id)));
   const ids = Object.keys(assets);
@@ -1836,24 +1837,8 @@ async function applySave(){
   // v1 saves carry values only - selection/blacklist/targets untouched for those
   const hasTargets = !!data.combo_targets;
   const hasSel = Array.isArray(data.selected);
-  const hasExcl = Array.isArray(data.upgrade_excluded);
   if(hasTargets) clearTargets();
   if(hasSel) for(const i of state.inv) i.selected = false;
-  if(hasExcl){
-    const exclSet = new Set(data.upgrade_excluded);
-    const reInclude = state.inv.filter(i=>i.upgrade_excluded && !exclSet.has(i.ccid)).map(i=>i.ccid);
-    const reExclude = state.inv.filter(i=>!i.upgrade_excluded && exclSet.has(i.ccid)).map(i=>i.ccid);
-    let exclFails = 0;
-    for(const ccid of reInclude.concat(reExclude)){
-      try {
-        const r = await fetch("/api/gate/exclusion",{method:"POST",headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({ccids:[ccid],excluded:exclSet.has(ccid),scope:"upgrade"})});
-        if(!r.ok) exclFails++;
-      } catch(e){ exclFails++; }
-    }
-    if(exclFails) toast(`${exclFails} blacklist update(s) failed - reload inventory to confirm what stuck.`);
-    for(const i of state.inv) if(i.ccid) i.upgrade_excluded = exclSet.has(i.ccid);
-  }
   if(hasSel){
     const selSet = new Set(data.selected);
     for(const i of state.inv) i.selected = selSet.has(String(i.asset_id));
@@ -1873,11 +1858,11 @@ async function applySave(){
   show(1);
   const applied = ids.filter(a=>byId.has(a) && String(assets[a]).trim()!=="").length;
   const selCount = new Set(state.inv.filter(i=>i.selected).map(i=>String(i.asset_id))).size;
-  const blackCount = state.inv.filter(i=>i.upgrade_excluded).length;
   $("comboNote").textContent =
     `Loaded "${name}" — ${applied} override${applied===1?"":"s"}` +
-    (hasSel?`, ${selCount} selected`:"") + (hasExcl?`, ${blackCount} blacklisted`:"") +
-    (missing.length?`, ${missing.length} not in inventory`:"");
+    (hasSel?`, ${selCount} selected`:"") +
+    (missing.length?`, ${missing.length} not in inventory`:"") +
+    (data.compatibility_notice?` ${data.compatibility_notice}`:"");
   state.wantUpgrades = !!data.ran_upgrades;
   autoGenerate();
 }
