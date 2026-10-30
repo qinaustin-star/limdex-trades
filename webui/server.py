@@ -262,7 +262,7 @@ def _origin_allowed(origin):
     return _host_only(parts.netloc) in _CALLBACK_HOSTS
 
 
-def create_app():
+def create_app(*, warm_context=False):
     app = Flask(__name__)
     # Cap the request body. Same value the Rolimons app uses. The largest real
     # payload here is the trade-groups/save payload at a few tens of KB, and the
@@ -1090,10 +1090,11 @@ def create_app():
             _build_context()["client"].fetch_rolimons_item_details()
         except Exception:
             pass
-    threading.Thread(target=_warm_context, daemon=True).start()
+    if warm_context:
+        threading.Thread(target=_warm_context, daemon=True).start()
 
     return app
 
 
 if __name__ == "__main__":
-    create_app().run(port=5000, debug=False, use_reloader=False)
+    create_app(warm_context=True).run(port=5000, debug=False, use_reloader=False)

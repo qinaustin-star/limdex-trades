@@ -25,7 +25,7 @@ class TestThumbnailsBundleRouting(unittest.TestCase):
     (the /assets route returns nothing for bundles) - Rolimons App parity."""
 
     def _client(self):
-        return RobloxClient(roblox_cookie="x")
+        return object.__new__(RobloxClient)
 
     def _stub_get(self, client, calls):
         def fake_get(url):

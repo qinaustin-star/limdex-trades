@@ -248,7 +248,7 @@ def main():
     if port != 5000 and _offer_kill_port_owner(
             5000, "Trade Bot - already running?"):
         port = 5000  # stale copy freed the preferred port - take it back
-    app = create_app()
+    app = create_app(warm_context=True)
     server = threading.Thread(
         target=lambda: app.run(host="127.0.0.1", port=port,
                                debug=False, use_reloader=False, threaded=True),
