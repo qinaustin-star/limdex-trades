@@ -403,6 +403,17 @@ tr.row-excluded td { opacity:.4; }
     .source-button { display:inline-flex; align-items:center; gap:8px; min-height:36px; }
     .source-button:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
     .modal { overscroll-behavior:contain; }
+    #queueList .trade-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px 16px; padding:10px 0; border-bottom:1px solid var(--border); }
+    #queueList .trade-row > span:nth-child(2) { grid-column:1; overflow-wrap:anywhere; color:var(--muted); }
+    #queueList .trade-row button { grid-column:2; grid-row:1 / span 2; align-self:center; }
+    @media(max-width:640px){
+      header { flex-wrap:wrap; gap:8px; padding:12px 16px; }
+      header .steps { flex-basis:100%; padding-right:144px; }
+      header > .btn { padding:8px 10px; }
+      .winbtns { top:12px; transform:none; }
+      .nav { flex-wrap:wrap; }
+      table.inv { min-width:640px; }
+    }
     @media(prefers-reduced-motion:reduce){.spin-source{animation:none}}
     @keyframes sourceSpin { to { transform:rotate(360deg); } }
     @media (prefers-reduced-motion: reduce) {

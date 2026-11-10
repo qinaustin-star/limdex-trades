@@ -334,7 +334,13 @@ def _upgrade_loaded(cfg):
         # old install: finder-level block becomes the shared root default
         base = json.loads(json.dumps(_DEFAULTS))
         base["drop_detection"] = _deep_merge(_DEFAULTS["drop_detection"], legacy)
-    return _deep_merge(base, cfg)
+    upgraded = _deep_merge(base, cfg)
+    # Range maps are user-owned collections, not defaults to resurrect on reload.
+    for section in ("drop_detection", "routility_drop_detection"):
+        saved = cfg.get(section, {})
+        if isinstance(saved, dict) and isinstance(saved.get("price_ranges"), dict):
+            upgraded[section]["price_ranges"] = dict(saved["price_ranges"])
+    return upgraded
 
 
 def save_config(cfg):

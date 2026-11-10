@@ -139,6 +139,19 @@ class BackendCorrections(unittest.TestCase):
         self.assertNotIn("5001-20000", ranges)
         self.assertIn("0-5000", ranges)
 
+    def test_deleted_detector_ranges_stay_deleted_after_unrelated_save_and_reload(self):
+        for section in ("drop_detection", "routility_drop_detection"):
+            with self.subTest(section=section):
+                self.assertEqual(self.app.post("/api/config", json={
+                    section: {"price_ranges": {"5001-20000": None}}}).status_code, 200)
+                self.assertEqual(self.app.post("/api/config", json={
+                    "app": {"theme": "light"}}).status_code, 200)
+                self.assertNotIn("5001-20000", self.read_config()[section]["price_ranges"])
+                with patch.object(config, "migrate_source_data"):
+                    reloaded = config.ensure_ready()
+                self.assertNotIn("5001-20000", reloaded[section]["price_ranges"])
+                self.assertIn("0-5000", reloaded[section]["price_ranges"])
+
     def combo(self, basis="routility_usd", **settings):
         return self.app.post("/api/combo/generate", json={
             "basis": basis, "anchor_asset_id": 1,
