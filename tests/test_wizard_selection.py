@@ -222,6 +222,61 @@ assert.deepEqual(state.results,[old]);
 assert.equal($('comboNote').textContent,'');
 ''')
 
+    def test_finishing_combo_batch_preserves_new_or_reopened_editor_drafts(self):
+        for scenario in ("edit", "reopen", "reopen-unchanged", "other"):
+            with self.subTest(scenario=scenario):
+                self.assert_js("const scenario=" + repr(scenario) + ";" + r'''
+const card=setup();toggleSel('50',card);$('t2').value='100';
+let resolveFirst;
+fetch=()=>new Promise(resolve=>resolveFirst=resolve);
+const batch=runCombo();
+if(scenario!=='edit'){
+  closeTargets();
+  if(scenario.startsWith('reopen'))comboFor('50');
+  else{
+    state.inv.push({asset_id:'60',name:'B',selected:false,value:200,rap:180});
+    toggleSel('60',new El('other-card'));
+  }
+}
+const expected=scenario==='reopen-unchanged'?'100':'400';
+$('t2').value=expected;stashComboDraft();
+resolveFirst({ok:true,json:async()=>({results:[]})});await batch;
+assert.equal($('targetModal').classList.contains('open'),true);
+assert.equal(pendingAsset,scenario==='other'?'60':'50');
+assert.equal($('t2').value,expected);assert.equal(comboDrafts.rolimons_value.targets[2],expected);
+assert.equal(state.pricing.inputs.rolimons_value.combo_targets_by_item['50'][2],'100');
+assert.equal(genBusy,false);
+''')
+
+    def test_finishing_setup_regeneration_does_not_close_a_new_editor(self):
+        self.assert_js(r'''
+setup(true);state.regenerateBases=['rolimons_value'];
+state.pricing.inputs.rolimons_value.combo_targets_by_item['50']={2:'100'};
+let resolveFirst;fetch=()=>new Promise(resolve=>resolveFirst=resolve);
+const loading=autoGenerate();
+state.inv.push({asset_id:'60',name:'B',selected:false,value:200,rap:180});
+toggleSel('60',new El('other-card'));$('t2').value='400';stashComboDraft();
+resolveFirst({ok:true,json:async()=>({results:[]})});await loading;
+assert.equal($('targetModal').classList.contains('open'),true);
+assert.equal(pendingAsset,'60');assert.equal($('t2').value,'400');
+assert.equal(comboDrafts.rolimons_value.targets[2],'400');
+''')
+
+    def test_setup_regeneration_keeps_new_editor_on_its_original_provider(self):
+        self.assert_js(r'''
+setup(true);setComboBasis('routility_usd');state.regenerateBases=['rolimons_value'];
+state.pricing.inputs.rolimons_value.combo_targets_by_item['50']={2:'100'};
+let resolveFirst;fetch=()=>new Promise(resolve=>resolveFirst=resolve);
+const loading=autoGenerate();
+assert.equal(state.comboBasis,'routility_usd');
+state.inv.push({asset_id:'60',name:'B',selected:false,value:200,rap:180});
+toggleSel('60',new El('other-card'));$('t2').value='4.00';stashComboDraft();
+resolveFirst({ok:true,json:async()=>({results:[]})});await loading;
+assert.equal(state.comboBasis,'routility_usd');assert.equal(pendingAsset,'60');
+assert.equal($('t2').value,'4.00');assert.equal(comboDrafts.routility_usd.targets[2],'4.00');
+assert.deepEqual(collectComboPlans('60').map(plan=>[plan.basis,plan.targets[2]]),[['routility_usd','4.00']]);
+''')
+
 
 if __name__ == "__main__":
     unittest.main()

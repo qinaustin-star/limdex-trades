@@ -1218,6 +1218,9 @@ function comboFor(asset){
 async function generateComboProvider(plan,scope,runToken){
   const {anchor,basis,targets,generationSettings}=plan;
   if(!PricingState.acceptsRun(state.pricing,scope,runToken)) return {basis,cancelled:true};
+  state.pricing.resultContributions=state.pricing.resultContributions.filter(x=>x.scope!==scope);
+  state.results=PricingState.visible(state.pricing.resultContributions);
+  if($("v3").classList.contains("active"))renderReview();
   const made=[];
   try{
     const r = await fetch("/api/combo/generate",{method:"POST",
@@ -1267,6 +1270,7 @@ async function runCombo(){
   }
   genBusy=true;setGenBusy(true);
   const outcomes=[];
+  const submittedDrafts=comboDrafts,submittedInputs=JSON.stringify(comboDrafts);
   const anchor=String(pendingAsset),work=plans.map(plan=>({plan,scope:`downgrade:${anchor}:${plan.basis}`}));
   for(const item of work)item.token=PricingState.beginRun(state.pricing,item.scope);
   try{
@@ -1306,7 +1310,9 @@ async function runCombo(){
   const summary=[...successes.map(x=>`${BASIS_LABELS[x.basis]}: ${x.count} combo${x.count===1?"":"s"}`),
     ...failed.map(x=>`${BASIS_LABELS[x.basis]} failed: ${x.error}`)];
   $("comboNote").textContent=summary.join(" · ")||"Generation cancelled.";
-  if(!failed.length&&successes.length===plans.length){pendingAsset=null;comboView=false;comboDrafts={};clearTargets();$("targetModal").classList.remove("open");}
+  if(!failed.length&&successes.length===plans.length&&String(pendingAsset)===anchor&&comboDrafts===submittedDrafts&&JSON.stringify(comboDrafts)===submittedInputs){
+    pendingAsset=null;comboView=false;comboDrafts={};clearTargets();$("targetModal").classList.remove("open");
+  }
   renderCards();if($("v3").classList.contains("active"))renderReview();
 }
 function generationSummary(gen){
@@ -2338,6 +2344,7 @@ async function deleteSave(){
   openLoadModal();
 }
 async function applySave(){
+  if(genBusy){toast("Wait for generation to finish before loading a setup.");return;}
   const name = $("saveSel").value;
   if(!name) return;
   let data;
@@ -2367,6 +2374,7 @@ async function applySave(){
     }
     if(choice !== "apply") return;
   }
+  if(genBusy){toast("Wait for generation to finish before loading a setup.");return;}
   const byId = new Map();
   for(const i of state.inv){const k=String(i.asset_id);if(!byId.has(k))byId.set(k,[]);byId.get(k).push(i);}
   for(const [a,v] of Object.entries(assets)){
@@ -2412,13 +2420,14 @@ async function applySave(){
 
 /* input-only saves: regenerate trades from the restored setup (nothing cached) */
 async function autoGenerate(){
+  if(genBusy)return;
   const originalCombo=state.comboBasis,originalUpgrade=state.upgradeBasis;
   const bases=state.regenerateBases||PRICING_BASES;
+  const failures=[];
   for(const basis of bases){
     const inputs=PricingState.inputsFor(state.pricing,basis);
     const selected=Array.isArray(inputs.selected)?inputs.selected:[];
     const targetsByItem=inputs.combo_targets_by_item||{};
-    setComboBasis(basis);
     for(const asset of selected){
       const t=targetsByItem[String(asset)]; if(!t) continue;
       const targets={2:String(t[2]??t["2"]??""),3:String(t[3]??t["3"]??""),4:String(t[4]??t["4"]??"")};
@@ -2426,16 +2435,20 @@ async function autoGenerate(){
       const plan={anchor:String(asset),basis,targets:Object.fromEntries(Object.entries(targets).map(([k,v])=>[k,v.trim()])),
         generationSettings:JSON.parse(JSON.stringify(inputs))};
       const scope=`downgrade:${asset}:${basis}`,token=PricingState.beginRun(state.pricing,scope);
-      await generateComboProvider(plan,scope,token);
+      genBusy=true;setGenBusy(true);
+      try{
+        const outcome=await generateComboProvider(plan,scope,token);
+        if(outcome.error)failures.push(`${BASIS_LABELS[basis]} (${asset}) failed: ${outcome.error}`);
+      }
+      finally{genBusy=false;setGenBusy(false);}
     }
     if(inputs.ran_upgrades){setUpgradeBasis(basis);await runUpgrade(true);}
   }
-  pendingAsset = null;
-  $("targetModal").classList.remove("open");
   state.regenerateBases=null;
   setComboBasis(originalCombo);setUpgradeBasis(originalUpgrade);
   renderReview();
   show(3);
+  if(failures.length){$("comboNote").textContent=failures.join(" · ");toast(failures.join(" · "));}
 }
 async function clearUpgrades(){
   const n = state.pricing.resultContributions.filter(x=>x.path==="upgrade").length;

@@ -270,7 +270,7 @@ class TestSetupSaves(unittest.TestCase):
               (json.dumps(module), json.dumps(["rolimons_value", "routility_value", "routility_usd"]))
               + "state.pricing=PricingState.create(); state.comboBasis='rolimons_value'; "
                 "state.upgradeBasis='rolimons_value'; state.displayValueBasis='rolimons_value';\n"
-              + "let comboDrafts={};\n"
+              + "let comboDrafts={},genBusy=false;\n"
               + _fn_source(src, "async function confirmSaveModal()") + "\n"
               + _fn_source(src, "async function applySave()") + "\n"
               + _JS_DRIVER)
