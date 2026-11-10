@@ -7,7 +7,7 @@ from tests.test_wizard_ux import NODE, PREAMBLE, _fn, _script
 FUNCTIONS = (
     "esc", "fmt", "displayValue", "displayUsd", "itemBadgesFor", "toggleSel", "itemGroups", "cardHTML", "renderCards", "renderInv",
     "clearTargets", "closeTargets", "showTargets", "comboFor", "runCombo",
-    "noteCombo", "countNames", "pctStr", "downgradeDetail", "autoGenerate",
+    "noteCombo", "countNames", "pctStr", "downgradeDetail", "autoGenerate", "setComboBasis", "syncComboSelection", "setUpgradeBasis",
 )
 SUPPORT = r'''
 const PricingState=require('./webui/static/pricing-state.js');
@@ -28,6 +28,8 @@ async function fetch(url,options){
 function maybeDropWarn(){}
 function generationSummary(){ return ''; }
 function renderReview(){}
+function updateBasisIcons(){}
+function updateUsdRobuxControl(){}
 function show(){}
 async function runUpgrade(){ throw Error('Unexpected upgrade generation'); }
 function setup(selected=false){
@@ -35,10 +37,11 @@ function setup(selected=false){
   state.inv=[{idx:0,asset_id:'50',name:'A',acronym:'',selected,value:100,rap:90,
     ccid:'a',serial_number:1,value_typed:'',image_url:'',is_on_hold:false,
     upgrade_excluded:false,hard_excluded:false}];
+  state.pricing.inputs.rolimons_value.selected=selected?['50']:[];
   state.results=[];
   state.wantUpgrades=false;
   comboTargets={2:'',3:'',4:''};
-  comboTargetsByItem={};
+  comboTargetsByItem=state.pricing.inputs.rolimons_value.combo_targets_by_item;
   requests.length=0; toastMessages.length=0; responseResults=[];
   $('comboNote').textContent='';
   return new El('card');
@@ -188,6 +191,7 @@ setup(true);
 const old={path:'downgrade',base_id:50,detail:'saved result'};
 state.results=[old];
 comboTargetsByItem['50']={2:' ',3:'',4:''};
+state.pricing.inputs.rolimons_value.combo_targets_by_item=comboTargetsByItem;
 await autoGenerate();
 assert.equal(requests.length,0);
 assert.equal(state.inv[0].selected,true);

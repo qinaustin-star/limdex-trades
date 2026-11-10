@@ -224,7 +224,7 @@ tr.row-excluded td { opacity:.4; }
     .item-badge { display:inline-flex; flex:0 0 24px; width:24px; height:24px; align-items:center; justify-content:center; box-sizing:border-box; }
     .item-badges .item-badge img { display:block; width:18px; height:18px; object-fit:contain; filter:none; opacity:1; }
     .item-badge-status { display:flex; align-items:center; gap:4px; padding:3px 6px; color:var(--muted); font-size:11px; }
-    .item-badge-status img.hold-icon { width:16px; height:16px; object-fit:contain; }
+    .item-badge-status img.hold-icon, .item-badge-status .iclock { width:16px; height:16px; object-fit:contain; }
     .robux-icon { width:16px; height:16px; object-fit:contain; vertical-align:-3px; }
     .review-item-badges { flex:1 1 100%; padding:0 0 3px 34px; }
     .uitem { min-width:0; }
@@ -400,6 +400,10 @@ tr.row-excluded td { opacity:.4; }
       border-radius:6px; color:var(--text); background:transparent; text-align:left; cursor:pointer; }
     .clear-menu-options button:hover,.clear-menu-options button:focus-visible { background:var(--card-hover); outline:2px solid var(--accent); }
     .spin-source { animation:sourceSpin 420ms ease-out; }
+    .source-button { display:inline-flex; align-items:center; gap:8px; min-height:36px; }
+    .source-button:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+    .modal { overscroll-behavior:contain; }
+    @media(prefers-reduced-motion:reduce){.spin-source{animation:none}}
     @keyframes sourceSpin { to { transform:rotate(360deg); } }
     @media (prefers-reduced-motion: reduce) {
       *,*::before,*::after { animation-duration:.01ms !important; animation-iteration-count:1 !important;
@@ -427,19 +431,20 @@ tr.row-excluded td { opacity:.4; }
     <h2>Step 1: Downgrade</h2>
     <div class="grid" id="downCards"></div>
     <div class="row" style="margin-top:14px">
-      <button class="btn btn-ghost" id="displayBasis" aria-label="Value display source: Rolimons" onclick="rotateDisplayBasis()"><img class="source-icon" src="{{ url_for('static', filename='rolimons.svg') }}" alt=""></button>
-      <label class="hint" id="comboBasisLabel"><img class="source-icon" src="{{ url_for('static', filename='rolimons.svg') }}" alt="">Generate using <select id="comboBasis" aria-label="Downgrade generation pricing source" onchange="setComboBasis(this.value)"></select></label>
+      <button class="btn btn-ghost source-button" id="displayBasis" aria-label="Value display source: Rolimons Value" onclick="rotateDisplayBasis()"><img class="source-icon" src="{{ url_for('static', filename='rolimons.svg') }}" alt=""><span>Rolimons Value</span></button>
       <button class="btn btn-ghost" onclick="loadInventory({force:true}).then(renderCards)">Refresh</button>
       <button class="btn btn-primary" onclick="show(2)" style="margin-left:auto">Next</button>
     </div>
     <div class="hint" id="comboNote"></div>
+    <div class="hint" id="pricingStatus" role="status" aria-live="polite"></div>
+    <button class="btn btn-ghost" id="pricingRetry" hidden onclick="loadPricingCatalog().then(()=>{renderCards();renderInv()})">Retry Routility</button>
   </section>
 
   <!-- STEP 2: upgrade -->
   <section class="view" id="v2">
     <h2>Step 2: Upgrade</h2>
     <div class="row" style="margin-bottom:10px">
-      <label class="hint" id="upgradeBasisLabel"><img class="source-icon" src="{{ url_for('static', filename='rolimons.svg') }}" alt="">Generate using <select id="upgradeBasis" aria-label="Upgrade generation pricing source" onchange="setUpgradeBasis(this.value)"></select></label>
+      <button class="btn btn-ghost source-button" id="upgradeBasis" onclick="rotateGenerationBasis('upgrade')">Rolimons Value</button>
       <label class="hint" style="margin-bottom:0">Robux you offer
         <input id="upRobux" type="number" min="0" style="width:90px;margin-left:6px" oninput="renderRobuxHint()" onchange="pushUpgradeCfg()">
         <button class="btn btn-ghost" id="upRobuxClear" style="display:none" onclick="clearUsdRobux()">Clear</button></label>
@@ -447,8 +452,10 @@ tr.row-excluded td { opacity:.4; }
         <input id="upRobuxGroup" type="number" min="1" style="width:80px;margin-left:6px" oninput="renderRobuxHint()" onchange="pushUpgradeCfg()"></label>
     </div>
     <div class="hint" id="upRobuxHint" role="status"></div>
+    <div class="hint" id="upgradePricingStatus" role="status" aria-live="polite"></div>
+    <button class="btn btn-ghost" id="upgradePricingRetry" hidden onclick="loadPricingCatalog().then(()=>{renderCards();renderInv()})">Retry Routility</button>
     <div style="overflow-x:auto">
-    <table class="inv"><thead><tr><th>Item</th><th>Serial</th><th>RAP</th><th>Value</th><th>Override value</th><th></th></tr></thead>
+    <table class="inv"><thead><tr><th>Item</th><th>Serial</th><th>RAP</th><th id="upgradeValueHeading">Rolimons Value</th><th id="overrideHeading">Override Rolimons Value</th><th></th></tr></thead>
       <tbody id="invBody"></tbody></table>
     </div>
 
@@ -516,6 +523,7 @@ tr.row-excluded td { opacity:.4; }
       <button class="btn btn-ghost" style="padding:8px 10px" onclick="clearSentTrades()">Delete sent history</button>
     </div>
     <div class="status-line" id="sendStatus" role="status" aria-live="polite">idle</div>
+    <details id="queuedRecipes"><summary id="queueCount">Queued trades (0)</summary><div id="queueList"></div></details>
     <div class="hint" id="sendStripKey" style="margin:4px 0 8px" hidden>Session blacklist — click a card to never offer it this run (struck-through = excluded).</div>
     <div class="grid" id="sendStrip"></div>
     <div id="cardsView">
@@ -580,6 +588,7 @@ tr.row-excluded td { opacity:.4; }
 <div class="modal-back" id="targetModal">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="targetTitle">
     <h3 id="targetTitle">Combo totals</h3>
+    <div class="row"><button class="btn btn-ghost source-button" id="comboBasis" onclick="rotateGenerationBasis('combo')">Rolimons Value</button></div>
     <div class="field"><label for="t2">2-item combo total</label><input type="text" id="t2" onkeydown="return numOnly(event)" /></div>
     <div class="field"><label for="t3">3-item combo total</label><input type="text" id="t3" onkeydown="return numOnly(event)" /></div>
     <div class="field"><label for="t4">4-item combo total</label><input type="text" id="t4" onkeydown="return numOnly(event)" /></div>
@@ -652,6 +661,7 @@ tr.row-excluded td { opacity:.4; }
 
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="{{ url_for('static', filename='pricing-state.js') }}"></script>
+<script src="{{ url_for('static', filename='settings-layout.js') }}"></script>
 <script src="{{ url_for('static', filename='item-badges.js') }}"></script>
 <script>
 "use strict";
@@ -684,7 +694,7 @@ const ICONS = {
   dice:'<svg class="ico" viewBox="0 0 24 24"><rect width="12" height="12" x="2" y="10" rx="2" ry="2"/><path d="m17.92 14 3.5-3.5a2.24 2.24 0 0 0 0-3l-5-4.92a2.24 2.24 0 0 0-3 0L10 6"/><path d="M6 18h.01"/><path d="M10 14h.01"/><path d="M15 6h.01"/><path d="M18 9h.01"/></svg>'
 };
 const iclockSVG = '<svg class="iclock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>';
-const holdIcon = '<img class="hold-icon" src="/static/item-badges/hold.png" alt="">';
+const holdIcon = iclockSVG;
 const state = { gate:[], inv:[], results:[], queue:[], pollTimer:null, wantUpgrades:false, jobsSig:null, logSig:null,
   pricing:PricingState.create(), comboBasis:"rolimons_value", upgradeBasis:"rolimons_value", displayValueBasis:"rolimons_value", queueRevision:0, itemBadgeMap:{} };
 function itemBadgesFor(item){
@@ -693,35 +703,57 @@ function itemBadgesFor(item){
     ? state.itemBadgeMap[id] : (Array.isArray(item?.badges)?item.badges:[]);
 }
 const PRICING_BASES = ["rolimons_value","routility_value","routility_usd"];
+const BASIS_LABELS = {rolimons_value:"Rolimons Value",routility_value:"Routility Value",routility_usd:"Routility USD"};
 let contributionSeq=0;
+let comboDrafts={};
 function setupPricingControls(){
-  for(const id of ["comboBasis","upgradeBasis"]){
-    const el=$(id); if(!el) continue;
-    el.innerHTML=PRICING_BASES.map((b,i)=>`<option value="${b}">${["Rolimons Value","Routility Value","Routility USD"][i]}</option>`).join("");
-    el.value=id==="comboBasis"?state.comboBasis:state.upgradeBasis;
-  }
   updateBasisIcons();
 }
 function updateBasisIcons(){
-  const paths={rolimons_value:"rolimons.svg",routility_value:"routility.png",routility_usd:"usd.svg"};
-  for(const [id,basis] of [["comboBasisLabel",state.comboBasis],["upgradeBasisLabel",state.upgradeBasis]]){
-    const img=$(id)?.querySelector("img");if(img) img.src="/static/"+paths[basis];
+  for(const [id,basis] of [["displayBasis",state.displayValueBasis],["comboBasis",state.comboBasis],["upgradeBasis",state.upgradeBasis]]){
+    const button=$(id); if(!button) continue;
+    const label=BASIS_LABELS[basis]||BASIS_LABELS.rolimons_value;
+    button.innerHTML=`<img class="source-icon" src="/static/${basis==="rolimons_value"?"rolimons.svg":"routility.png"}" alt=""><span>${label}</span>`;
+    button.setAttribute("aria-label",`${id==="displayBasis"?"Displayed prices":"Generate using"}: ${label}. Activate to change source.`);
+    button.value=basis;
+  }
+  $("upgradeValueHeading").textContent=BASIS_LABELS[state.upgradeBasis];
+  $("overrideHeading").textContent="Override "+BASIS_LABELS[state.upgradeBasis];
+  for(const n of [2,3,4]){
+    const input=$("t"+n); input.inputMode=state.comboBasis==="routility_usd"?"decimal":"numeric";
+    const label=document.querySelector(`label[for="t${n}"]`);
+    if(label) label.textContent=`${n}-item combo total (${BASIS_LABELS[state.comboBasis]})`;
   }
 }
-function rotateDisplayBasis(){
-  const i=state.displayValueBasis==="rolimons_value"?1:0;
-  state.displayValueBasis=PRICING_BASES[i];
-  $("displayBasis").setAttribute("aria-label","Value display source: "+(i?"Routility":"Rolimons"));
-  const button=$("displayBasis");
-  button.innerHTML=`<img class="source-icon" src="${i?"{{ url_for('static', filename='routility.png') }}":"{{ url_for('static', filename='rolimons.svg') }}"}" alt="">`;
-  button.classList.remove("spin-source"); void button.offsetWidth; button.classList.add("spin-source");
-  renderCards(); renderInv();
+async function rotateDisplayBasis(){
+  state.displayValueBasis=state.displayValueBasis==="rolimons_value"?"routility_value":"rolimons_value";
+  updateBasisIcons();spinSource("displayBasis");renderCards();
+  try{const r=await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pricing:{display_value_basis:state.displayValueBasis}})});if(!r.ok) throw new Error("save failed");}
+  catch(e){toast("Display source changed for this session; could not save the preference.");}
 }
-function setComboBasis(basis){state.comboBasis=basis;updateBasisIcons();}
+function spinSource(id){const icon=$(id)?.querySelector("img");if(icon){icon.classList.remove("spin-source");requestAnimationFrame(()=>icon.classList.add("spin-source"));}}
+function rotateGenerationBasis(kind){
+  const field=kind==="combo"?"comboBasis":"upgradeBasis",next=PRICING_BASES[(PRICING_BASES.indexOf(state[field])+1)%PRICING_BASES.length];
+  if(kind==="combo"){
+    comboDrafts[state.comboBasis]={2:$("t2").value,3:$("t3").value,4:$("t4").value};
+    setComboBasis(next);
+    const t=comboDrafts[next]||PricingState.inputsFor(state.pricing,next).combo_targets_by_item[String(pendingAsset)]||{};
+    for(const n of [2,3,4]) $("t"+n).value=t[n]||"";
+  }else setUpgradeBasis(next);
+  spinSource(field);
+}
+function syncComboSelection(){
+  const selected=new Set(PricingState.inputsFor(state.pricing,state.comboBasis).selected||[]);
+  for(const i of state.inv) i.selected=selected.has(String(i.asset_id));
+}
+function setComboBasis(basis){state.comboBasis=basis;const inputs=PricingState.inputsFor(state.pricing,basis);comboTargetsByItem=inputs.combo_targets_by_item;comboTargets=inputs.combo_targets;syncComboSelection();updateBasisIcons();renderCards();}
 function setUpgradeBasis(basis){
   state.upgradeBasis=basis;
   const overrides=PricingState.inputsFor(state.pricing,basis).overrides;
   for(const item of state.inv) item.value_typed=overrides[String(item.asset_id)]??"";
+  const settings=PricingState.inputsFor(state.pricing,basis).upgrade||{};
+  $("upRobux").value=settings.robux??quickCfg?.finders?.upgrade?.robux??0;
+  $("upRobuxGroup").value=settings.robux_group_amount??quickCfg?.finders?.upgrade?.robux_group_amount??100;
   updateBasisIcons();updateUsdRobuxControl();renderInv();
 }
 function updateUsdRobuxControl(){
@@ -731,7 +763,10 @@ function updateUsdRobuxControl(){
 }
 function clearUsdRobux(){$("upRobux").value="0";renderRobuxHint();pushUpgradeCfg();updateUsdRobuxControl();}
 function removeResult(id){
-  state.pricing.resultContributions=state.pricing.resultContributions.filter(x=>x.contributionId!==id);
+  const entry=state.pricing.resultContributions.find(x=>x.contributionId===id);
+  if(!entry) return;
+  const key=PricingState.recipeKey(entry);
+  state.pricing.resultContributions=state.pricing.resultContributions.filter(x=>PricingState.recipeKey(x)!==key);
   state.results=PricingState.visible(state.pricing.resultContributions);
 }
 function editResultName(id,name){const x=state.pricing.resultContributions.find(c=>c.contributionId===id);if(x)x.group_name=name;state.results=PricingState.visible(state.pricing.resultContributions);}
@@ -749,7 +784,7 @@ let comboTargetsByItem = {}; // per-anchor last totals (right-click popup prefil
 let comboView = false; // right-click popup: Cancel must NOT deselect the item
 function numOnly(e){
   if(e.ctrlKey || e.metaKey || e.altKey) return true; // let copy/paste/select-all through
-  return /^[0-9]$/.test(e.key) || ["Backspace","Delete","ArrowLeft","ArrowRight","Tab","Home","End","Enter"].includes(e.key);
+  return /^[0-9]$/.test(e.key) || (e.key==="." && state.comboBasis==="routility_usd") || ["Backspace","Delete","ArrowLeft","ArrowRight","Tab","Home","End","Enter"].includes(e.key);
 }
 function compareDecimalStrings(a,b){
   const parts=x=>{const [w,f=""]=String(x).split(".");return [BigInt(w||"0"),f];};
@@ -786,11 +821,12 @@ function show(n){
 let quickCfg = null;
 async function syncQuickSettings(){
   try{
-    const cfg = await (await fetch("/api/config?full=1")).json();
+    const cfg = await (await fetch("/api/config")).json();
     quickCfg = cfg;
     if(cfg.finders && cfg.finders.upgrade){
-      $("upRobux").value = cfg.finders.upgrade.robux ?? 0;
-      $("upRobuxGroup").value = cfg.finders.upgrade.robux_group_amount ?? 100;
+      const saved=PricingState.inputsFor(state.pricing,state.upgradeBasis).upgrade||{};
+      $("upRobux").value = saved.robux ?? cfg.finders.upgrade.robux ?? 0;
+      $("upRobuxGroup").value = saved.robux_group_amount ?? cfg.finders.upgrade.robux_group_amount ?? 100;
       renderRobuxHint();
     }
     const tl = cfg.trading_limits || {};
@@ -802,15 +838,19 @@ async function syncQuickSettings(){
 async function pushUpgradeCfg(){
   if(!quickCfg || !quickCfg.finders || !quickCfg.finders.upgrade) await syncQuickSettings();
   if(!quickCfg || !quickCfg.finders || !quickCfg.finders.upgrade) return;
-  const up = JSON.parse(JSON.stringify(quickCfg.finders.upgrade));
-  up.robux = Number($("upRobux").value) || 0;
-  up.robux_group_amount = Number($("upRobuxGroup").value) || 100;
-  quickCfg.finders.upgrade = up;
+  const robux=Number($("upRobux").value),group=Number($("upRobuxGroup").value);
+  if(!Number.isSafeInteger(robux)||robux<0||!Number.isSafeInteger(group)||group<1) throw new Error("Robux amounts must be whole numbers; group size must be positive.");
+  const up={robux,robux_group_amount:group};
+  const inputs=PricingState.inputsFor(state.pricing,state.upgradeBasis);
+  inputs.upgrade={...inputs.upgrade,...up};
   renderRobuxHint();
   try{
-    await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},
+    if(state.upgradeBasis!=="rolimons_value") return;
+    const r=await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({finders:{upgrade:up}})});
-  }catch(e){}
+    if(!r.ok) throw new Error("Could not save upgrade settings");
+    Object.assign(quickCfg.finders.upgrade,up);
+  }catch(e){throw e;}
 }
 function renderRobuxHint(){
   const budget = Number($("upRobux").value) || 0;
@@ -908,6 +948,25 @@ function renderGrid(elId, list=state.gate){
 }
 
 /* ---- inventory: state.inv holds EVERY physical copy ---- */
+async function loadPricingCatalog(){
+  for(const id of ["pricingStatus","upgradePricingStatus"]) $(id).textContent="Loading Routility…";
+  try{
+    const r=await fetch("/api/pricing/catalog"),catalog=await r.json();
+    if(!r.ok) throw new Error(catalog.error||`HTTP ${r.status}`);
+    state.pricingCatalog=catalog.items||{};state.itemBadgeMap=catalog.item_badges||{};
+    state.catalogStatus={available:true,stale:!!catalog.stale,fetchedAt:catalog.fetched_at};
+    const count=Object.keys(state.pricingCatalog).length;
+    const message=!count?"Routility returned no items. Retry to refresh.":catalog.stale?"Routility: cached prices; fresh generation requires a successful refresh.":`Routility: ${count.toLocaleString()} items${catalog.fetched_at?" · "+new Date(catalog.fetched_at*1000).toLocaleTimeString():""}`;
+    for(const id of ["pricingStatus","upgradePricingStatus"]) $(id).textContent=message;
+    for(const id of ["pricingRetry","upgradePricingRetry"]) $(id).hidden=count>0&&!catalog.stale;
+    return true;
+  }catch(e){
+    state.pricingCatalog={};state.catalogStatus={available:false,stale:false};
+    for(const id of ["pricingStatus","upgradePricingStatus"]) $(id).textContent="Routility unavailable. Check your connection and retry.";
+    for(const id of ["pricingRetry","upgradePricingRetry"]) $(id).hidden=false;
+    return false;
+  }
+}
 async function loadInventory(opts){
   const {force=false, quiet=false} = opts || {};
   if(state.inv.length && !force) return;
@@ -921,10 +980,7 @@ async function loadInventory(opts){
   clearTimeout(skTimer);
   if(list===null){ invError = true; return; }
   invError = false;
-  try {
-    const pricingResponse = await fetch("/api/pricing/catalog");
-    if(pricingResponse.ok){ const catalog=await pricingResponse.json(); state.pricingCatalog=catalog.items||{}; state.itemBadgeMap=catalog.item_badges||{}; }
-  } catch(e) {}
+  await loadPricingCatalog();
   const prevSel = new Set(state.inv.filter(i=>i.selected).map(i=>String(i.asset_id)));
   state.inv = list.map((i,idx)=>({
     idx, asset_id:i.asset_id, name:i.name, acronym:i.acronym||"", rap:i.rap, value:i.value,
@@ -958,7 +1014,7 @@ function renderCards(){
     const held = copies.filter(c=>c.is_on_hold).length;
     const badge = `${copies.length>1?`<div class="cbadge">${copies.length}x</div>`:""}${held?`<div class="cbadge hold" aria-label="${held} on hold">${held}x${holdIcon}</div>`:""}`;
     return `
-    <div class="card ${sel?'selected':''} ${held===copies.length?'allheld':''}" data-asset="${esc(asset)}" role="button" tabindex="0" onclick="toggleSel('${esc(asset)}',this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleSel('${esc(asset)}',this)}" oncontextmenu="comboFor('${esc(asset)}');return false;">
+    <div class="card ${sel?'selected':''} ${held===copies.length?'allheld':''}" data-asset="${esc(asset)}" role="button" tabindex="0" onclick="toggleSel('${esc(asset)}',this)" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();toggleSel('${esc(asset)}',this)}" oncontextmenu="comboFor('${esc(asset)}');return false;">
       <div class="cimg">
         ${first.image_url?`<img alt="" decoding="async" src="${esc(img(first.image_url))}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';" onerror="this.remove();">`:''}
         <div class="ph">${ICONS.gift}</div>
@@ -970,8 +1026,9 @@ function renderCards(){
         ${ItemBadges.render(itemBadgesFor(first))?`<div class="item-badges" aria-label="Item badges">${ItemBadges.render(itemBadgesFor(first))}</div>`:""}
         <div class="crow"><span>Serial</span><b>${first.serial_number ?? "-"}</b></div>
         <div class="crow"><span>RAP</span><b>${fmt(first.rap)}</b></div>
-        <div class="crow"><span>Value</span><b>${fmt(displayValue(first))}</b></div>
-        <div class="crow"><span><img class="source-icon" src="{{ url_for('static', filename='usd.svg') }}" alt="">Routility USD</span><b>${esc(displayUsd(first))}</b></div>
+        <div class="crow"><span>${state.displayValueBasis==="routility_value"?"Routility Value":"Rolimons Value"}</span><b>${fmt(displayValue(first))}</b></div>
+        <div class="crow"><span>Routility USD</span><b>${esc(displayUsd(first))}</b></div>
+        ${sel?`<button class="btn btn-ghost" onclick="event.stopPropagation();comboFor('${esc(asset)}')">Edit totals</button>`:""}
       </div>
     </div>`;
   }).join("") || emptyState("Nothing to trade yet", "Refresh your inventory to pull in your tradable items.", '<button class="btn" onclick="loadInventory({force:true}).then(renderCards)">Refresh inventory</button>');
@@ -987,7 +1044,11 @@ function toggleSel(asset, el){
     return;
   }
   for(const c of copies) c.selected = false;
-  state.pricing.resultContributions=state.pricing.resultContributions.filter(r=>!(r.path==="downgrade" && String(r.base_id)===asset));
+  const inputs=PricingState.inputsFor(state.pricing,state.comboBasis);
+  inputs.selected=inputs.selected.filter(id=>String(id)!==asset);
+  const scope=`downgrade:${asset}:${state.comboBasis}`;
+  state.pricing.resultContributions=state.pricing.resultContributions.filter(r=>r.scope!==scope);
+  PricingState.invalidateRun(state.pricing,scope);
   state.results=PricingState.visible(state.pricing.resultContributions);
   noteCombo(state.results.filter(r=>r.path==="downgrade").length);
   el.classList.remove("selected");
@@ -999,10 +1060,12 @@ function closeTargets(){
   // Dismissing the editor discards pending input and preserves prior state.
   pendingAsset = null;
   comboView = false;
+  comboDrafts={};
   clearTargets();
   $("targetModal").classList.remove("open");
 }
 function showTargets(){
+  comboDrafts={};
   $("targetModal").classList.add("open");
 }
 function renderInv(){
@@ -1014,9 +1077,9 @@ function renderInv(){
   $("invBody").innerHTML = state.inv.map((i)=>{
     const dup = firstOfAsset.get(String(i.asset_id)) !== i.idx;
     return `<tr class="${i.upgrade_excluded?'row-excluded':''}">
-       <td>${esc(i.name)}${i.is_on_hold?' '+holdIcon:''}${ItemBadges.render(itemBadgesFor(i))?`<div class="item-badges">${ItemBadges.render(itemBadgesFor(i))}</div>`:""}</td><td>${i.serial_number ?? "-"}</td><td>${fmt(i.rap)}</td><td>${fmt(displayValue(i))}</td>
+        <td>${esc(i.name)}${i.is_on_hold?' <span role="img" aria-label="On hold">'+holdIcon+'</span>':''}${ItemBadges.render(itemBadgesFor(i))?`<div class="item-badges">${ItemBadges.render(itemBadgesFor(i))}</div>`:""}</td><td>${i.serial_number ?? "-"}</td><td>${fmt(i.rap)}</td><td>${state.upgradeBasis==="routility_usd"?esc(displayUsd(i)):fmt(displayValue(i,state.upgradeBasis))}</td>
       <td><input class="val${dup?" dup":""}" type="text" data-asset="${esc(String(i.asset_id))}" value="${esc(PricingState.inputsFor(state.pricing,state.upgradeBasis).overrides[String(i.asset_id)] ?? i.value_typed)}"
-        aria-label="${esc(i.name)} override value" ${i.upgrade_excluded?"disabled":""}${dup?' readonly':""} oninput="overrideSync(this)"></td>
+        aria-label="${esc(i.name)} override ${esc(BASIS_LABELS[state.upgradeBasis])}" inputmode="${state.upgradeBasis==="routility_usd"?"decimal":"numeric"}" ${i.upgrade_excluded?"disabled":""}${dup?' readonly':""} oninput="overrideSync(this)"></td>
       <td><button class="btn btn-warn xbtn" aria-label="${i.upgrade_excluded?'include this copy again in upgrades':'exclude this copy from upgrades'}"
         onclick="exclItem(${i.idx})">${i.upgrade_excluded?ICONS.rotate:ICONS.x}</button></td></tr>`;
   }).join("") || `<tr><td colspan="6">${emptyState("No items", "Your inventory is empty. Refresh to try again.", '<button class="btn btn-primary" onclick="loadInventory({force:true}).then(renderInv)">Refresh inventory</button>')}</td></tr>`;
@@ -1046,7 +1109,7 @@ async function exclItem(idx){
 
 let genBusy = false; // one generation at a time (double-click guard, not a rate-limit need)
 function setGenBusy(b){
-  for(const id of ["comboGenBtn","upgradeBtn"]){
+  for(const id of ["comboGenBtn","upgradeBtn","comboBasis","upgradeBasis"]){
     const el = $(id); if(el) el.disabled = b;
   }
 }
@@ -1105,8 +1168,8 @@ async function runCombo(){
       downgradeDetail(x)}));
     const inputs=PricingState.inputsFor(state.pricing,basis);
     inputs.combo_targets={...targets}; inputs.combo_targets_by_item[String(anchor)]={...targets};
-    comboTargets={...targets}; comboTargetsByItem[String(anchor)]={...targets};
-    for(const c of state.inv) if(String(c.asset_id)===String(anchor)) c.selected=true;
+    if(!inputs.selected.includes(String(anchor))) inputs.selected.push(String(anchor));
+    if(state.comboBasis===basis){comboTargets={...targets};comboTargetsByItem=inputs.combo_targets_by_item;syncComboSelection();}
     renderCards(); pendingAsset=null; comboView=false; clearTargets();
     state.pricing.resultContributions=state.pricing.resultContributions.filter(x=>x.scope!==scope);
     state.pricing.resultContributions.push(...made.map(x=>({...x,scope,contributionId:`c${++contributionSeq}`})));
@@ -1119,7 +1182,8 @@ async function runCombo(){
       : `✓ ${made.length} combo trade${s} ready.`) + (cSum ? "  " + cSum : "");
     
     if($("v3").classList.contains("active")) renderReview();
-  } finally { genBusy = false; setGenBusy(false); }
+  } catch(e){ $("comboNote").textContent="Generation failed. Check your connection and retry.";$("targetModal").classList.add("open"); }
+  finally { genBusy = false; setGenBusy(false); }
 }
 function generationSummary(gen){
   if(!gen) return "";
@@ -1173,6 +1237,7 @@ async function runUpgrade(fromLoad=false){
     if(!PricingState.acceptsRun(state.pricing,scope,runToken)) return;
     maybeDropWarn(udata.generation && udata.generation.drop_detection);
     if(!fromLoad) state.wantUpgrades=true;
+    PricingState.inputsFor(state.pricing,basis).ran_upgrades=true;
     const made = udata.results.map(x=>({path:"upgrade", group_name:x.group_name, generation:x.generation,
       payload:{get_id:x.get_id, give_ids:x.give_ids, robux_added:x.robux_added|0}, detail:
       upgradeDetail(x)}));
@@ -1184,7 +1249,8 @@ async function runUpgrade(fromLoad=false){
     if(uSum) $("upgradeNote").textContent += "  " + uSum;
     
     if($("v3").classList.contains("active")) renderReview();
-  } finally { genBusy = false; setGenBusy(false); }
+  } catch(e){ $("upgradeNote").textContent="Generation failed. Check your connection and retry."; }
+  finally { genBusy = false; setGenBusy(false); }
 }
 
 /* ---- review ---- */
@@ -1398,7 +1464,7 @@ function fmtVal(v){
   return String(v);
 }
 function searchCard(c, onclick, sel, qty, prefix, badge){
-  return `<div class="invcard ${sel?"sel":""}" id="${prefix || "sc_"}${esc(c.id)}" onclick="${onclick}">
+  return `<div class="invcard ${sel?"sel":""}" id="${prefix || "sc_"}${esc(c.id)}" role="button" tabindex="0" onclick="${onclick}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}">
     <div class="invimg">
       ${c.image_url?`<img alt="" decoding="async" src="${esc(img(c.image_url))}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:""}
       <div class="ph">${ICONS.dice}</div>
@@ -1469,6 +1535,7 @@ async function clearTrades(){
   const n = state.pricing.resultContributions.length;
   if(n && !await askOk(`Discard all ${n} generated trade${n===1?"":"s"}? This cannot be undone.`, "Clear")) return;
   PricingState.clearAll(state.pricing);
+  for(const basis of PRICING_BASES){const inputs=PricingState.inputsFor(state.pricing,basis);inputs.selected=[];inputs.ran_upgrades=false;}
   state.results = [];
   state.wantUpgrades = false;
   
@@ -1485,18 +1552,19 @@ async function clearReviewSource(source){
   if(source==="all") return clearTrades();
   const current=state.pricing.resultContributions;
   const remaining=PricingState.clearType(current,source), removed=current.length-remaining.length;
-  if(!removed) return;
   const label={rolimons_value:"Rolimons Value",routility_value:"Routility Value",
     routility_usd:"Routility USD",custom:"Custom"}[source];
-  if(!await askOk(`Discard ${removed} ${label} review trade${removed===1?"":"s"}?`,"Clear")) return;
+  if(removed&&!await askOk(`Discard ${removed} ${label} review trade${removed===1?"":"s"}?`,"Clear")) return;
   state.pricing.resultContributions=remaining;
   PricingState.invalidateSource(state.pricing,source);
+  if(source!=="custom"){const inputs=PricingState.inputsFor(state.pricing,source);inputs.selected=[];inputs.ran_upgrades=false;}
   state.results=PricingState.visible(remaining);
+  syncComboSelection();
   renderReview(); renderCards();
 }
 async function clearQueueSource(source){
   $("clearQueueMenu").open=false;
-  await refreshQueue();
+  if(!await refreshQueue()){toast("Could not refresh the queue. Retry before clearing trades.");return;}
   const current=state.pricing.queueContributions;
   const remaining=source==="all"?[]:PricingState.clearType(current,source);
   const removed=current.length-remaining.length;
@@ -1554,7 +1622,7 @@ async function refreshQueue(){
   try{
     const r=await fetch("/api/queue"); if(!r.ok) return false;
     const data=await r.json(); state.queueRevision=data.revision||0; state.queue=data.queue||[];
-    state.pricing.queueContributions=data.contributions||data.queue||[]; return true;
+    state.pricing.queueContributions=data.contributions||data.queue||[]; renderQueue(); return true;
   }catch(e){return false;}
 }
 
@@ -1618,43 +1686,48 @@ function setSendStatus(text, cls){
   el.textContent = text;
   el.className = "status-line" + (cls ? " "+cls : "");
 }
-function qtyVal(items, rob){ // Σ value*qty (+robux)
-  return rob + items.reduce((s,i)=> s + (Number(i.value)||0) * (i.qty||1), 0);
+function qtyVal(items, rob){
+  let total=Number(rob)||0;
+  for(const i of items||[]){const value=displayValue(i);if(value==null||!Number.isFinite(Number(value))) return null;total+=Number(value)*(i.qty||1);}
+  return total;
 }
-const fmtNum = n => { n = Math.round(Number(n)||0); return n>=10000 ? Math.round(n/100)/10+"k" : n.toLocaleString(); };
+const fmtNum = n => { if(n==null) return "-";n = Math.round(Number(n)||0); return n>=10000 ? Math.round(n/100)/10+"k" : n.toLocaleString(); };
 function renderUsersPreview(j){
   const out = [];
   for(const u of j.preview){
     const rows = [];
+    const usd=u.trades?.[0]?.pricing?.display_unit==="usd";
+    const source=u.trades?.[0]?.pricing?.display_source||"Value";
+    const format=x=>usd?PricingState.formatUsd(x):fmtNum(x);
     let gV = 0, bV = 0;
     for(const t of u.trades||[]){
-      const ov = qtyVal(t.offer, t.offering_robux||0);
-      const rv = qtyVal(t.required, t.required_robux||0);
-      gV+=ov; bV+=rv;
+      const ov = t.pricing ? t.pricing.offer_display_value : qtyVal(t.offer, t.offering_robux||0);
+      const rv = t.pricing ? t.pricing.request_display_value : qtyVal(t.required, t.required_robux||0);
+      gV=gV==null||ov==null?null:gV+Number(ov); bV=bV==null||rv==null?null:bV+Number(rv);
       rows.push(
         `<div class="trow"><span class="badge-st">${esc(t.type)}</span>`+
-        `<span class="tdesc"><b style="color:var(--fail)">you give</b> ${uitemsHtml(t.offer,t.offering_robux)} `+
-        `<span class="muted">(${esc(fmtNum(ov))})</span> &nbsp;→&nbsp; `+
-        `<b style="color:var(--sent)">you get</b> ${uitemsHtml(t.required,t.required_robux)} `+
-        `<span class="muted">(${esc(fmtNum(rv))})</span></span>`+
+        `<span class="tdesc"><b style="color:var(--fail)">you give</b> ${uitemsHtml(t.offer,t.offering_robux,t.pricing?.display_basis)} `+
+        `<span class="muted">(${esc(format(ov))} ${esc(source)})</span> &nbsp;→&nbsp; `+
+        `<b style="color:var(--sent)">you get</b> ${uitemsHtml(t.required,t.required_robux,t.pricing?.display_basis)} `+
+        `<span class="muted">(${esc(format(rv))} ${esc(source)})</span></span>`+
         `${t.pricing&&t.pricing.usd_available?`<span class="muted">USD: ${esc(PricingState.formatUsd(t.pricing.offer_usd))} → ${esc(PricingState.formatUsd(t.pricing.request_usd))}</span>`:""}</div>`);
     }
-    const p = bV - gV;
+    const p = gV==null||bV==null?null:bV-gV;
     out.push(`<div class="cell">${u.avatar?`<img class="avatar" src="${esc(img(u.avatar))}" alt="" onerror="this.remove();">`:""}`+
       `<div class="cbody"><div class="uname">#${u.rank||""} ${esc(u.username)}</div>`+
       `<div class="uinfo">oldest item: ${esc(String(u.oldest_days))} days</div>${rows}`+
-      (u.trades&&u.trades.length?`<div class="uinfo">give ${esc(fmtNum(gV))} · get ${esc(fmtNum(bV))} · `+
-        `<b style="color:${p>=0?"var(--sent)":"var(--fail)"}">${p>=0?"+"+esc(fmtNum(p)):esc(fmtNum(p))} for me</b></div>`:"")+
+      (u.trades&&u.trades.length&&!usd?`<div class="uinfo">${esc(source)}: give ${esc(fmtNum(gV))} · get ${esc(fmtNum(bV))} · `+
+        `<b style="color:${p==null?"var(--muted)":p>=0?"var(--sent)":"var(--fail)"}">${p==null?"unavailable":p>=0?"+"+esc(fmtNum(p)):esc(fmtNum(p))} for me</b></div>`:"")+
       `</div></div>`);
   }
   $("usersView").innerHTML = out.join("") || emptyState("No users to show yet",
     "The priority list appears after a send run builds it. This read-only view sends no additional trades and shows the first 100 users.");
   setSendStatus(`${j.preview.length} priority users`, "ok");
 }
-function uitemsHtml(items, robux){
+function uitemsHtml(items, robux,basis){
   const bits = (items||[]).map(i=>{
-     const value = displayValue(i);
-    const v = value ? ` <span class="muted">· ${esc(fmtNum(value))}</span>` : "";
+     const value = displayValue(i,basis);
+    const v = basis==="routility_usd"?"":` <span class="muted">· ${esc(fmtNum(value))}</span>`;
      return `<span class="uitem">${i.image?`<img src="${esc(img(i.image))}" alt="" onerror="this.remove();">`:""}<span>${i.qty>1?`<b>${i.qty}×</b> `:""}${esc(i.name)}</span>${v}${ItemBadges.render(itemBadgesFor(i))?`<span class="item-badges">${ItemBadges.render(itemBadgesFor(i))}</span>`:""}</span>`;
   }).join("") || '<span class="muted">—</span>';
   return robux ? bits + `<span class="uitem"><b><img class="robux-icon" src="/static/item-badges/robux.png" alt=""> ${esc(fmtNum(robux))} R$</b></span>` : bits;
@@ -1664,27 +1737,57 @@ const ST_LABEL = {queued:"Queued", sending:"Sending…", retry:"Retrying", sent:
 
 // The staged queue answers "what will actually fire" - synced from the
 // server's persisted queue so a restored run shows up too.
+function queueOfferSummary(entries){
+  const totals=new Map();
+  for(const t of entries){
+    const basis=t.generation?.basis||"rolimons_value";
+    if(basis==="routility_usd") continue;
+    let amount=totals.has(basis)?totals.get(basis):0;
+    const [offer,robux]=JSON.parse(PricingState.recipeKey(t));
+    const prices=t.generation?.pricing?.effective_prices;
+    for(const [id,qty] of offer){
+      const item=state.inv.find(i=>String(i.asset_id)===String(id));
+      const price=prices?prices[id]:basis==="routility_value"?state.pricingCatalog?.[id]?.value:item?(item.effective_value??(item.value===-1?item.rap:item.value)):null;
+      if(price==null||!Number.isFinite(Number(price))) amount=null;
+      else if(amount!=null) amount+=Number(price)*qty;
+    }
+    totals.set(basis,amount==null?null:amount+robux);
+  }
+  const lines=[...totals].map(([basis,amount])=>`${BASIS_LABELS[basis]}: ${amount==null?"unavailable":amount.toLocaleString()}`);
+  if(entries.some(t=>t.generation?.basis==="routility_usd")){
+    const usd=PricingState.usdQueueTotal(entries);lines.push(`Routility USD: ${usd==null?"unavailable":PricingState.formatUsd(usd)}`);
+  }
+  return lines.join("\n");
+}
+function renderQueue(){
+  $("queueCount").textContent=`Queued trades (${state.queue.length})`;
+  const side=counts=>counts.map(([id,qty])=>`${qty}× ${state.inv.find(i=>String(i.asset_id)===id)?.name||"ID:"+id}`).join(", ");
+  $("queueList").innerHTML=state.queue.map((t,index)=>{
+    const [offer,ro,request,rr]=JSON.parse(PricingState.recipeKey(t));
+    return `<div class="trade-row"><span>${esc(t.group_name||"Trade "+(index+1))}</span><span>${esc(side(offer)+(ro?` + ${ro} R$`:"")+" → "+side(request)+(rr?` + ${rr} R$`:""))}</span><button class="btn btn-ghost" onclick="removeQueuedRecipe(${index})" aria-label="Remove queued trade ${index+1}">Remove</button></div>`;
+  }).join("")||'<p class="hint">No queued trades.</p>';
+}
+async function removeQueuedRecipe(index){
+  const entry=state.queue[index];if(!entry||!await askOk("Remove this queued trade?","Remove")) return;
+  const key=PricingState.recipeKey(entry);
+  const remaining=state.pricing.queueContributions.filter(t=>PricingState.recipeKey(t)!==key);
+  try{
+    const r=await fetch("/api/queue",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contributions:remaining,revision:state.queueRevision})});
+    const data=await r.json();if(!r.ok) throw new Error(data.error||"Could not update queue");
+    state.queueRevision=data.revision;state.queue=data.queue;state.pricing.queueContributions=data.contributions;renderQueue();
+  }catch(e){toast("Queue changed or could not be updated. Refresh and try again.");await refreshQueue();}
+}
 async function startSend(){
+  if(!await refreshQueue()){setSendStatus("Could not refresh the queued trades. Retry before sending.","err");return;}
+  renderQueue();
   await pushCapCfg();
   const dry = localStorage.getItem("tb_dry") === "1"; // dev flag: localStorage.tb_dry="1"
   // Recap before the sender fires real trades — nothing else says the size.
   const n = state.queue.length;
-  let gV = 0;
-  for(const t of state.queue){
-    const p = t.payload || {};
-    for(const [id, qty] of Object.entries(p.offer || {})){
-      const c = state.inv.find(i=>String(i.asset_id) === String(id));
-      gV += ((c && (c.value || c.rap)) || 0) * (qty || 1);
-    }
-    gV += p.offer_robux || 0;
-  }
   const recap = n
-    ? `${dry ? "DRY RUN — " : ""}Send ${n} queued trade${n===1?"":"s"}?\nYou give about ${fmtNum(gV)} value in total.${dry ? "\nNo real offers will be sent." : ""}`
+    ? `${dry ? "DRY RUN — " : ""}Send ${n} queued trade${n===1?"":"s"}?\nOffered estimates by source:\n${queueOfferSummary(state.queue)}${dry ? "\nNo real offers will be sent." : ""}`
     : `Start the sender${dry ? " (dry run)" : ""}?\nThe staged queue looks empty - generate trades first unless you know a saved run is queued.`;
-  const hasUsdBasis=state.queue.some(x=>x.generation&&x.generation.basis==="routility_usd");
-  const usdTotal=PricingState.usdQueueTotal(state.queue);
-  const recapWithUsd=recap+(hasUsdBasis?`\nUSD-basis queued trades: ${PricingState.formatUsd(usdTotal)}`:"");
-  if(!await askOk(recapWithUsd, dry ? "Dry run" : "Start send")) return;
+  if(!await askOk(recap, dry ? "Dry run" : "Start send")) return;
   const r = await fetch("/api/send/start",{method:"POST",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({dry_run: dry})});
   if(!r.ok){ setSendStatus("Start failed: "+((await r.json()).error||"unknown error"), "err"); }
@@ -1902,16 +2005,18 @@ function imgWarm(u){
   },60);
 }
 function fmt(n){ return (n===null||n===undefined||n===-1||n==="-1") ? "-" : Number(n).toLocaleString(); }
-function displayValue(i){
-  if(typeof state!=="undefined" && state.displayValueBasis==="routility_value"){
-    const row=state.pricingCatalog&&state.pricingCatalog[String(i.asset_id)];
+function displayValue(i,basis){
+  basis=basis||(typeof state!=="undefined"?state.displayValueBasis:"rolimons_value");
+  if(basis==="routility_value"){
+    const row=state.pricingCatalog&&state.pricingCatalog[String(i.asset_id??i.id)];
     return row&&row.value!=null?row.value:null;
   }
-  return i.value===-1 && i.rap!=null ? i.rap : i.value;
+  const value=i.effective_value??i.value;
+  return value===-1||value==="-1"?i.rap??null:value;
 }
 function displayUsd(i){
-  const row=state.pricingCatalog&&state.pricingCatalog[String(i.asset_id)];
-  return row&&row.usd_eligible?PricingState.formatUsd(row.usd):"—";
+  const row=state.pricingCatalog&&state.pricingCatalog[String(i.asset_id??i.id)];
+  return row&&row.usd_eligible?PricingState.formatUsd(row.usd).replace(/^\$/u,""):"-";
 }
 function applyTheme(){
   var p = document.documentElement.dataset.themePref || "dark";
@@ -1975,6 +2080,8 @@ applyTheme();
     try {
       const c = await (await fetch("/api/config")).json();
       state.userId = String((c.app && c.app.user_id) || "");
+      if(["rolimons_value","routility_value"].includes(c.pricing?.display_value_basis)) state.displayValueBasis=c.pricing.display_value_basis;
+      updateBasisIcons();
     } catch(e) {}
   }
   loadInventory({quiet:true}).then(renderCards);
@@ -2028,13 +2135,7 @@ async function confirmSaveModal(){
       }
       const pricing_inputs=Object.fromEntries(PRICING_BASES.map(b=>{
         const inputs=PricingState.inputsFor(state.pricing,b);
-        if(b===state.comboBasis){
-          inputs.selected=[...new Set(state.inv.filter(i=>i.selected).map(i=>String(i.asset_id)))];
-          if(Object.values(comboTargets).some(Boolean)) inputs.combo_targets={...comboTargets};
-          inputs.combo_targets_by_item=JSON.parse(JSON.stringify(comboTargetsByItem||{}));
-        }
-        if(b===state.upgradeBasis) inputs.ran_upgrades=!!state.wantUpgrades;
-        return [b,inputs];
+        return [b,JSON.parse(JSON.stringify(inputs))];
       }));
       r = await fetch("/api/saves",{method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({name, data:{version:6, created:Date.now(), pricing_inputs,
@@ -2080,9 +2181,10 @@ function appConfirm(msg, buttons){
        </div>`;
     const row = back.querySelector(".row");
     let done = false;
+    const previousFocus=document.activeElement;
     const onKey = e => { if(e.key === "Escape"){ e.stopPropagation(); finish(null); } };
     const finish = v => { if(done) return; done = true;
-      document.removeEventListener("keydown", onKey, true); back.remove(); resolve(v); };
+      document.removeEventListener("keydown", onKey, true); back.remove();previousFocus?.focus();resolve(v); };
     for(const b of buttons){
       const el = document.createElement("button");
       el.className = "btn " + (b.cls || "btn-ghost");
@@ -2093,6 +2195,7 @@ function appConfirm(msg, buttons){
     document.addEventListener("keydown", onKey, true);
     back.onclick = e => { if(e.target === back) finish(null); };
     document.body.appendChild(back);
+    row.querySelector("button")?.focus();
   });
 }
 const askOk = (msg, okLabel="OK") =>
@@ -2144,10 +2247,10 @@ async function applySave(){
   for(const [a,v] of Object.entries(assets)){
     for(const it of (byId.get(a)||[])) it.value_typed = v;
   }
-  for(const b of PRICING_BASES) state.pricing.inputs[b]=JSON.parse(JSON.stringify(pricingInputs[b]||state.pricing.inputs[b]));
+  for(const b of PRICING_BASES) state.pricing.inputs[b]={...PricingState.create().inputs[b],...JSON.parse(JSON.stringify(pricingInputs[b]||{}))};
   state.regenerateBases=Object.keys(pricingInputs);
   state.displayValueBasis=data.display_value_basis||"rolimons_value";
-  state.comboBasis=data.active_generation_basis||"rolimons_value";
+  setComboBasis(data.active_generation_basis||"rolimons_value");
   state.upgradeBasis=data.active_generation_basis||"rolimons_value";
   $("comboBasis").value=state.comboBasis; $("upgradeBasis").value=state.upgradeBasis;
   setUpgradeBasis(state.upgradeBasis);
@@ -2184,23 +2287,25 @@ async function applySave(){
 
 /* input-only saves: regenerate trades from the restored setup (nothing cached) */
 async function autoGenerate(){
+  const originalCombo=state.comboBasis,originalUpgrade=state.upgradeBasis;
   const bases=state.regenerateBases||PRICING_BASES;
   for(const basis of bases){
     const inputs=PricingState.inputsFor(state.pricing,basis);
     const selected=Array.isArray(inputs.selected)?inputs.selected:[];
     const targetsByItem=inputs.combo_targets_by_item||{};
-    state.comboBasis=basis; $("comboBasis").value=basis;
+    setComboBasis(basis);
     for(const asset of selected){
       const t=targetsByItem[String(asset)]; if(!t) continue;
       pendingAsset=String(asset);
       $("t2").value=t[2]??t["2"]??""; $("t3").value=t[3]??t["3"]??""; $("t4").value=t[4]??t["4"]??"";
       await runCombo();
     }
-    if(inputs.ran_upgrades){state.upgradeBasis=basis;$("upgradeBasis").value=basis;await runUpgrade(true);}
+    if(inputs.ran_upgrades){setUpgradeBasis(basis);await runUpgrade(true);}
   }
   pendingAsset = null;
   $("targetModal").classList.remove("open");
   state.regenerateBases=null;
+  setComboBasis(originalCombo);setUpgradeBasis(originalUpgrade);
   renderReview();
   show(3);
 }
@@ -2209,7 +2314,7 @@ async function clearUpgrades(){
   if(n && !await askOk(`Discard ${n} generated upgrade trade${n===1?"":"s"}? This cannot be undone.`, "Clear")) return;
   state.wantUpgrades = false;
   state.pricing.resultContributions=state.pricing.resultContributions.filter(x=>x.path!=="upgrade");
-  for(const basis of PRICING_BASES) PricingState.invalidateRun(state.pricing,`upgrade:${basis}`);
+  for(const basis of PRICING_BASES){PricingState.invalidateRun(state.pricing,`upgrade:${basis}`);PricingState.inputsFor(state.pricing,basis).ran_upgrades=false;}
   state.results=PricingState.visible(state.pricing.resultContributions);
   $("upgradeNote").textContent = "Upgrade trades cleared.";
   
@@ -2221,9 +2326,9 @@ const SET_GROUPS = [
   ["Roblox", ["app.user_id"]],
   ["Credentials", ["credentials.roblox_cookie","credentials.opt_secret","credentials.roblox_cloud_api_key","rolimons.roli_data","rolimons.roli_verification"]],
   ["Discord", ["discord.bot_token", "discord.channel_id"]],
-  ["Drop Detection", ["drop_detection.enabled","drop_detection.drop_whitelist","drop_detection.max_value_threshold","drop_detection.price_ranges"]],
-  ["Routility Value Drop Detection", ["routility_drop_detection.enabled","routility_drop_detection.drop_whitelist","routility_drop_detection.max_value_threshold","routility_drop_detection.price_ranges"]],
-  ["Pricing", ["pricing.display_value_basis","pricing.robux_conversion.enabled","pricing.robux_conversion.usd_per_1000"]],
+  ["Rolimons Drop Detection", ["drop_detection.enabled","drop_detection.drop_whitelist","drop_detection.max_value_threshold","drop_detection.price_ranges"]],
+  ["Routility Drop Detection", ["routility_drop_detection.enabled","routility_drop_detection.drop_whitelist","routility_drop_detection.max_value_threshold","routility_drop_detection.price_ranges"]],
+  ["Pricing", ["pricing.robux_conversion.enabled","pricing.robux_conversion.usd_per_1000"]],
   ["Downgrade", ["finders.combo.blacklisted_ids","finders.combo.whitelisted_ids","finders.combo.max_item_value","finders.combo.exclude_bundles","finders.combo.include_unassigned_demand"]],
   ["Upgrade", ["finders.upgrade.robux_tolerance_pct","finders.upgrade.upgrade_targets","finders.upgrade.blacklisted_ids","finders.upgrade.whitelisted_ids","finders.upgrade.include_unassigned_demand","finders.upgrade.exclude_bundles","finders.upgrade.max_target_value","finders.upgrade.prioritize_rap_over_demand","finders.upgrade.max_item_percentage"]],
   ["Sender", ["trading_limits.only_one_trade_per_tradegroup","delays.start_time_delay_minutes","delays.between_trade_types_seconds","delays.between_users_seconds","delays.disable_startup_warnings","filters.owned_since_min_days","filters.owned_since_max_days","filters.last_online_max_days"]]
@@ -2282,14 +2387,14 @@ function addRangeRow(owner="drop_detection"){
 }
 function rangeRow(range, buf, owner="drop_detection"){
   return `<div class="setrow rngrow" data-owner="${owner}"><label>Buffer for <input type="text" data-kind="range" value="${esc(range)}"></label>
-    <input class="rbuf" type="text" data-kind="buffer" placeholder="buffer" value="${esc(buf)}">
-    <button class="btn btn-ghost" onclick="this.closest('.rngrow').remove()">X</button></div>`;
+    <input class="rbuf" type="text" data-kind="buffer" aria-label="Drop detection buffer" placeholder="buffer" value="${esc(buf)}">
+    <button class="btn btn-ghost" aria-label="Remove drop detection range" onclick="this.closest('.rngrow').remove()">Remove</button></div>`;
 }
 function openSettings(){
   fetch("/api/config?full=1").then(r=>r.json()).then(cfg=>{
     state.settingsCfg = cfg;
-    $("settingsBody").innerHTML = SET_GROUPS.map(([title, paths])=>
-      `<details${title==="Credentials"?" open":""}><summary>${esc(title)}</summary>${paths.map(p=>{
+    $("settingsBody").innerHTML = SettingsLayout.groups(SET_GROUPS).map(([title, sections])=>
+      `<details${title==="Credentials"||title==="Connections"?" open":""}><summary>${esc(title)}</summary>${sections.map(([heading,paths])=>(heading?`<h4>${esc(heading)}</h4>`:"")+paths.map(p=>{
         if(p==="drop_detection.price_ranges"||p==="routility_drop_detection.price_ranges"){
           const owner=p.split(".")[0];
           const pr = setGet(p) || {};
@@ -2301,13 +2406,15 @@ function openSettings(){
             <div class="setrow"><button class="btn btn-ghost" onclick="addRangeRow('${owner}')">+ Add range</button></div>`;
         }
         return editor(p, setGet(p));
-      }).join("")}</details>`
+      }).join("")).join("")}</details>`
     ).join("");
     $("settingsStatus").textContent = "";
     $("settingsOverlay").classList.add("open");
+    state.settingsReturnFocus=document.activeElement;
+    $("settingsOverlay").querySelector("summary,button,input")?.focus();
   }).catch(()=>{ toast("Could not load settings - config unreadable."); });
 }
-function closeSettings(){ $("settingsOverlay").classList.remove("open"); }
+function closeSettings(){ $("settingsOverlay").classList.remove("open");$("settingsBody").innerHTML="";state.settingsCfg=null;state.settingsReturnFocus?.focus(); }
 // Every overlay dismisses the same way: Escape, backdrop click, or its own
 // close control. warnModal needs a real answer, so Escape means cancel there.
 const MODAL_CLOSERS = {settingsOverlay: closeSettings, saveOverlay: closeSaveModal,
@@ -2324,7 +2431,16 @@ function closeTop(){
   document.querySelectorAll(".modal-back").forEach(function(b){
     b.addEventListener("mousedown", function(e){ if(e.target === b) closeTop(); });
   });
-  document.addEventListener("keydown", function(e){ if(e.key === "Escape") closeTop(); });
+  document.addEventListener("keydown", function(e){
+    if(e.key === "Escape") closeTop();
+    if(e.key!=="Tab") return;
+    const modals=document.querySelectorAll(".modal-back.open"),modal=modals[modals.length-1];if(!modal) return;
+    const items=[...modal.querySelectorAll('button:not([disabled]),summary,input:not([disabled]),textarea:not([disabled]),select:not([disabled]),[tabindex="0"]')].filter(x=>x.getClientRects().length);
+    if(!items.length) return;
+    const first=items[0],last=items[items.length-1];
+    if(e.shiftKey&&(document.activeElement===first||!modal.contains(document.activeElement))){e.preventDefault();last.focus();}
+    else if(!e.shiftKey&&(document.activeElement===last||!modal.contains(document.activeElement))){e.preventDefault();first.focus();}
+  });
 })();
 (function(){
   var s = $("cSearch");
@@ -2345,6 +2461,17 @@ function editor(path, val){
   const secret = /cookie|secret|key|token|verification|webhook|roli_data/i.test(path);
   const type = secret ? "password" : "text";
   return `<div class="setrow"><label for="${fid}">${label}</label><input type="${type}" id="${fid}"${secret?' autocomplete="off" spellcheck="false"':""} data-path="${dp}" data-kind="scalar" data-wasnum="${typeof val==="number"?1:0}" data-wasnull="${val===null?1:0}" value="${esc(String(val ?? ""))}"></div>`;
+}
+function settingsChanges(before,after){
+  const changed={};
+  for(const key of Object.keys(before||{})) if(!Object.hasOwn(after,key)) changed[key]=null;
+  for(const [key,value] of Object.entries(after)){
+    if(JSON.stringify(before?.[key])===JSON.stringify(value)) continue;
+    if(value&&typeof value==="object"&&!Array.isArray(value)){
+      const nested=settingsChanges(before?.[key]||{},value);if(Object.keys(nested).length) changed[key]=nested;
+    }else changed[key]=value;
+  }
+  return changed;
 }
 async function saveSettings(){
   const root = JSON.parse(JSON.stringify(state.settingsCfg));
@@ -2399,8 +2526,11 @@ async function saveSettings(){
     return;
   }
   try{
-    const r = await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(root)});
+    const changes=settingsChanges(state.settingsCfg,root);
+    if(!Object.keys(changes).length){$("settingsStatus").textContent="No changes to save.";return;}
+    const r = await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(changes)});
     $("settingsStatus").textContent = r.ok ? "Saved." : `Save failed (HTTP ${r.status}).`;
+    if(r.ok) state.settingsCfg=root;
     quickCfg = null; syncQuickSettings();
   }catch(e){ $("settingsStatus").textContent = "Save failed: "+e; }
 }

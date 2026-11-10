@@ -29,6 +29,16 @@ def usd_eligible(row):
         return False
 
 
+def basis_amount(raw, basis):
+    """Exact USD amounts; point inputs must be integral, never truncated."""
+    amount = money(raw)
+    if basis == "routility_usd":
+        return amount
+    if amount != amount.to_integral_value():
+        raise ValueError("point values must be integers")
+    return int(amount)
+
+
 def normalize_basis_inputs(cfg, basis):
     if basis not in BASES:
         raise ValueError("unknown pricing basis")
@@ -47,9 +57,9 @@ def normalize_basis_inputs(cfg, basis):
         for key in result:
             if key in saved:
                 result[key] = deepcopy(saved[key])
-    if basis != "rolimons_value":
-        result["upgrade"].pop("max_target_value", None)
-        result["upgrade"].setdefault("max_target_value", None)
+    if isinstance(saved, dict) and "max_target_value" in saved and "max_target_value" not in saved.get("upgrade", {}):
+        result["upgrade"]["max_target_value"] = saved["max_target_value"]
+    result["upgrade"].setdefault("max_target_value", None)
     return result
 
 

@@ -40,12 +40,15 @@ PREAMBLE = r'''
 const STEPS = ["Downgrade","Upgrade","Review","Send"];
 const ICONS = {check:"c", rotate:"r", x:"x", gift:"g"};
 const iclockSVG = "";
+const BASIS_LABELS={rolimons_value:'Rolimons Value',routility_value:'Routility Value',routility_usd:'Routility USD'};
 const CSS = {escape: s => String(s).replace(/[^a-zA-Z0-9_-]/g, "\\$&")};
 function emptyState(){ return "<EMPTY>"; }
 function toast(){}
 function noteCombo(){}
 let pendingAsset = null;
 let comboView = false;
+let comboDrafts = {};
+let quickCfg=null;
 let comboTargets = {2:"",3:"",4:""};
 let comboTargetsByItem = {};
 const state = {inv:[], results:[], itemBadgeMap:{}};
@@ -364,7 +367,7 @@ class WizardUxStaticTest(unittest.TestCase):
         self.assertNotIn("One override per item", body)
         self.assertIn("readonly", body)
         self.assertNotIn("Shared override", body)
-        self.assertIn('aria-label="${esc(i.name)} override value"', body)
+        self.assertIn('override ${esc(BASIS_LABELS[state.upgradeBasis])}', body)
 
 
 if __name__ == "__main__":

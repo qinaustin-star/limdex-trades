@@ -82,9 +82,9 @@
     return out;
   }
   function formatUsd(raw) {
-    if (raw == null || raw === '') return '—';
+    if (raw == null || raw === '') return '-';
     const text = String(raw);
-    if (!/^-?\d+(?:\.\d+)?$/.test(text)) return '—';
+    if (!/^-?\d+(?:\.\d+)?$/.test(text)) return '-';
     const [whole, fraction] = text.split('.');
     const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
     return '$' + grouped + '.' + (fraction || '').padEnd(2, '0');

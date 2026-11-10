@@ -52,11 +52,11 @@ def _extract_fn(html, name):
 class TestStaticLabels(unittest.TestCase):
     def test_inventory_uses_normal_value(self):
         html = _html()
-        self.assertIn('<th>Value</th>', html)
+        self.assertIn('id="upgradeValueHeading"', html)
         self.assertNotIn('Effective Value', html)
-        self.assertIn('${fmt(displayValue(i))}', html)
+        self.assertIn('displayValue(i,state.upgradeBasis)', html)
         self.assertIn('${fmt(displayValue(first))}', html)
-        self.assertIn('<td>${fmt(displayValue(i))}</td>', html)
+        self.assertIn('displayUsd(i)', html)
         self.assertNotIn('effective_value:i.effective_value', html)
 
     def test_review_rap_labels_are_sided(self):
@@ -78,13 +78,13 @@ class TestStaticLabels(unittest.TestCase):
         html = _html()
         self.assertNotIn("(blank = skip)", html)
         self.assertNotIn("Shared override", html)
-        self.assertIn('<th>Override value</th>', html)
+        self.assertIn('id="overrideHeading"', html)
 
-    def test_users_preview_sums_raw_values(self):
+    def test_users_preview_sums_matching_display_values(self):
         html = _html()
         qty = _extract_fn(html, "qtyVal")
-        self.assertIn("Number(i.value)", qty)
-        self.assertNotIn("effective_value", qty)
+        self.assertIn("displayValue(i)", qty)
+        self.assertIn("return null", qty)
 
 
 @unittest.skipUnless(shutil.which("node"), "node not installed")
@@ -103,7 +103,7 @@ function img(x){return x;}
 
 assert.strictEqual(displayValue({value:-1,rap:500}), 500);
 assert.strictEqual(displayValue({value:100,rap:500}), 100);
-assert.strictEqual(displayValue({value:-1}), -1);
+assert.strictEqual(displayValue({value:-1}), null);
 
 const d = downgradeDetail({base_name:"Beta", anchor_value:90,
   anchor_is_rap_only:true, item_names:["Alpha","Gamma"], total_value:350,
@@ -148,13 +148,13 @@ assert.match(o, /Get: RapTgt \(25,000\)/);
 assert(!/Target aim|Aim deviation|Market overpay|RAP-only/.test(o));
 
 assert.strictEqual(qtyVal([{value:-1, effective_value:500, qty:2},
-                          {value:100, effective_value:100, qty:1}], 10), 108);
-assert.strictEqual(qtyVal([{value:null,effective_value:500,qty:2}],10),10);
+                          {value:100, effective_value:100, qty:1}], 10), 1110);
+assert.strictEqual(qtyVal([{value:null,effective_value:500,qty:2}],10),1010);
 const ui = uitemsHtml([{id:"60", name:"Unvalued", qty:2, value:-1,
                         rap:500, effective_value:999, is_rap_only:true, image:""}], 0);
-assert.match(ui, /500/);
+assert.match(ui, /999/);
 assert(!ui.includes("-1"));
-assert(!ui.includes("999"));
+assert(!ui.includes("500"));
 assert(!ui.includes("RAP-only"));
 const flagged=reviewBadgeLine({path:"custom",payload:{offer:{101:2,303:1},require:{202:1}}});
 assert(flagged.includes("Flagged") && flagged.includes("Custom flag"));

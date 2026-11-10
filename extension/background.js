@@ -97,8 +97,13 @@ chrome.cookies.onChanged.addListener((change) => {
   // Logout/rotation fires a removal first; racing it would push the dead
   // cookie over the good one, so removals are never synced.
   if (change.removed) return;
-  if (change.cookie.name === ".ROBLOSECURITY") syncNow("cookie-change");
+  const domain=(change.cookie.domain||"").replace(/^\./,"");
+  if (change.cookie.name === ".ROBLOSECURITY") return syncNow("cookie-change");
+  else if (["_RoliData","_RoliVerification"].includes(change.cookie.name) &&
+           (domain === "rolimons.com" || domain.endsWith(".rolimons.com"))) {
+    return syncNow("rolimons-cookie-change");
+  }
   else if (change.cookie.domain && change.cookie.domain.endsWith(ADURITE_COOKIE_DOMAIN)) {
-    syncNow("adurite-cookie-change");
+    return syncNow("adurite-cookie-change");
   }
 });

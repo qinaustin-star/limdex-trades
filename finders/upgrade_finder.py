@@ -23,6 +23,7 @@ from bisect import bisect_left, bisect_right
 
 from core import state
 from core.naming import up_name
+from core.pricing import basis_amount
 from finders.drop_detection import apply_drop_detection
 
 try:
@@ -146,11 +147,12 @@ class _Finder:
         self.include_unassigned = ucfg.get("include_unassigned_demand", False)
         self.prioritize_rap = ucfg.get("prioritize_rap_over_demand", False)
         self.exclude_bundles = ucfg.get("exclude_bundles", True)
-        self.max_target_value = ucfg.get("max_target_value", None)
+        raw_max = ucfg.get("max_target_value")
+        self.max_target_value = basis_amount(raw_max, basis) if raw_max is not None else None
         if basis == "routility_usd":
             self.max_item_percentage = Decimal(str(ucfg.get("max_item_percentage", 100))) / Decimal(100)
         else:
-            self.max_item_percentage = ucfg.get("max_item_percentage", 100) / 100.0
+            self.max_item_percentage = float(ucfg.get("max_item_percentage", 100)) / 100.0
         self.superset_prevention = ucfg.get("superset_prevention", True)
         self.robux = ucfg.get("robux", 0)
         self.robux_group_amount = ucfg.get("robux_group_amount", 100)
@@ -623,6 +625,29 @@ def scan_inventory(client, user_id, rolimons_items, skipped_ccids,
     return sorted(items_found)
 
 
+def build_source_pool(legacy_pool, snapshot, catalog_items, *, exclude_bundles=True,
+                      bundle_ids=None):
+    """Use source-eligible prices only; Rolimons supplies metadata, never prices."""
+    bundles = {str(item_id) for item_id in (bundle_ids or ())}
+    pool = {}
+    for raw_id, price in snapshot.get("prices", {}).items():
+        item_id = int(raw_id)
+        row = catalog_items.get(str(item_id), {})
+        legacy = legacy_pool.get(item_id, {})
+        is_bundle = str(item_id) in bundles or bool(legacy.get("is_bundle"))
+        if exclude_bundles and is_bundle:
+            continue
+        pool[item_id] = {
+            "id": item_id, "name": legacy.get("name") or row.get("name") or f"ID:{item_id}",
+            "acronym": legacy.get("acronym") or row.get("acr") or "",
+            "value": basis_amount(price, snapshot["basis"]),
+            "rap": legacy.get("rap", int(row.get("rap") or 0)),
+            "demand": legacy.get("demand", -1), "is_valued": True,
+            "is_projected": legacy.get("is_projected", False), "is_bundle": is_bundle,
+        }
+    return pool
+
+
 def generate_upgrades(client, ucfg, user_id, excluded_ccids=None, verbose=False,
                       value_overrides=None, generation=None, *,
                       basis="rolimons_value", pricing_snapshot=None,
@@ -657,22 +682,10 @@ def generate_upgrades(client, ucfg, user_id, excluded_ccids=None, verbose=False,
         bundle_ids=getattr(client, "bundle_ids", None))
 
     if basis != "rolimons_value":
-        catalog_items = routility_items or {}
-        bundle_ids = {str(item_id) for item_id in (getattr(client, "bundle_ids", None) or ())}
-        by_id = {str(item_id): row for item_id, row in rolimons_items.items()}
-        for item_id, price in (pricing_snapshot or {}).get("prices", {}).items():
-            item_data = catalog_items.get(str(item_id), {})
-            legacy = by_id.get(str(item_id), {})
-            if ucfg.get("exclude_bundles", True) and str(item_id) in bundle_ids:
-                continue
-            rolimons_items[int(item_id)] = {
-                "id": int(item_id), "name": legacy.get("name") or item_data.get("name") or f"ID:{item_id}",
-                "acronym": legacy.get("acronym") or item_data.get("acr") or "",
-                "value": price, "rap": legacy.get("rap", item_data.get("rap") or 0),
-                "demand": legacy.get("demand", -1), "is_valued": True,
-                "is_projected": legacy.get("is_projected", False),
-                "is_bundle": str(item_id) in bundle_ids or legacy.get("is_bundle", False),
-            }
+        rolimons_items = build_source_pool(
+            rolimons_items, pricing_snapshot or {"basis": basis}, routility_items or {},
+            exclude_bundles=ucfg.get("exclude_bundles", True),
+            bundle_ids=getattr(client, "bundle_ids", None))
 
     data_dir = state.data_dir()
     custom_values = load_custom_values(data_dir) if basis == "rolimons_value" else {}
@@ -680,13 +693,13 @@ def generate_upgrades(client, ucfg, user_id, excluded_ccids=None, verbose=False,
     for k in (value_overrides or {}):
         give_value_sources[int(k)] = "ui_override"
     try:
-        overrides = {int(k): (Decimal(str(v)) if basis == "routility_usd" else int(v))
+        overrides = {int(k): basis_amount(v, basis)
                      for k, v in (value_overrides or {}).items()}
     except (TypeError, ValueError, ArithmeticError):
         return []
     custom_values = {**custom_values, **overrides}
     target_values = load_target_values(data_dir) if basis == "rolimons_value" else {
-        int(item_id): Decimal(str(value)) for item_id, value in (target_aims or {}).items()
+        int(item_id): basis_amount(value, basis) for item_id, value in (target_aims or {}).items()
     }
 
     # session upgrade + hard exclusions both skip copies in the scan (hard set

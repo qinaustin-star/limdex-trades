@@ -1,5 +1,7 @@
 """Disposable localhost-only fixture for item badge screenshots."""
 from flask import Flask, jsonify, render_template
+from copy import deepcopy
+from core.config import _DEFAULTS
 
 
 ROOT = __import__("pathlib").Path(__file__).resolve().parents[1]
@@ -31,9 +33,10 @@ def index():
 
 @app.get("/api/config")
 def config():
-    return jsonify({"app": {"user_id": "77", "theme": "dark"},
-                    "pricing": {"display_value_basis": "rolimons_value",
-                                "robux_conversion": {"enabled": False}}})
+    cfg=deepcopy(_DEFAULTS)
+    cfg["app"].update(user_id="77",theme="dark")
+    cfg["pricing"]["robux_conversion"]["enabled"]=False
+    return jsonify(cfg)
 
 
 @app.post("/api/config")
@@ -48,7 +51,12 @@ def gate():
 
 @app.get("/api/pricing/catalog")
 def pricing_catalog():
-    return jsonify({"items": {}, "item_badges": {
+    return jsonify({"items": {
+        "101":{"value":"800","usd":"1.25","usd_eligible":True},
+        "202":{"value":"500","usd":None,"usd_eligible":False},
+        "303":{"value":"200","usd":"0.50","usd_eligible":True},
+        "404":{"value":"100","usd":"1.25","usd_eligible":True}},
+        "stale":False,"fetched_at":100,"item_badges": {
         "101": FULL, "202": ["rare"], "303": ["rare"], "404": []},
         "routility_at": 100, "routility_available": True})
 
