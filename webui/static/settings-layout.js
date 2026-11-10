@@ -1,12 +1,7 @@
 /* Presentation only. No configuration keys or stored values are transformed. */
 (function(root){
   "use strict";
-  const categories=[
-    ["Connections",["Roblox","Credentials","Discord"]],
-    ["Generation",["Downgrade","Upgrade","Pricing"]],
-    ["Drop Detection",["Rolimons Drop Detection","Routility Drop Detection"]],
-    ["Sending",["Sender"]]
-  ];
+  const categories=null;
   function groups(legacy){
     if(!categories) return legacy.map(([title,paths])=>[title,[[null,paths]]]);
     const byTitle=new Map(legacy);
