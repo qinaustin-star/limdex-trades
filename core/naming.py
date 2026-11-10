@@ -18,6 +18,26 @@ _SANITIZE_RE = re.compile(r"[^A-Za-z0-9]")
 _LEADING_DIGITS_RE = re.compile(r"^\d+")
 _DIGIT_WORDS = {"0": "Zero", "1": "One", "2": "Two", "3": "Three", "4": "Four",
                 "5": "Five", "6": "Six", "7": "Seven", "8": "Eight", "9": "Nine"}
+_SOURCE_SUFFIX_RE = re.compile(r"~(?:ROL-V|RT-V|RT-USD|CUS)~[1-9][0-9]*$")
+
+
+def strip_source_suffix(name):
+    return _SOURCE_SUFFIX_RE.sub("", str(name))
+
+
+def legacy_history_name(name):
+    text = str(name)
+    if text.endswith(":SKIPPED"):
+        text = text[:-len(":SKIPPED")]
+    return strip_source_suffix(text)
+
+
+def source_name(legacy_name, source, unique_number):
+    tags = {"rolimons_value": "ROL-V", "routility_value": "RT-V",
+            "routility_usd": "RT-USD", "custom": "CUS"}
+    if source not in tags or type(unique_number) is not int or unique_number < 1:
+        raise ValueError("invalid source tag")
+    return f"{strip_source_suffix(legacy_name)}~{tags[source]}~{unique_number}"
 
 
 def _letter_first(text):
@@ -64,6 +84,7 @@ def parse_trade_group(trade_type_name):
     full original string is returned as the group ('upg1' != 'upg2' != 'upg').
     Returns (group, importance).
     """
+    trade_type_name = strip_source_suffix(trade_type_name)
     m = re.match(r"^([A-Za-z]+)(\d+)?", str(trade_type_name))
     if not m:
         return str(trade_type_name), 1000000000

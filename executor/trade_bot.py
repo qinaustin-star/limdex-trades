@@ -14,6 +14,7 @@ import re
 import threading
 import time
 import traceback
+from copy import deepcopy
 from collections import defaultdict
 from datetime import datetime
 
@@ -42,6 +43,7 @@ class TradeBotService:
         self.last_online_days = f.get("last_online_max_days", 140)
         self.bot_token = cfg.get("discord", {}).get("bot_token", "")
         self.bot_channel = cfg.get("discord", {}).get("channel_id", "")
+        self._pricing_context_by_group = {}
 
         self.script_start_time = time.time()
         self.item_names_cache = self._load_names_cache()
@@ -221,6 +223,13 @@ class TradeBotService:
                           "state": "queued"})
         with self._cells_lock:
             self._cells = cells
+
+    def _planned_send_count(self):
+        with self._cells_lock:
+            if self.only_one_trade_per_tradegroup:
+                return sum(len({parse_trade_group(t["name"])[0]
+                                for t in c["trades"]}) for c in self._cells)
+            return sum(len(c["trades"]) for c in self._cells)
 
     def _row(self, user_id, tname):
         with self._cells_lock:
@@ -918,36 +927,10 @@ class TradeBotService:
 
         filtered_user_priorities = {}
         for user_id, user_data in user_priorities.items():
-            user_id_str = str(user_id)
-            available_trade_types = []
-            for trade_type_name in user_data["all_trade_types"]:
-                sent = self.sent_trades.get(user_id_str, [])
-                if "*" in sent or trade_type_name in sent:
-                    continue
-                available_trade_types.append(trade_type_name)
+            available_trade_types = list(user_data["all_trade_types"])
             if self.only_one_trade_per_tradegroup:
-                sent = self.sent_trades.get(user_id_str, [])
-                sent_groups = set()
-                for sent_trade_type in sent:
-                    if sent_trade_type != "*":
-                        group, _ = parse_trade_group(sent_trade_type)
-                        sent_groups.add(group)
-                filtered_types = []
-                for t in available_trade_types:
-                    group, importance = parse_trade_group(t)
-                    if group in sent_groups:
-                        continue
-                    filtered_types.append(t)
-                filtered_types.sort(key=lambda t: parse_trade_group(t)[1])
-                deduped_types = []
-                seen_groups = set()
-                for t in filtered_types:
-                    group, _ = parse_trade_group(t)
-                    if group in seen_groups:
-                        continue
-                    seen_groups.add(group)
-                    deduped_types.append(t)
-                available_trade_types = deduped_types
+                available_trade_types.sort(
+                    key=lambda name: parse_trade_group(name)[1])
             if available_trade_types:
                 filtered_user_priorities[user_id] = {
                     "username": user_data["username"],
@@ -1038,13 +1021,15 @@ class TradeBotService:
         return out
 
     def _post_trade_card(self, target_user_id, target_username, offering_items,
-                         offer_robux, required_items, req_robux):
+                         offer_robux, required_items, req_robux, *, pricing=None):
         """Rolimons-style card PNG for a sent trade; bot path only."""
         if not (self.bot_token and self.bot_channel):
             return
         try:
             from core import discord_bot, trade_card
+            from core.item_badges import badges_for
             values = getattr(self.client, "rolimons_item_values", None) or {}
+            badge_map = (pricing or {}).get("item_badges")
             def _mk(items):
                 out = []
                 for asset_id, info in items.items():
@@ -1054,11 +1039,16 @@ class TradeBotService:
                     v = (e[3] if len(e) > 3
                          and isinstance(e[3], (int, float))
                          and e[3] > 0 else rap)
+                    key = str(asset_id)
+                    badges = (list(badge_map[key]) if isinstance(badge_map, dict)
+                              and key in badge_map else list(badges_for(e, None)))
                     for _ in range(int(qty)):
                         out.append({"id": int(asset_id),
                                     "name": self._item_name(asset_id),
-                                    "value": v, "rap": rap, "is_tag": False,
-                                    "is_projected": False})
+                                     "value": v, "rap": rap, "is_tag": False,
+                                    "is_bundle": str(asset_id) in (getattr(self.client, 'bundle_ids', ()) or ()),
+                                     "badges": list(badges),
+                                     "is_projected": "projected" in badges})
                 return out
             off = _mk(offering_items)
             req = _mk(required_items)
@@ -1071,6 +1061,8 @@ class TradeBotService:
                       "request_value": sum(i["value"] for i in req),
                       "request_rap": sum(i["rap"] for i in req),
                       "request_robux": req_robux or 0}
+            if pricing:
+                pseudo["pricing"] = deepcopy(pricing)
             png = trade_card.render_trade_card(pseudo)
             if not png:
                 self.print("trade card post failed: render produced no image")
@@ -1094,6 +1086,10 @@ class TradeBotService:
         except Exception as e:
             self.print(f"trade card post failed: {e}")
 
+    def set_pricing_context(self, context_by_group_name):
+        """Freeze non-execution valuation metadata for this sender run."""
+        self._pricing_context_by_group = deepcopy(context_by_group_name or {})
+
     def send_trade(self, target_user_id, target_username, target_uaids, trade_type,
                    trade_types, dry_run=False, status_cb=None):
         trade_type_info = next((t for t in trade_types if t["type"] == trade_type), None)
@@ -1103,31 +1099,38 @@ class TradeBotService:
             return False
         sig = trade_type_info.get("sig")
         user_id_str = str(target_user_id)
-        prior = self.sent_trades.get(user_id_str, [])
-        if self.only_one_trade_per_tradegroup:
-            current_group, _ = parse_trade_group(trade_type)
-            for prev in prior:
-                # dict entries carry their group; legacy strings parse it out
-                prev_group = (prev.get("g") if isinstance(prev, dict)
-                              else parse_trade_group(prev)[0])
-                if prev_group == current_group:
-                    self.print(f"Already sent a trade in group {current_group} to {target_username}")
-                    if status_cb: status_cb("skipped", f"already sent a trade in group {current_group}")
-                    return False
-        # exact dedup by fingerprint (sent or skipped both count); legacy
-        # string entries match by full trade-type name
-        if any((e.get("f") == sig) if isinstance(e, dict)
-               else (e == trade_type or e == f"{trade_type}:SKIPPED")
-               for e in prior):
-            self.print(f"Already sent or skipped trade {trade_type} to {target_username}")
-            if status_cb: status_cb("skipped", "already sent or skipped earlier")
+
+        def history_blocked():
+            prior = self.sent_trades.get(user_id_str, [])
+            views = [state.history_view(entry) for entry in prior]
+            if any(view["is_excluded"] for view in views):
+                self.print(f"Recipient {target_username} excluded by trade history")
+                if status_cb:
+                    status_cb("skipped", "recipient excluded by history")
+                return True
+            if self.only_one_trade_per_tradegroup:
+                current_group, _ = parse_trade_group(trade_type)
+                for view in views:
+                    if view["group"] == current_group:
+                        self.print(f"Already sent a trade in group {current_group} to {target_username}")
+                        if status_cb:
+                            status_cb("skipped", f"already sent a trade in group {current_group}")
+                        return True
+            if any(state.history_matches(view, trade_type, sig) for view in views):
+                self.print(f"Already sent or skipped trade {trade_type} to {target_username}")
+                if status_cb:
+                    status_cb("skipped", "already sent or skipped earlier")
+                return True
             return False
+
         config = self.load_local_groups()[trade_type_info["config_name"]]
         offering_items = config["offering_items"]
         offer_robux = config.get("offering_robux", 0)
         req_robux = config.get("required_robux", 0)
 
         if dry_run:
+            if history_blocked():
+                return False
             self.print(f"[DRY RUN] would send {trade_type} to {target_username} "
                        f"(uaids {target_uaids})")
             return True
@@ -1149,41 +1152,6 @@ class TradeBotService:
                 return False
             target_ccids.append(ccid)
 
-        offer_ccids = []
-        ccid_labels = {}
-        picked_by_asset = {}
-        for ua_, cc_ in zip(target_uaids, target_ccids):
-            ccid_labels[cc_] = f"uaid {ua_} (from {target_username})"
-        for asset_id, item_info in offering_items.items():
-            required_qty = item_info.get("qty", 0)
-            picked = self._pick_ccids(asset_id, required_qty)
-            if picked is None:
-                name = item_info.get("name", str(asset_id))
-                self.print(f"Insufficient available CCIDs for {name} (need {required_qty})")
-                if status_cb: status_cb("skipped", f"insufficient copies of {name}")
-                return False
-            offer_ccids.extend(picked)
-            picked_by_asset.setdefault(asset_id, []).extend(picked)
-            for c in picked:
-                ccid_labels[c] = f"{self._item_name(asset_id)} (your offer)"
-        if not offer_ccids:
-            self.print("No CCIDs for your items.")
-            if status_cb: status_cb("skipped", "no CCIDs for your items")
-            return False
-
-        payload = {
-            "senderOffer": {
-                "userId": self.your_user_id,
-                "collectibleItemInstanceIds": offer_ccids,
-                "robux": offer_robux,
-            },
-            "recipientOffer": {
-                "userId": target_user_id,
-                "collectibleItemInstanceIds": target_ccids,
-                "robux": req_robux,
-            },
-        }
-
         # history entry: {f: fingerprint, g: group label, k: sent/skipped, t: ts}
         hist_entry = {"f": sig, "g": parse_trade_group(trade_type)[0],
                       "t": time.time()}
@@ -1203,34 +1171,77 @@ class TradeBotService:
         self.print(f"[send] {trade_type} -> {target_username}: "
                    f"{self._describe_trade(offering_items, trade_type_info['required_items'], 'up' if str(trade_type).startswith('Up') else 'down')}")
         try:
-            prior_len = len(self.sent_trades.get(user_id_str, []))
-            result = self.client.execute_trade_send(
-                payload, target_username, user_id_str, trade_type,
-                record_sent=record_sent, record_skipped=record_skipped,
-                ccid_labels=ccid_labels)
-            if result is True:
-                for asset_id, ccids in picked_by_asset.items():
-                    sent_ccids = set(ccids)
-                    self.user_ccids[asset_id] = [
-                        e for e in self.user_ccids.get(asset_id, [])
-                        if str(e.get("ccid")) not in sent_ccids]
-                self._post_trade_card(
-                    target_user_id, target_username, offering_items,
-                    offer_robux, trade_type_info["required_items"], req_robux)
-            if result is not True and status_cb:
-                # False covers hard failures AND privacy/on-hold skips; the
-                # SKIPPED marker the client records tells them apart.
+            while True:
+                if self._stop_event.is_set():
+                    if status_cb:
+                        status_cb("skipped", "stopped")
+                    return False
+                if history_blocked():
+                    return False
+
+                offer_ccids = []
+                ccid_labels = {cc_: f"uaid {ua_} (from {target_username})"
+                               for ua_, cc_ in zip(target_uaids, target_ccids)}
+                for asset_id, item_info in offering_items.items():
+                    required_qty = item_info.get("qty", 0)
+                    picked = self._pick_ccids(asset_id, required_qty)
+                    if picked is None:
+                        name = item_info.get("name", str(asset_id))
+                        self.print(f"Insufficient available CCIDs for {name} (need {required_qty})")
+                        if status_cb: status_cb("skipped", f"insufficient copies of {name}")
+                        return False
+                    offer_ccids.extend(picked)
+                    for ccid in picked:
+                        ccid_labels[ccid] = f"{self._item_name(asset_id)} (your offer)"
+                if not offer_ccids:
+                    self.print("No CCIDs for your items.")
+                    if status_cb: status_cb("skipped", "no CCIDs for your items")
+                    return False
+
+                payload = {
+                    "senderOffer": {
+                        "userId": self.your_user_id,
+                        "collectibleItemInstanceIds": offer_ccids,
+                        "robux": offer_robux,
+                    },
+                    "recipientOffer": {
+                        "userId": target_user_id,
+                        "collectibleItemInstanceIds": target_ccids,
+                        "robux": req_robux,
+                    },
+                }
+                prior_len = len(self.sent_trades.get(user_id_str, []))
+                parked_before = set(self.ccid_on_hold_blacklist)
+                result = self.client.execute_trade_send(
+                    payload, target_username, user_id_str, trade_type,
+                    record_sent=record_sent, record_skipped=record_skipped,
+                    ccid_labels=ccid_labels)
+                if result is True:
+                    self._post_trade_card(
+                        target_user_id, target_username, offering_items,
+                        offer_robux, trade_type_info["required_items"], req_robux,
+                        pricing=self._pricing_context_by_group.get(trade_type))
+                    return True
+
                 history = self.sent_trades.get(user_id_str, [])
-                was_skipped = any(
-                    (e.get("f") == sig and e.get("k") == "skipped")
-                    if isinstance(e, dict)
-                    else e == f"{trade_type}:SKIPPED"
-                    for e in history)
-                if len(history) > prior_len and was_skipped:
-                    status_cb("skipped", "recipient privacy or on-hold item")
-                else:
-                    status_cb("failed", "trade rejected (see log)")
-            return result
+                newly_parked_offered = (
+                    (self.ccid_on_hold_blacklist - parked_before) & set(offer_ccids))
+                if (result is False and newly_parked_offered
+                        and len(history) == prior_len):
+                    if status_cb:
+                        status_cb("retry", "offered copy unavailable; trying another eligible copy")
+                    continue
+
+                if status_cb:
+                    was_skipped = any(
+                        state.history_view(entry)["is_skipped"]
+                        and state.history_matches(state.history_view(entry), trade_type, sig)
+                        for entry in history)
+                    if len(history) > prior_len and was_skipped:
+                        status_cb("skipped", "recipient privacy or on-hold item")
+                    else:
+                        status_cb("failed", "trade rejected (see log)")
+                return result
         except Exception as e:
             self.print(f"Trade {trade_type} exception for {target_username}: {e}")
             for ln in traceback.format_exc().rstrip().splitlines():
@@ -1319,9 +1330,10 @@ class TradeBotService:
         sigs = set(t["sig"] for t in trade_types)
         pruned = 0
         for uid in list(self.sent_trades):
-            kept = [e for e in self.sent_trades[uid]
-                    if (isinstance(e, dict) and e.get("f") in sigs)
-                    or (not isinstance(e, dict) and parse_trade_group(e)[0] in trade_groups)]
+            kept = [entry for entry in self.sent_trades[uid]
+                    if ((view := state.history_view(entry))["kind"] == "structured"
+                        and view["fingerprint"] in sigs)
+                    or (view["kind"] != "structured" and view["group"] in trade_groups)]
             pruned += len(self.sent_trades[uid]) - len(kept)
             if kept:
                 self.sent_trades[uid] = kept
@@ -1359,10 +1371,10 @@ class TradeBotService:
         self.print(f"Ledger scope: data root {state.data_dir()}, account "
                    f"{self.your_user_id}; local counts exclude unknown outcomes, "
                    f"sends from other data roots, and manual sends")
-        sent_base = total_trades if self.max_trades_from_file else 0
-        if sent_base:
-            self.print(f"File-based cap enabled: {total_trades} retained history "
-                       f"rows count toward the limit")
+        sent_base = hist_sent if self.max_trades_from_file else 0
+        if self.max_trades_from_file:
+            self.print(f"File-based cap enabled: {hist_sent} successful historical "
+                       f"sends count toward the limit; {hist_skipped} skipped rows do not")
         self.print(f"Max trades limit: {cap()}")
         self.print(f"Known 24h sends in this data root: "
                    f"{len(state.load_trade_log())}/{self.ROBLOX_24H_CAP}")
@@ -1383,8 +1395,7 @@ class TradeBotService:
             cap_wait = 0.0
             if auto:
                 # 24h-cap wait: computed now that cells (send order) are known
-                with self._cells_lock:
-                    planned = sum(len(c["trades"]) for c in self._cells)
+                planned = self._planned_send_count()
                 c = cap()
                 if c is not None:
                     planned = min(planned, max(0, c - sent_base))
@@ -1418,8 +1429,7 @@ class TradeBotService:
                     # re-derive the wait from it - hold wait stays untouched
                     c = cap()
                     if c is not None:
-                        with self._cells_lock:
-                            planned = sum(len(cell["trades"]) for cell in self._cells)
+                        planned = self._planned_send_count()
                         planned = min(planned, max(0, c - sent_base))
                         cap_wait = self._calc_cap_wait(planned, time.time())
                         self.print(f"[auto] cap set to {c} - 24h cap wait now "
@@ -1476,6 +1486,11 @@ class TradeBotService:
                         if self.only_one_trade_per_tradegroup:
                             current_group, _ = parse_trade_group(trade_type_name)
                             if current_group in sent_groups_this_user:
+                                row = self._row(user_id, trade_type_name)
+                                if row is not None:
+                                    row["status"] = "skipped"
+                                    row["detail"] = (
+                                        "another offer in this group already sent to this recipient")
                                 continue
                         if user_id in all_candidates[trade_type_name]["candidates"]:
                             candidate_info = all_candidates[trade_type_name]["candidates"][user_id]
@@ -1560,6 +1575,9 @@ class TradeBotService:
                                         self._mark_remaining("dim", "Cap reached")
                                         self._set_phase("done", f"Cap reached ({sent_base + total_sent_this_run}/{c})")
                                         return
+                                    if self.only_one_trade_per_tradegroup:
+                                        current_group, _ = parse_trade_group(trade_type_name)
+                                        sent_groups_this_user.add(current_group)
                                 elif trade_result == "TOO_MANY_REQUESTS":
                                     status_cb("failed", "gave up after 10 rate-limit retries")
                                     self.print(f"  Giving up on {username} after {max_retry_attempts} rate limit retries")
@@ -1658,8 +1676,7 @@ class TradeBotService:
         sent, skipped = 0, 0
         for entries in list(self.sent_trades.values()):
             for e in entries:
-                is_skip = (e.get("k") == "skipped") if isinstance(e, dict) \
-                    else str(e).endswith(":SKIPPED")
+                is_skip = state.history_view(e)["is_skipped"]
                 if is_skip:
                     skipped += 1
                 else:

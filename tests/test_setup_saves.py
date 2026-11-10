@@ -15,8 +15,8 @@ NODE = shutil.which("node")
 TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "..", "webui", "templates", "index.html")
 
-_SETUP_KEYS = {"version", "created", "assets", "combo_targets",
-               "combo_targets_by_item", "selected", "ran_upgrades", "generated"}
+_SETUP_KEYS = {"version", "created", "pricing_inputs",
+               "display_value_basis", "active_generation_basis"}
 
 _COMPAT_NOTICE = ("Unsupported legacy setup fields were ignored. "
                   "Session exclusions and hold choices are never restored.")
@@ -55,6 +55,7 @@ const closeSaveModal = () => {};
 const openLoadModal = () => {};
 const renderInv = () => {};
 const renderCards = () => {};
+const setUpgradeBasis = basis => { state.upgradeBasis=basis; $("upgradeBasis").value=basis; };
 const show = () => {};
 const autoGenerate = () => { notesPreRegen.push($("comboNote").textContent);
   $("comboNote").textContent = "regenerated"; return Promise.resolve(); };
@@ -260,7 +261,13 @@ class TestSetupSaves(unittest.TestCase):
     def test_save_apply_never_touch_session_state(self):
         with open(TEMPLATE, encoding="utf-8") as fh:
             src = fh.read()
+        module = os.path.abspath(os.path.join(os.path.dirname(__file__), "..",
+                                             "webui", "static", "pricing-state.js"))
         js = (_JS_HARNESS
+              + "\nconst PricingState=require(%s); const PRICING_BASES=%s;\n" %
+              (json.dumps(module), json.dumps(["rolimons_value", "routility_value", "routility_usd"]))
+              + "state.pricing=PricingState.create(); state.comboBasis='rolimons_value'; "
+                "state.upgradeBasis='rolimons_value'; state.displayValueBasis='rolimons_value';\n"
               + _fn_source(src, "async function confirmSaveModal()") + "\n"
               + _fn_source(src, "async function applySave()") + "\n"
               + _JS_DRIVER)
@@ -281,7 +288,12 @@ class TestSetupSaves(unittest.TestCase):
             body = res["saveBody"]
             self.assertEqual(body["name"], "slot 1")
             self.assertLessEqual(set(body["data"]), _SETUP_KEYS)
-            self.assertEqual(body["data"]["assets"], {"50": "12", "60": ""})
+            inputs=body["data"]["pricing_inputs"]["rolimons_value"]
+            self.assertEqual(inputs["overrides"], {"50": "12"})
+            self.assertEqual(inputs["selected"], ["50"])
+            self.assertEqual(inputs["combo_targets"], {"2":"a","3":"b","4":"c"})
+            self.assertEqual(inputs["combo_targets_by_item"], {"50":{"2":"x"}})
+            self.assertTrue(inputs["ran_upgrades"])
             self.assertNotIn("cc-", json.dumps(body))
 
         with self.subTest(case="legacy apply"):

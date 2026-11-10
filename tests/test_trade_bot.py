@@ -5,6 +5,7 @@ import tempfile
 import threading
 import time
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 from core import state
@@ -85,6 +86,15 @@ class TestTradeBot(_StableTmpTestCase):
     def _svc(self):
         client = FakeClient()
         return TradeBotService(client, CFG, log_fn=lambda m: None), client
+
+    def test_pricing_context_is_frozen_separately_from_execution_groups(self):
+        svc, _ = self._svc()
+        context={"UpA1":{"generation":{"basis":"routility_usd"},
+                         "offer_usd":"1.25"}}
+        svc.set_pricing_context(context)
+        context["UpA1"]["offer_usd"]="99.00"
+        self.assertEqual(svc._pricing_context_by_group["UpA1"]["offer_usd"],"1.25")
+        self.assertEqual(state.load_trade_groups(),[])
 
     def test_local_groups_become_trade_types(self):
         _seed_group()
@@ -350,6 +360,307 @@ class TestTradeBot(_StableTmpTestCase):
         svc.only_one_trade_per_tradegroup = False
         self.assertTrue(svc.send_trade(222, "bob", {}, "DownTest1", tt, dry_run=True))
 
+    def test_preparation_keeps_backups_without_history_filtering(self):
+        svc, _ = self._svc()
+        svc.sent_trades = {"222": ["*"]}
+        info = {"username": "bob", "days_owned": 5.0, "uaids": ["u-9"]}
+        candidates = {name: {"trade_type": {}, "candidates": {222: info}}
+                      for name in ("DownTest2", "DownTest1")}
+        with mock.patch.object(svc, "_write_users_txt"):
+            rows = svc.get_global_user_priority(candidates)
+        self.assertEqual([row[1]["trade_types"] for row in rows],
+                         [["DownTest1", "DownTest2"]])
+
+    def test_pretrade_guard_handles_current_legacy_wildcard_history(self):
+        _seed_group()
+        svc, client = self._svc()
+        tt = svc.generate_trade_types()
+        svc.sent_trades = {"222": ["*"]}
+        self.assertFalse(svc.send_trade(222, "bob", [], "DownTest1", tt, dry_run=True))
+        self.assertTrue(svc.send_trade(333, "carl", [], "DownTest1", tt, dry_run=True))
+        self.assertEqual(client.sent, [])
+
+    def _run_same_group_results(self, results, only_one=True, owners=None):
+        state.save_trade_groups([
+            {"name": "DownTest1", "offer": {"50": 1}, "require": {"60": 1},
+             "offer_robux": 0, "require_robux": 0},
+            {"name": "DownTest2", "offer": {"50": 1}, "require": {"61": 1},
+             "offer_robux": 0, "require_robux": 0},
+        ])
+        cfg = {**CFG, "trading_limits": {
+            **CFG["trading_limits"], "only_one_trade_per_tradegroup": only_one}}
+        client = _ResultClient(results)
+        svc = TradeBotService(client, cfg, log_fn=lambda m: None)
+        if owners is None:
+            owners = lambda asset_id: [dict(
+                OWNERS[0], uaid="u-9" if asset_id == 60 else "u-10")]
+        target = [{"uaid": uaid, "ccid": f"target-{uaid}"}
+                  for uaid in ("u-9", "u-10", "u-11", "u-12")]
+        with mock.patch.object(svc, "_get_raw_item_owners", side_effect=owners), \
+             mock.patch.object(client, "fetch_cloud_v2_inventory", return_value=target), \
+             mock.patch.object(svc, "_post_trade_card"), \
+             mock.patch.object(svc, "_stoppable_sleep"), \
+             mock.patch.object(svc, "live_webhook"):
+            svc.run(max_trades_sent=10)
+        return svc, client
+
+    def test_failed_preferred_option_allows_same_group_backup(self):
+        svc, client = self._run_same_group_results([False, True])
+        self.assertEqual(client.sent, [("bob", "DownTest1"), ("bob", "DownTest2")])
+        self.assertEqual(svc.status()["trades_sent"], 1)
+
+    def test_successful_preferred_option_suppresses_backup_for_that_user(self):
+        svc, client = self._run_same_group_results([True])
+        self.assertEqual(client.sent, [("bob", "DownTest1")])
+        rows = svc.jobs_snapshot()["cells"][0]["trades"]
+        self.assertEqual(rows[1]["status"], "skipped")
+
+    def test_identified_own_copy_failure_retries_with_another_copy(self):
+        class CopyClient(FakeClient):
+            def iter_tradable_items(self, user_id):
+                for ccid in ("copy-a", "copy-b"):
+                    yield {"itemTarget": {"targetId": 50},
+                           "collectibleItemInstanceId": ccid, "isOnHold": False}
+
+        client = CopyClient()
+        svc, tt = self._send_ready_svc(client)
+        payloads = []
+
+        def execute(payload, username, uid, ttype, record_sent, record_skipped,
+                    ccid_labels=None):
+            payloads.append(payload)
+            if len(payloads) == 1:
+                svc.park_copies(["copy-a"], "ON_HOLD")
+                return False
+            record_sent(uid, ttype)
+            return True
+
+        self.addCleanup(state.clear_session_exclusions)
+        with mock.patch.object(client, "execute_trade_send", side_effect=execute), \
+             mock.patch.object(client, "fetch_cloud_v2_inventory",
+                               return_value=[{"uaid": "u-9", "ccid": "target"}]), \
+             mock.patch.object(svc, "_post_trade_card"):
+            self.assertTrue(svc.send_trade(222, "bob", ["u-9"], "DownTest1", tt))
+        self.assertEqual([p["senderOffer"]["collectibleItemInstanceIds"]
+                          for p in payloads], [["copy-a"], ["copy-b"]])
+        self.assertEqual([p["recipientOffer"]["userId"] for p in payloads], [222, 222])
+        self.assertEqual(len(state.load_trade_log()), 1)
+
+    def test_copy_retry_stops_when_failures_do_not_park_offered_copies(self):
+        class CopyClient(FakeClient):
+            def iter_tradable_items(self, user_id):
+                for ccid in ("copy-a", "copy-b"):
+                    yield {"itemTarget": {"targetId": 50},
+                           "collectibleItemInstanceId": ccid, "isOnHold": False}
+
+        for park_id in (None, "partner-copy"):
+            with self.subTest(park_id=park_id):
+                client = CopyClient()
+                svc, tt = self._send_ready_svc(client)
+                calls = []
+
+                def reject(payload, *args, **kwargs):
+                    calls.append(payload)
+                    if park_id:
+                        svc.park_copies([park_id], "invalid instance")
+                    return False
+
+                self.addCleanup(state.clear_session_exclusions)
+                with mock.patch.object(client, "execute_trade_send", side_effect=reject), \
+                     mock.patch.object(client, "fetch_cloud_v2_inventory",
+                                       return_value=[{"uaid": "u-9", "ccid": "target"}]):
+                    self.assertFalse(svc.send_trade(222, "bob", ["u-9"], "DownTest1", tt))
+                self.assertEqual(len(calls), 1)
+
+    def test_copy_retry_exhausts_parked_copies_without_reducing_offer(self):
+        class CopyClient(FakeClient):
+            def iter_tradable_items(self, user_id):
+                for ccid in ("copy-a", "copy-b"):
+                    yield {"itemTarget": {"targetId": 50},
+                           "collectibleItemInstanceId": ccid, "isOnHold": False}
+
+        client = CopyClient()
+        svc, tt = self._send_ready_svc(client)
+        calls = []
+
+        def reject(payload, *args, **kwargs):
+            calls.append(payload)
+            ccid = payload["senderOffer"]["collectibleItemInstanceIds"][0]
+            svc.park_copies([ccid], "ON_HOLD")
+            return False
+
+        self.addCleanup(state.clear_session_exclusions)
+        with mock.patch.object(client, "execute_trade_send", side_effect=reject), \
+             mock.patch.object(client, "fetch_cloud_v2_inventory",
+                               return_value=[{"uaid": "u-9", "ccid": "target"}]):
+            self.assertFalse(svc.send_trade(222, "bob", ["u-9"], "DownTest1", tt))
+        self.assertEqual([p["senderOffer"]["collectibleItemInstanceIds"] for p in calls],
+                         [["copy-a"], ["copy-b"]])
+        self.assertEqual(state.load_trade_log(), [])
+
+    def test_copy_retry_rebuilds_full_quantity_without_duplicate_ids(self):
+        class ThreeCopyClient(FakeClient):
+            def iter_tradable_items(self, user_id):
+                for ccid in ("copy-a", "copy-b", "copy-c"):
+                    yield {"itemTarget": {"targetId": 50},
+                           "collectibleItemInstanceId": ccid, "isOnHold": False}
+
+        state.save_trade_groups([{
+            "name": "DownTest1", "offer": {"50": 2}, "require": {"60": 1},
+            "offer_robux": 0, "require_robux": 0}])
+        client = ThreeCopyClient()
+        svc = TradeBotService(client, CFG, log_fn=lambda m: None)
+        svc.fetch_own_inventory()
+        svc.your_user_id = 111
+        tt = svc.generate_trade_types()
+        calls = []
+
+        def send(payload, username, uid, ttype, record_sent, record_skipped,
+                 ccid_labels=None):
+            calls.append(payload)
+            if len(calls) == 1:
+                svc.park_copies(["copy-a"], "invalid instance")
+                return False
+            record_sent(uid, ttype)
+            return True
+
+        self.addCleanup(state.clear_session_exclusions)
+        with mock.patch.object(client, "execute_trade_send", side_effect=send), \
+             mock.patch.object(client, "fetch_cloud_v2_inventory",
+                               return_value=[{"uaid": "u-9", "ccid": "target"}]):
+            self.assertTrue(svc.send_trade(222, "bob", ["u-9"], "DownTest1", tt))
+        offers = [p["senderOffer"]["collectibleItemInstanceIds"] for p in calls]
+        self.assertEqual(offers[0], ["copy-a", "copy-b"])
+        self.assertEqual(len(offers[1]), 2)
+        self.assertEqual(len(set(offers[1])), 2)
+        self.assertNotIn("copy-a", offers[1])
+
+    def test_copy_retry_does_not_repeat_privacy_skip_or_after_stop(self):
+        class CopyClient(FakeClient):
+            def iter_tradable_items(self, user_id):
+                for ccid in ("copy-a", "copy-b"):
+                    yield {"itemTarget": {"targetId": 50},
+                           "collectibleItemInstanceId": ccid, "isOnHold": False}
+
+        for mode in ("privacy", "stop", "exception"):
+            with self.subTest(mode=mode):
+                client = CopyClient()
+                svc, tt = self._send_ready_svc(client)
+                calls = []
+
+                def reject(payload, username, uid, ttype, record_sent,
+                           record_skipped, ccid_labels=None):
+                    calls.append(payload)
+                    svc.park_copies(["copy-a"], "invalid instance")
+                    if mode == "privacy":
+                        record_skipped(uid, ttype)
+                    elif mode == "stop":
+                        svc._stop_event.set()
+                    elif mode == "exception":
+                        raise RuntimeError("ambiguous transport failure")
+                    return False
+
+                self.addCleanup(state.clear_session_exclusions)
+                with mock.patch.object(client, "execute_trade_send", side_effect=reject), \
+                     mock.patch.object(client, "fetch_cloud_v2_inventory",
+                                       return_value=[{"uaid": "u-9", "ccid": "target"}]):
+                    self.assertFalse(svc.send_trade(222, "bob", ["u-9"], "DownTest1", tt))
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(state.load_trade_log(), [])
+
+    def test_repeated_stale_park_report_does_not_retry_forever(self):
+        class ThreeCopyClient(FakeClient):
+            def iter_tradable_items(self, user_id):
+                for ccid in ("copy-a", "copy-b", "copy-c"):
+                    yield {"itemTarget": {"targetId": 50},
+                           "collectibleItemInstanceId": ccid, "isOnHold": False}
+
+        client = ThreeCopyClient()
+        svc, tt = self._send_ready_svc(client)
+        calls = []
+
+        def reject(payload, *args, **kwargs):
+            calls.append(payload)
+            svc.park_copies(["copy-a"], "invalid instance")
+            return False
+
+        self.addCleanup(state.clear_session_exclusions)
+        with mock.patch.object(client, "execute_trade_send", side_effect=reject), \
+             mock.patch.object(client, "fetch_cloud_v2_inventory",
+                               return_value=[{"uaid": "u-9", "ccid": "target"}]):
+            self.assertFalse(svc.send_trade(222, "bob", ["u-9"], "DownTest1", tt))
+        self.assertEqual([p["senderOffer"]["collectibleItemInstanceIds"]
+                          for p in calls], [["copy-a"], ["copy-b"]])
+
+    def test_real_error_classifier_parks_copy_then_executor_retries(self):
+        class CopyClient(FakeClient):
+            def iter_tradable_items(self, user_id):
+                for ccid in ("copy-a", "copy-b"):
+                    yield {"itemTarget": {"targetId": 50},
+                           "collectibleItemInstanceId": ccid, "isOnHold": False}
+
+        client = CopyClient()
+        svc, tt = self._send_ready_svc(client)
+        api = object.__new__(RobloxClient)
+        api.log_fn = lambda message: None
+        api.park_cb = svc.park_copies
+        calls = []
+
+        def send(payload, username, uid, ttype, record_sent, record_skipped,
+                 ccid_labels=None):
+            calls.append(payload)
+            if len(calls) == 1:
+                response = SimpleNamespace(
+                    status_code=400,
+                    json=lambda: {"errors": [{"code": 6,
+                        "message": "Invalid instances", "fieldData": ["copy-a"]}]},
+                    text="", headers={})
+                return api._handle_error_response(
+                    response, payload, username, uid, ttype,
+                    record_sent, record_skipped, ccid_labels=ccid_labels)
+            record_sent(uid, ttype)
+            return True
+
+        self.addCleanup(state.clear_session_exclusions)
+        with mock.patch.object(client, "execute_trade_send", side_effect=send), \
+             mock.patch.object(client, "fetch_cloud_v2_inventory",
+                               return_value=[{"uaid": "u-9", "ccid": "target"}]):
+            self.assertTrue(svc.send_trade(222, "bob", ["u-9"], "DownTest1", tt))
+        self.assertEqual([p["senderOffer"]["collectibleItemInstanceIds"]
+                          for p in calls], [["copy-a"], ["copy-b"]])
+
+    def test_success_after_rate_limit_retry_suppresses_group_backup(self):
+        svc, client = self._run_same_group_results(["TOO_MANY_REQUESTS", True])
+        self.assertEqual(client.sent, [("bob", "DownTest1"),
+                                      ("bob", "DownTest1")])
+        rows = svc.jobs_snapshot()["cells"][0]["trades"]
+        self.assertEqual(rows[1]["status"], "skipped")
+
+    def test_group_success_suppression_is_per_recipient(self):
+        def owners(asset_id):
+            uaid = "u-9" if asset_id == 60 else "u-10"
+            return [dict(OWNERS[0], uaid=uaid),
+                    {"user_id": 333, "username": "carl", "days_owned": 6.0,
+                     "last_online_days": 1.0, "uaid": "u-11" if asset_id == 60 else "u-12"}]
+        _, client = self._run_same_group_results([True, True], owners=owners)
+        self.assertEqual(client.sent, [("bob", "DownTest1"),
+                                      ("carl", "DownTest1")])
+
+    def test_planned_send_count_deduplicates_groups_only_when_enabled(self):
+        svc, _ = self._svc()
+        svc._cells = [
+            {"trades": [{"name": "DownTest1"}, {"name": "DownTest2"}]},
+            {"trades": [{"name": "DownTest1"}, {"name": "DownTest2"}]},
+        ]
+        self.assertEqual(svc._planned_send_count(), 2)
+        svc.only_one_trade_per_tradegroup = False
+        self.assertEqual(svc._planned_send_count(), 4)
+
+    def test_group_mode_off_allows_both_distinct_options(self):
+        svc, client = self._run_same_group_results([True, True], only_one=False)
+        self.assertEqual(client.sent, [("bob", "DownTest1"), ("bob", "DownTest2")])
+        self.assertEqual(svc.status()["trades_sent"], 2)
+
     def test_run_prunes_history_for_edited_or_deleted_groups(self):
         _seed_group()
         svc, client = self._svc()
@@ -469,20 +780,17 @@ class TestTradeBot(_StableTmpTestCase):
         svc.your_user_id = 111
         return svc, svc.generate_trade_types()
 
-    def test_success_consumes_offered_ccids(self):
-        """Sent copies leave the pool: the next candidate cannot reuse cc-1."""
+    def test_success_keeps_copy_available_for_another_recipient(self):
         svc, tt = self._send_ready_svc(FakeClient())
-        client = svc.client
-        with mock.patch.object(client, "fetch_cloud_v2_inventory",
-                               return_value=[{"uaid": "u-9", "ccid": "t-cc-1"}]):
+        with mock.patch.object(svc, "_post_trade_card"), \
+             mock.patch.object(svc.client, "fetch_cloud_v2_inventory",
+                               return_value=[{"uaid": "u-9", "ccid": "target"}]):
             self.assertTrue(svc.send_trade(222, "bob", ["u-9"], "DownTest1", tt))
-        self.assertEqual(svc.user_ccids[50], [{"ccid": "cc-2"}])
-
-        with mock.patch.object(client, "fetch_cloud_v2_inventory",
-                               return_value=[{"uaid": "u-10", "ccid": "t-cc-2"}]):
-            ok = svc.send_trade(333, "carl", ["u-10"], "DownTest1", tt)
-        self.assertFalse(ok)
-        self.assertEqual(len(client.sent), 1)
+            self.assertTrue(svc.send_trade(333, "carl", ["u-9"], "DownTest1", tt))
+        self.assertEqual(svc.client.sent, [("bob", "DownTest1"),
+                                          ("carl", "DownTest1")])
+        self.assertEqual({e["ccid"] for e in svc.user_ccids[50]}, {"cc-1", "cc-2"})
+        self.assertIn("cc-2", svc.ccid_on_hold_blacklist)
 
     def test_rejection_and_nonbool_results_preserve_ccid_pool(self):
         """False / TRADE_LIMIT / TOO_MANY_REQUESTS never remove offered copies."""
@@ -504,9 +812,8 @@ class TestTradeBot(_StableTmpTestCase):
                                        dry_run=True))
         self.assertEqual(len(svc.user_ccids[50]), 2)
 
-    def test_success_consumes_only_the_picked_ccid(self):
-        """2 free + 1 held: exactly the offered copy leaves the pool and the
-        next user's send offers the remaining free copy, never a held one."""
+    def test_success_rotates_free_copies_without_consuming_them(self):
+        """2 free + 1 held: rotate offers, retain all copies, never offer held."""
         _seed_group()
 
         class ThreeCopyClient(FakeClient):
@@ -536,19 +843,19 @@ class TestTradeBot(_StableTmpTestCase):
             self.assertTrue(svc.send_trade(222, "bob", ["u-9"], "DownTest1", tt))
         self.assertEqual(client.payloads[0]["senderOffer"]
                          ["collectibleItemInstanceIds"], ["cc-1"])
-        self.assertEqual([e["ccid"] for e in svc.user_ccids[50]],
-                         ["cc-3", "cc-2"])
+        self.assertEqual({e["ccid"] for e in svc.user_ccids[50]},
+                         {"cc-1", "cc-2", "cc-3"})
 
         with mock.patch.object(client, "fetch_cloud_v2_inventory",
                                return_value=[{"uaid": "u-10", "ccid": "t-cc-2"}]):
             self.assertTrue(svc.send_trade(333, "carl", ["u-10"], "DownTest1", tt))
         self.assertEqual(client.payloads[1]["senderOffer"]
                          ["collectibleItemInstanceIds"], ["cc-3"])
-        self.assertEqual([e["ccid"] for e in svc.user_ccids[50]], ["cc-2"])
+        self.assertEqual({e["ccid"] for e in svc.user_ccids[50]},
+                         {"cc-1", "cc-2", "cc-3"})
 
-    def test_run_file_based_cap_counts_sent_and_skipped_rows(self):
-        """sent_base counts all retained rows (2 sent + 2 skipped = cap of 4
-        consumed), while the rolling 24h ledger stays a separate count."""
+    def test_run_file_based_cap_counts_only_successful_rows(self):
+        """Historical privacy skips do not consume the successful-send cap."""
         _seed_group()
         sig = TradeBotService(FakeClient(), CFG,
                               log_fn=lambda m: None).generate_trade_types()[0]["sig"]
@@ -564,11 +871,11 @@ class TestTradeBot(_StableTmpTestCase):
         with mock.patch.object(svc, "_get_raw_item_owners", return_value=OWNERS), \
              mock.patch.object(client, "fetch_cloud_v2_inventory", side_effect=inv):
             svc.run(max_trades_sent=3)
-        self.assertEqual(client.sent, [])
+        self.assertEqual(client.sent, [("bob", "DownTest1")])
         st = svc.status()
-        self.assertEqual(st["history_sent"], 2)
+        self.assertEqual(st["history_sent"], 3)
         self.assertEqual(st["history_skipped"], 2)
-        self.assertEqual(st["trades_24h"], 0)
+        self.assertEqual(st["trades_24h"], 1)
 
     def test_stoppable_sleep_returns_early_when_stopped(self):
         # Regression: Stop was only checked between users, so configured

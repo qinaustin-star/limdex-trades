@@ -10,7 +10,9 @@ import re
 import glob
 import time
 import threading
+from copy import deepcopy
 from collections import Counter
+from decimal import Decimal, InvalidOperation
 
 from flask import Flask, g, jsonify, request, render_template, Response, make_response, send_file
 
@@ -18,17 +20,64 @@ from core import config as core_config
 from core import state
 from gate import ccid_gate
 from finders import combo_finder, drop_detection, upgrade_finder
-from core.naming import down_name
+from core.naming import down_name, source_name
+from core.trade_recipes import SOURCE_PRIORITY
 from core import imgcache
+from core.routility import RoutilityData, RoutilityUnavailable
+from core.pricing import BASES, make_snapshot, usd_eligible, wire
+from core.item_badges import build_badge_map
 from executor.trade_bot import TradeBotService
 
 _lock = threading.Lock()
 # Guards _last_gate_instances: gate_fetch rebuilds it while upgrade_generate,
 # gate_toggle and the export read it on other Flask threads.
 _gate_lock = threading.Lock()
+_routility_lock = threading.Lock()
+_routility = None
+_CATALOG_NOT_PASSED = object()
+_DETAILS_NOT_PASSED = object()
 
 
-def _queue_to_groups(entries):
+def _item_badge_snapshot(ctx, catalog=_CATALOG_NOT_PASSED,
+                         rolimons_details=_DETAILS_NOT_PASSED):
+    client = ctx["client"]
+    if rolimons_details is _DETAILS_NOT_PASSED:
+        details = (getattr(client, "rolimons_item_values", None)
+                   or getattr(client, "_details_cache", (None, {}))[1] or {})
+    else:
+        details = rolimons_details or {}
+    details_cache = getattr(client, "_details_cache", None)
+    details_at = details_cache[0] if isinstance(details_cache, tuple) and details_cache else None
+    routility_available = False
+    if catalog is _CATALOG_NOT_PASSED:
+        try:
+            catalog = _routility_service().catalog()
+        except RoutilityUnavailable:
+            catalog = None
+    if catalog:
+        routility_available = True
+        items = catalog.get("items", {})
+        fetched_at, stale = catalog.get("fetched_at"), bool(catalog.get("stale"))
+    else:
+        items, fetched_at, stale = {}, None, False
+    return {
+        "items": build_badge_map(details, items),
+        "rolimons_at": details_at,
+        "routility_at": fetched_at,
+        "routility_stale": stale,
+        "routility_available": routility_available,
+    }
+
+
+def _routility_service():
+    global _routility
+    with _routility_lock:
+        if _routility is None:
+            _routility = RoutilityData()
+        return _routility
+
+
+def _queue_to_groups(entries, pricing_context=None):
     """Bridge wizard queue -> executor trade groups (name|offer|require schema).
 
     downgrade: offer = the anchor copy, require = the received combo pieces.
@@ -37,10 +86,16 @@ def _queue_to_groups(entries):
     Duplicate combo ids are folded into quantities via Counter.
     """
     groups = []
-    for e in entries or []:
+    used_names = set()
+    for unique_number, e in enumerate(entries or [], 1):
         if not isinstance(e, dict):
             continue
         name = str(e.get("group_name") or "trade")
+        before_count = len(groups)
+        generation = e.get("generation")
+        basis = generation.get("basis") if isinstance(generation, dict) else None
+        if basis in SOURCE_PRIORITY:
+            name = source_name(name, basis, unique_number)
         p = e.get("payload")
         path = e.get("path")
         try:
@@ -73,6 +128,13 @@ def _queue_to_groups(entries):
                     "offer_robux": int(p.get("offer_robux") or 0),
                     "require_robux": int(p.get("require_robux") or 0),
                 })
+            if len(groups) > before_count:
+                if name in used_names:
+                    groups.pop()
+                    raise ValueError("duplicate execution name")
+                used_names.add(name)
+                if pricing_context is not None and isinstance(generation, dict):
+                    pricing_context[name] = {"generation": deepcopy(generation)}
         except (KeyError, TypeError, ValueError) as e:
             _log_line(f"[send] skipping malformed queue entry '{name}': {e}")
     return groups
@@ -224,9 +286,195 @@ def _safe_name(name):
 def _setup_data(data):
     """Allowlisted fields of a setup save; anything else (injected session
     ccids, hold flags, unknown keys) is dropped on write and on read."""
-    return {k: data[k] for k in ("version", "created", "assets", "combo_targets",
-                                 "combo_targets_by_item", "selected",
-                                 "ran_upgrades", "generated") if k in data}
+    legacy = ("version", "created", "assets", "combo_targets",
+              "combo_targets_by_item", "selected", "ran_upgrades", "generated")
+    version = data.get("version", 1)
+    if type(version) is not int or version < 1 or version > 6:
+        raise ValueError("unsupported setup version")
+    result = {k: data[k] for k in legacy if k in data} if version < 6 else {
+        k: data[k] for k in ("version", "created", "generated") if k in data}
+    if version < 6:
+        return result
+    from core.pricing import BASES
+
+    def ids(values):
+        if not isinstance(values, list) or any(
+                not isinstance(value, (str, int)) or not str(value).isdigit()
+                or int(value) <= 0 for value in values):
+            raise ValueError("invalid saved asset IDs")
+        return list(dict.fromkeys(str(int(value)) for value in values))
+
+    def decimals(mapping):
+        if not isinstance(mapping, dict):
+            raise ValueError("saved prices must be an object")
+        out = {}
+        for key, value in mapping.items():
+            if not str(key).isdigit() or int(key) <= 0 or not isinstance(value, str):
+                raise ValueError("invalid saved price field")
+            try:
+                amount = Decimal(value)
+            except InvalidOperation:
+                raise ValueError("invalid saved decimal") from None
+            if not amount.is_finite() or amount <= 0:
+                raise ValueError("saved prices must be positive finite decimals")
+            out[str(int(key))] = value
+        return out
+
+    for field in ("display_value_basis", "active_generation_basis"):
+        if field in data and data[field] not in BASES:
+            raise ValueError("invalid pricing basis")
+        if field in data:
+            result[field] = data[field]
+    raw_inputs = data.get("pricing_inputs", {})
+    if not isinstance(raw_inputs, dict) or set(raw_inputs) - set(BASES):
+        raise ValueError("invalid pricing inputs")
+    allowed = {"selected", "overrides", "combo_targets", "combo_targets_by_item",
+               "combo_max_item_value", "target_aims", "upgrade", "ran_upgrades"}
+    clean_inputs = {}
+    for basis, values in raw_inputs.items():
+        if not isinstance(values, dict):
+            raise ValueError("invalid basis input fields")
+        values = {key:value for key,value in values.items() if key in allowed}
+        clean = {}
+        if "selected" in values:
+            clean["selected"] = ids(values["selected"])
+        if "overrides" in values:
+            clean["overrides"] = decimals(values["overrides"])
+        for field in ("combo_targets", "combo_targets_by_item"):
+            if field in values:
+                entries = values[field]
+                if not isinstance(entries, dict):
+                    raise ValueError("invalid combo targets")
+                if field == "combo_targets":
+                    clean[field] = {k: entries[str(k)] if str(k) in entries else entries[k]
+                                    for k in entries if str(k) in ("2","3","4")}
+                    if len(clean[field]) != len(entries):
+                        raise ValueError("invalid combo target size")
+                    for raw in clean[field].values():
+                        if not isinstance(raw, str) or (raw and not re.fullmatch(r"\d+(?:\.\d+)?", raw)):
+                            raise ValueError("invalid combo target")
+                else:
+                    nested = {}
+                    for item_id, targets in entries.items():
+                        if not str(item_id).isdigit() or int(item_id) <= 0 or not isinstance(targets, dict):
+                            raise ValueError("invalid per-item combo targets")
+                        if set(targets) - {"2","3","4",2,3,4}:
+                            raise ValueError("invalid combo target size")
+                        if any(not isinstance(v, str) or (v and not re.fullmatch(r"\d+(?:\.\d+)?", v))
+                               for v in targets.values()):
+                            raise ValueError("invalid combo target")
+                        nested[str(int(item_id))] = {str(k):v for k,v in targets.items()}
+                    clean[field] = nested
+        for field in ("combo_max_item_value", "max_target_value"):
+            if field in values and values[field] is not None:
+                clean[field] = decimals({"1": values[field]})["1"]
+        if "target_aims" in values:
+            clean["target_aims"] = decimals(values["target_aims"])
+        if "upgrade" in values:
+            up = values["upgrade"]
+            if not isinstance(up, dict):
+                raise ValueError("invalid saved upgrade settings")
+            clean["upgrade"] = {key:value for key,value in up.items()
+                                 if key in {"max_target_value", "upgrade_targets", "max_item_percentage", "robux", "robux_group_amount"}}
+            if "max_target_value" in up and up["max_target_value"] is not None:
+                clean["upgrade"]["max_target_value"] = decimals({"1": up["max_target_value"]})["1"]
+            if "robux" in up and (type(up["robux"]) is not int or up["robux"] < 0):
+                raise ValueError("invalid saved Robux amount")
+            if "robux_group_amount" in up and (type(up["robux_group_amount"]) is not int
+                                                or up["robux_group_amount"] < 1):
+                raise ValueError("invalid saved Robux group size")
+            if "upgrade_targets" in up:
+                targets=up["upgrade_targets"]
+                if not isinstance(targets,dict) or set(targets)-{"3_items","4_items"}:
+                    raise ValueError("invalid upgrade targets")
+                for target in targets.values():
+                    if not isinstance(target,str) or not re.fullmatch(r"\d+(?:\.\d+)?%?(?:-\d+(?:\.\d+)?%?)?",target):
+                        raise ValueError("invalid upgrade target range")
+            if "max_item_percentage" in up:
+                try:
+                    pct=Decimal(str(up["max_item_percentage"]))
+                except InvalidOperation:
+                    raise ValueError("invalid max item percentage") from None
+                if not pct.is_finite() or pct < 0 or pct > 100:
+                    raise ValueError("invalid max item percentage")
+        if "ran_upgrades" in values:
+            if type(values["ran_upgrades"]) is not bool:
+                raise ValueError("invalid generation flag")
+            clean["ran_upgrades"] = values["ran_upgrades"]
+        clean_inputs[basis] = clean
+    if "pricing_inputs" in data:
+        result["pricing_inputs"] = clean_inputs
+    if "version" in data:
+        result["version"] = 6
+    return result
+
+
+def _validated_pricing_inputs(raw, basis):
+    if not isinstance(raw, dict):
+        raise ValueError("generation settings must be an object")
+    clean = _setup_data({"version": 6, "pricing_inputs": {basis: raw}})
+    return clean.get("pricing_inputs", {}).get(basis, {})
+
+
+def _pricing_total(prices, quantities, robux, conversion):
+    """Return an exact USD total, or None rather than an incomplete subtotal."""
+    try:
+        total = Decimal(0)
+        for item_id, quantity in quantities.items():
+            raw = prices.get(str(item_id))
+            if raw is None:
+                return None
+            price = Decimal(str(raw))
+            if not price.is_finite() or price < 0:
+                return None
+            total += price * int(quantity)
+        robux = int(robux or 0)
+        if robux:
+            if not conversion.get("enabled"):
+                return None
+            rate = Decimal(str(conversion.get("usd_per_1000", "")))
+            if not rate.is_finite() or rate <= 0:
+                return None
+            total += Decimal(robux) * rate / Decimal(1000)
+        return format(total, "f")
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+
+
+def _attach_runtime_pricing(context_by_name, groups, display_basis,
+                            source_prices, usd_prices, conversion):
+    """Add one send-start market snapshot without editing executable groups."""
+    out = deepcopy(context_by_name)
+    usd_available = any(value is not None for value in usd_prices.values())
+    for group in groups:
+        name = group["name"]
+        context = out.setdefault(name, {})
+        offer, require = group.get("offer", {}), group.get("require", {})
+        if display_basis == "routility_usd":
+            display_prices = usd_prices
+            offer_display = _pricing_total(display_prices, offer, group.get("offer_robux"), conversion)
+            require_display = _pricing_total(display_prices, require, group.get("require_robux"), conversion)
+        else:
+            display_prices = source_prices
+            offer_display = _pricing_total(display_prices, offer, 0, {})
+            require_display = _pricing_total(display_prices, require, 0, {})
+        offer_usd = _pricing_total(usd_prices, offer, group.get("offer_robux"), conversion)
+        require_usd = _pricing_total(usd_prices, require, group.get("require_robux"), conversion)
+        context.update({
+            "display_basis": display_basis,
+            "display_unit": "usd" if display_basis == "routility_usd" else "value",
+            "display_source": {"rolimons_value":"Rolimons Value",
+                               "routility_value":"Routility Value",
+                               "routility_usd":"Routility USD"}.get(display_basis, "Value"),
+            "offer_display_value": offer_display,
+            "request_display_value": require_display,
+            "usd_available": usd_available or display_basis == "routility_usd",
+            "offer_usd": offer_usd,
+            "request_usd": require_usd,
+            "usd_complete": offer_usd is not None and require_usd is not None,
+            "conversion": deepcopy(conversion),
+        })
+    return out
 
 
 _CALLBACK_HOSTS = ("127.0.0.1", "localhost", "[::1]")
@@ -367,12 +615,14 @@ def create_app(*, warm_context=False):
                     f"{(time.perf_counter() - t0) * 1000:.0f}ms")
         except Exception as e:
             return jsonify({"error": f"fetch failed: {e}"}), 502
+        badge_snapshot = _item_badge_snapshot(ctx)
         # on-hold copies start hard-excluded (clock badge on the card) unless
         # the user explicitly re-included them by un-Xing earlier this session
         for inst in instances:
             if inst["is_on_hold"] and inst["ccid"] not in state.session_hold_included:
                 state.session_hard_ccids.add(inst["ccid"])
         for inst in instances:
+            inst["badges"] = list(badge_snapshot["items"].get(str(inst.get("asset_id")), []))
             # held copies start excluded from UPGRADE generation too, unless
             # explicitly re-included by un-Xing earlier this session
             inst["upgrade_excluded"] = (
@@ -409,17 +659,51 @@ def create_app(*, warm_context=False):
                     state.session_upgrade_hold_included.add(ccid)
         return jsonify({"ok": True})
 
+    @app.get("/api/pricing/catalog")
+    def pricing_catalog():
+        try:
+            service = _routility_service()
+            catalog = service.catalog()
+            badge_snapshot = _item_badge_snapshot(_build_context(), catalog)
+            rows = {}
+            for item_id, row in catalog["items"].items():
+                rows[item_id] = {
+                    **row,
+                    "usd_eligible": usd_eligible(row),
+                }
+            return jsonify(wire({"items": rows, "fetched_at": catalog["fetched_at"],
+                                 "stale": catalog["stale"],
+                                 "catalog_revision": catalog["revision"],
+                                 "item_badges": badge_snapshot["items"],
+                                 "rolimons_at": badge_snapshot["rolimons_at"],
+                                 "routility_at": badge_snapshot["routility_at"],
+                                 "routility_stale": badge_snapshot["routility_stale"],
+                                 "routility_available": badge_snapshot["routility_available"]}))
+        except RoutilityUnavailable as exc:
+            return jsonify({"error": str(exc)}), 503
+
     # ---- finders ----
     @app.post("/api/combo/generate")
     def combo_generate():
-        body = request.get_json()
+        body = request.get_json(silent=True) or {}
+        basis = body.get("basis", "rolimons_value")
+        if basis not in BASES:
+            return jsonify({"error": "invalid pricing basis"}), 400
+        try:
+            generation_settings = _validated_pricing_inputs(
+                body.get("generation_settings", {}), basis)
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
         anchor_id = body.get("anchor_asset_id")
         if not anchor_id:
             return jsonify({"error": "no anchor item selected"}), 400
-        anchor_id = int(anchor_id)
+        try:
+            anchor_id = int(anchor_id)
+        except (TypeError, ValueError):
+            return jsonify({"error": "invalid anchor item"}), 400
         ctx = _build_context()
         details = ctx["client"].fetch_rolimons_item_details() or {}
-        if not details:
+        if not details and basis == "rolimons_value":
             return jsonify({"error": ctx["client"].get_rolimons_fetch_error()
                             or "Rolimons fetch failed - try again"}), 502
         cfg_combo = ctx["cfg"].get("finders", {}).get("combo", {})
@@ -435,12 +719,65 @@ def create_app(*, warm_context=False):
             if exclude_bundles else [])
         cache = getattr(client, "_details_cache", None)
         generation = {"itemdetails_fetched_at": cache[0] if cache else None,
-                      "drop_detection": {}}
-        dd = ctx["cfg"].get("drop_detection") or cfg_combo.get("drop_detection") or {}
-        filtered = drop_detection.apply_drop_detection(
-            items=pool, dd_config=dd,
-            already_blacklisted=set(cfg_combo.get("blacklisted_ids") or []),
-            status=generation["drop_detection"])
+                      "drop_detection": {}, "basis": basis,
+                      "unit": "usd" if basis == "routility_usd" else "value"}
+        catalog = None
+        snapshot = None
+        if basis != "rolimons_value":
+            try:
+                service = _routility_service()
+                catalog = service.catalog(for_generation=True)
+                snapshot = make_snapshot(
+                    basis, {}, catalog,
+                    ctx["cfg"].get("pricing", {}).get("robux_conversion", {}),
+                    now=time.time())
+            except RoutilityUnavailable as exc:
+                return jsonify({"error": str(exc)}), 503
+            generation["pricing"] = {
+                "basis": basis, "unit": snapshot["unit"],
+                "catalog_at": snapshot["catalog_at"],
+                "classification_source": snapshot["classification_source"],
+                "catalog_revision": snapshot["catalog_revision"],
+                "catalog_at": snapshot["catalog_at"],
+                "conversion": snapshot["conversion"],
+                "input_overrides": dict(generation_settings.get("overrides", {}) or {}),
+                "targets": dict(body.get("targets") or {}),
+                "combo_max_item_value": generation_settings.get("combo_max_item_value"),
+            }
+            for raw_id, raw_value in (generation_settings.get("overrides", {}) or {}).items():
+                try:
+                    value = Decimal(str(raw_value))
+                    if not value.is_finite() or value <= 0:
+                        raise ValueError
+                    item_id = str(int(raw_id))
+                    if item_id not in snapshot["prices"]:
+                        raise ValueError
+                    snapshot["prices"][item_id] = value
+                except (TypeError, ValueError, InvalidOperation):
+                    return jsonify({"error": "invalid source price override"}), 400
+
+        dd = (ctx["cfg"].get("routility_drop_detection") or {}) if basis == "routility_value" else (
+            ctx["cfg"].get("drop_detection") or cfg_combo.get("drop_detection") or {})
+        value_tiers = None
+        if basis == "routility_value" and catalog:
+            value_tiers = sorted({
+                int(Decimal(str(row["value"]))) for row in catalog["items"].values()
+                if row.get("value") is not None
+                and Decimal(str(row["value"])).is_finite()
+                and Decimal(str(row["value"])) == Decimal(str(row["value"])).to_integral_value()
+            })
+        dd_args = {"items": pool, "dd_config": dd,
+                   "already_blacklisted": set(cfg_combo.get("blacklisted_ids") or []),
+                   "status": generation["drop_detection"]}
+        if value_tiers is not None:
+            dd_args["value_tiers"] = value_tiers
+            detector_items={item_id:{**row,"value":snapshot["prices"].get(str(item_id),row.get("value"))}
+                            for item_id,row in pool.items()}
+            dd_args["items"]=detector_items
+            detected=drop_detection.apply_drop_detection(**dd_args)
+            filtered={item_id:pool[item_id] for item_id in detected if item_id in pool}
+        else:
+            filtered = drop_detection.apply_drop_detection(**dd_args)
         client.last_gen_drops = sorted(
             pool[k]["name"] for k in set(pool) - set(filtered) if k in pool)
         pool = filtered
@@ -450,23 +787,48 @@ def create_app(*, warm_context=False):
         # include_unassigned_demand is set.
         meta = {v["id"]: v for v in pool.values()}
         include_unassigned = bool(cfg_combo.get("include_unassigned_demand", False))
-        items = [
-            {"id": v["id"], "name": v["name"], "acronym": v.get("acronym") or "",
-             "value_typed": v["value"], "is_bundle": bool(v.get("is_bundle"))}
-            for v in pool.values()
-            if v.get("is_valued")
-            and (include_unassigned or v.get("demand", -1) != -1)
-        ]
+        if basis == "rolimons_value":
+            items = [
+                {"id": v["id"], "name": v["name"], "acronym": v.get("acronym") or "",
+                 "value_typed": v["value"], "is_bundle": bool(v.get("is_bundle"))}
+                for v in pool.values()
+                if v.get("is_valued")
+                and (include_unassigned or v.get("demand", -1) != -1)
+            ]
+        else:
+            items = []
+            for item_id, price in snapshot["prices"].items():
+                value = pool.get(int(item_id)) or {}
+                demand = value.get("demand", -1)
+                if not include_unassigned and demand == -1:
+                    continue
+                items.append({
+                    "id": int(item_id),
+                    "name": value.get("name") or catalog["items"][item_id].get("name") or f"ID:{item_id}",
+                    "acronym": value.get("acronym") or catalog["items"][item_id].get("acr") or "",
+                    "value_typed": price,
+                    "is_bundle": bool(value.get("is_bundle")),
+                })
         if not items:
-            return jsonify({"error": "Rolimons returned no valued items"}), 502
+            return jsonify({"error": "no eligible items for this pricing basis"}), 502
         targets_raw = body.get("targets") or {}
         targets = {}
         for size in (2, 3, 4):
             raw = str(targets_raw.get(str(size), "")).strip()
-            targets[size] = int(raw) if raw.isdigit() else None
+            if basis == "rolimons_value":
+                targets[size] = int(raw) if raw.isdigit() else None
+            else:
+                try:
+                    target = Decimal(raw) if raw else None
+                    if target is not None and (not target.is_finite() or target <= 0):
+                        raise ValueError
+                    targets[size] = target
+                except (InvalidOperation, ValueError):
+                    return jsonify({"error": "invalid combo target"}), 400
         # Safety net: a numeric value saved as text (e.g. "70000") must never
         # reach the finder - int > str raises TypeError and kills generation.
-        max_item_value = cfg_combo.get("max_item_value")
+        max_item_value = (generation_settings.get("combo_max_item_value")
+                         if basis != "rolimons_value" else cfg_combo.get("max_item_value"))
         if isinstance(max_item_value, str) and max_item_value.strip().isdigit():
             max_item_value = int(max_item_value.strip())
         raw_results = combo_finder.generate_combos(
@@ -486,7 +848,11 @@ def create_app(*, warm_context=False):
                              and entry[3] >= 0) else None
         if a_val is None:
             a_val = entry[2] if (len(entry) > 2 and isinstance(entry[2], int)
-                                 and entry[2] >= 0) else None
+                                  and entry[2] >= 0) else None
+        if basis != "rolimons_value":
+            a_val = snapshot["prices"].get(str(anchor_id))
+            if a_val is None:
+                return jsonify({"error": "anchor has no eligible price for this basis"}), 400
         a_rap = entry[2] if (len(entry) > 2 and isinstance(entry[2], int)
                              and entry[2] >= 0) else None
         anchor_is_rap_only = len(entry) > 3 and entry[3] == -1
@@ -501,6 +867,12 @@ def create_app(*, warm_context=False):
             # Same spread convention as upgrades: positive % = combo exceeds
             # the anchor (i.e. you are overpaying by that % on your item).
             overpay = ((total - a_val) / a_val) if (a_val is not None and a_val > 0 and total > 0) else None
+            result_generation=dict(generation)
+            if snapshot:
+                effective_ids={str(anchor_id),*(str(i) for i in r["item_ids"])}
+                result_generation["pricing"]={**generation["pricing"],
+                    "effective_prices":{item_id:snapshot["prices"][item_id]
+                                        for item_id in effective_ids if item_id in snapshot["prices"]}}
             results.append({
                 "group_name": down_name({"name": a_name, "acronym": a_acr}, rank_offset),
                 "size": r["size"],
@@ -515,14 +887,14 @@ def create_app(*, warm_context=False):
                 "give_rap": a_rap,
                 "get_rap": sum(raps),
                 "avg_demand": round(sum(demands) / len(demands)) if demands else -1,
-                "generation": generation,
+                "generation": result_generation,
             })
         dd_status = generation["drop_detection"]
         dd_err = (dd_status.get("reason")
                   if dd_status.get("state") in ("failed", "incomplete")
                   else None)
-        return jsonify({"results": results, "drop_detection_error": dd_err,
-                        "generation": generation})
+        return jsonify(wire({"results": results, "drop_detection_error": dd_err,
+                             "generation": generation}))
 
     # ---- catalog search (custom-trade popup: item picker) ----
     def _catalog_pool():
@@ -531,9 +903,10 @@ def create_app(*, warm_context=False):
         values = getattr(client, "rolimons_item_values", None)
         if not values:
             values = client.fetch_rolimons_item_details()
-        return upgrade_finder.build_rolimons_pool(values, exclude_bundles=False)
+        return upgrade_finder.build_rolimons_pool(values, exclude_bundles=False,
+                                                 bundle_ids=getattr(client, 'bundle_ids', set()))
 
-    def _catalog_row(pool, images, item_id):
+    def _catalog_row(pool, images, item_id, item_badges=None):
         info = pool.get(item_id) or {}
         return {
             "id": item_id,
@@ -542,6 +915,7 @@ def create_app(*, warm_context=False):
             "value": info.get("value") or 0,
             "rap": info.get("rap") or 0,
             "image_url": ccid_gate.image_url(images.get(str(item_id))),
+            "badges": list((item_badges or {}).get(str(item_id), [])),
         }
 
     def _catalog_fill_images(rows, images):
@@ -554,7 +928,7 @@ def create_app(*, warm_context=False):
             return
         try:
             client = _build_context()["client"]
-            got = client.fetch_thumbnails(missing) or {}
+            got = client.fetch_thumbnails(missing, bundle_ids=getattr(client, 'bundle_ids', set())) or {}
         except Exception:
             return
         added = False
@@ -582,17 +956,18 @@ def create_app(*, warm_context=False):
         except Exception as e:
             return jsonify({"error": f"catalog unavailable ({e})"}), 502
         images = ccid_gate._load_images_cache()
+        badge_snapshot = _item_badge_snapshot(_build_context())
         rows = []
         for item_id, info in pool.items():
             name = str(info.get("name") or "")
             acr = str(info.get("acronym") or "")
             if q and q not in name.lower() and q not in acr.lower() and q not in str(item_id):
                 continue
-            rows.append(_catalog_row(pool, images, item_id))
+            rows.append(_catalog_row(pool, images, item_id, badge_snapshot["items"]))
             if len(rows) >= limit:
                 break
         _catalog_fill_images(rows, images)
-        return jsonify({"rows": rows})
+        return jsonify({"rows": rows, "item_badges": badge_snapshot["items"]})
 
     @app.post("/api/catalog/lookup")
     def catalog_lookup():
@@ -602,42 +977,111 @@ def create_app(*, warm_context=False):
         except Exception as e:
             return jsonify({"error": f"catalog unavailable ({e})"}), 502
         images = ccid_gate._load_images_cache()
+        badge_snapshot = _item_badge_snapshot(_build_context())
         rows = []
         for raw in body.get("ids") or []:
             try:
                 iid = int(raw)
             except (TypeError, ValueError):
                 continue
-            rows.append(_catalog_row(pool, images, iid))
+            rows.append(_catalog_row(pool, images, iid, badge_snapshot["items"]))
         _catalog_fill_images(rows, images)
         return jsonify({"rows": rows})
 
     @app.post("/api/upgrade/generate")
     def upgrade_generate():
-        body = request.get_json()
+        body = request.get_json(silent=True) or {}
+        basis = body.get("basis", "rolimons_value")
+        if basis not in BASES:
+            return jsonify({"error": "invalid pricing basis"}), 400
         try:
             user_id = int(body["user_id"])
         except (KeyError, TypeError, ValueError):
             return jsonify({"error": "user_id must be an integer"}), 400
         ctx = _build_context()
         ucfg = dict(ctx["cfg"]["finders"]["upgrade"])
-        # drop detection is a shared top-level block now (legacy finder-level kept as fallback)
-        ucfg["drop_detection"] = (ctx["cfg"].get("drop_detection")
-                                  or ucfg.get("drop_detection") or {})
+        settings = body.get("generation_settings") or ctx["cfg"].get("pricing", {}).get(
+            "basis_inputs", {}).get(basis, {})
+        try:
+            settings = _validated_pricing_inputs(settings, basis)
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+        if isinstance(settings, dict) and isinstance(settings.get("upgrade"), dict):
+            ucfg.update(settings["upgrade"])
+        catalog = snapshot = None
+        if basis != "rolimons_value":
+            try:
+                service = _routility_service()
+                catalog = service.catalog(for_generation=True)
+                conversion = ctx["cfg"].get("pricing", {}).get("robux_conversion", {})
+                if basis == "routility_usd" and not conversion.get("enabled", False) \
+                        and int(ucfg.get("robux") or 0) > 0:
+                    return jsonify({"error": "Robux conversion is disabled"}), 400
+                snapshot = make_snapshot(
+                    basis, {}, catalog, conversion, now=time.time())
+                overrides = body.get("value_overrides", settings.get("overrides", {})) or {}
+                for raw_id, raw_price in overrides.items():
+                    price = Decimal(str(raw_price))
+                    if not price.is_finite() or price <= 0:
+                        raise ValueError("invalid source price override")
+                    item_id = str(int(raw_id))
+                    if item_id not in snapshot["prices"]:
+                        raise ValueError("override item is not eligible for this basis")
+                    snapshot["prices"][item_id] = price
+                ucfg["max_target_value"] = settings.get("max_target_value")
+                ucfg["drop_detection"] = (ctx["cfg"].get("routility_drop_detection", {})
+                                          if basis == "routility_value" else {})
+            except RoutilityUnavailable as exc:
+                return jsonify({"error": str(exc)}), 503
+            except (TypeError, ValueError, InvalidOperation) as exc:
+                return jsonify({"error": f"invalid generation settings: {exc}"}), 400
+        else:
+            ucfg["drop_detection"] = (ctx["cfg"].get("drop_detection")
+                                      or ucfg.get("drop_detection") or {})
         # explicit upgrade exclusions PLUS held copies not explicitly re-included
         held = {i["ccid"] for i in _gate_snapshot() if i.get("is_on_hold")}
         excluded = (set(state.session_upgrade_ccids)
                     | (held - state.session_upgrade_hold_included))
-        generation = {}
-        results = upgrade_finder.generate_upgrades(
-            ctx["client"], ucfg, user_id, excluded_ccids=excluded,
-            value_overrides=body.get("value_overrides"), generation=generation)
+        generation = {"basis": basis, "unit": "usd" if basis == "routility_usd" else "value"}
+        if snapshot:
+            generation["pricing"] = {
+                "basis": basis, "unit": snapshot["unit"],
+                "catalog_at": snapshot["catalog_at"],
+                "classification_source": snapshot["classification_source"],
+                "catalog_revision": snapshot["catalog_revision"],
+                "catalog_at": snapshot["catalog_at"],
+                "conversion": snapshot["conversion"],
+                "input_overrides": dict(overrides),
+                "target_aims": dict(settings.get("target_aims", {})),
+                "upgrade_settings": dict(settings.get("upgrade", {})),
+            }
+        finder_kwargs = {
+            "excluded_ccids": excluded,
+            "value_overrides": (body.get("value_overrides") if basis == "rolimons_value"
+                                else settings.get("overrides", {})),
+            "generation": generation,
+        }
+        if basis != "rolimons_value":
+            finder_kwargs.update(basis=basis, pricing_snapshot=snapshot,
+                                 target_aims=settings.get("target_aims", {}),
+                                 routility_items=(catalog or {}).get("items", {}))
+        results = upgrade_finder.generate_upgrades(ctx["client"], ucfg, user_id,
+                                                   **finder_kwargs)
+        if snapshot:
+            for result in results:
+                item_ids={str(i) for i in result.get("give_ids", [])}
+                item_ids.add(str(result.get("get_id")))
+                result_generation=deepcopy(generation)
+                result_generation["pricing"]["effective_prices"]={
+                    item_id:snapshot["prices"][item_id] for item_id in item_ids
+                    if item_id in snapshot["prices"]}
+                result["generation"]=result_generation
         dd_status = generation.get("drop_detection") or {}
         dd_err = (dd_status.get("reason")
                   if dd_status.get("state") in ("failed", "incomplete")
                   else None)
-        return jsonify({"results": results, "drop_detection_error": dd_err,
-                        "generation": generation})
+        return jsonify(wire({"results": results, "drop_detection_error": dd_err,
+                             "generation": generation}))
 
     # ---- temporary debug export: everything the filters/exclusions removed ----
     def _build_export_text():
@@ -645,6 +1089,7 @@ def create_app(*, warm_context=False):
         cfg = ctx["cfg"]
         client = ctx["client"]
         details = client.fetch_rolimons_item_details() or {}
+        badge_snapshot = _item_badge_snapshot(ctx)
         by_ccid = {i["ccid"]: i for i in _gate_snapshot()}
         asset_from_ccid = getattr(ctx.get("bot"), "_ccid_asset", None) or {}
 
@@ -763,6 +1208,7 @@ def create_app(*, warm_context=False):
         groups = {g["name"]: g for g in state.load_trade_groups()}
         client = ctx["client"]
         details = client.fetch_rolimons_item_details() or {}
+        badge_snapshot = _item_badge_snapshot(ctx, rolimons_details=details)
         try:
             with open(state.store_path("item_names_cache.json"), encoding="utf-8") as fh:
                 names_cache = json.load(fh)
@@ -787,6 +1233,7 @@ def create_app(*, warm_context=False):
                     "value": raw_value,
                     "effective_value": (rap if raw_value == -1 else raw_value),
                     "is_rap_only": (raw_value == -1),
+                    "badges": list(badge_snapshot["items"].get(aid, [])),
                 })
             return rows
 
@@ -807,8 +1254,8 @@ def create_app(*, warm_context=False):
                 req_robux = g.get("require_robux")
                 if req_robux is None:
                     req_robux = g.get("required_robux") or 0
-                offer_val = sum((r["effective_value"] or 0) * r["qty"] for r in offer) + offer_robux
-                req_val = (sum((r["effective_value"] or 0) * r["qty"] for r in req) + req_robux)
+                offer_val = sum((r["value"] or 0) * r["qty"] for r in offer) + offer_robux
+                req_val = (sum((r["value"] or 0) * r["qty"] for r in req) + req_robux)
                 u["trades"].append({
                     "type": tname,
                     "offer": offer, "required": req,
@@ -817,22 +1264,33 @@ def create_app(*, warm_context=False):
                     "offer_value": offer_val,
                     "required_value": req_val,
                     "profit": req_val - offer_val,
+                    "pricing": deepcopy(getattr(bot, "_pricing_context_by_group", {}).get(tname)),
                 })
-        return jsonify({"preview": users})
+        return jsonify({"preview": users, "item_badges": badge_snapshot["items"]})
 
     # ---- queue ----
     @app.get("/api/queue")
     def queue_list():
-        return jsonify({"queue": state.load_queue()})
+        return jsonify(state.queue_snapshot())
 
     @app.post("/api/queue")
     def queue_replace():
-        body = request.get_json()
-        entries = body.get("queue")
+        body = request.get_json(silent=True) or {}
+        entries = body.get("contributions", body.get("queue"))
         if not isinstance(entries, list):
-            return jsonify({"error": "queue must be a list"}), 400
-        state.save_queue(entries)
-        return jsonify({"ok": True})
+            return jsonify({"error": "queue contributions must be a list"}), 400
+        if "revision" in body and type(body["revision"]) is not int:
+            return jsonify({"error": "revision must be an integer"}), 400
+        if "contributions" not in body:
+            state.save_queue(entries)
+            return jsonify({"ok": True})
+        try:
+            snapshot = state.replace_queue_contributions(entries, body.get("revision"))
+        except (TypeError, ValueError, KeyError) as exc:
+            return jsonify({"error": f"invalid queue recipe: {exc}"}), 400
+        if snapshot is None:
+            return jsonify({"error": "queue changed; reload before staging"}), 409
+        return jsonify({"ok": True, **snapshot})
 
     # ---- send control ----
 
@@ -846,8 +1304,56 @@ def create_app(*, warm_context=False):
             # otherwise both pass and the loser eats an uncaught RuntimeError
             if bot.status()["running"]:
                 return jsonify({"error": "already running"}), 409
-            groups = _queue_to_groups(state.load_queue())
+            queue_entries = state.load_queue()
+            pricing_context = {}
+            groups = _queue_to_groups(queue_entries, pricing_context)
             state.save_trade_groups(groups)
+            pricing_cfg = ctx["cfg"].get("pricing", {}) or {}
+            display_basis = pricing_cfg.get("display_value_basis", "rolimons_value")
+            conversion = pricing_cfg.get("robux_conversion", {}) or {}
+            source_prices, usd_prices = {}, {}
+            client = ctx["client"]
+            item_ids = {str(item_id) for group in groups
+                        for side in (group.get("offer", {}), group.get("require", {}))
+                        for item_id in side}
+            try:
+                details = client.fetch_rolimons_item_details() or {}
+                for item_id in item_ids:
+                    row = details.get(item_id) or []
+                    raw = row[3] if len(row) > 3 else None
+                    rap = row[2] if len(row) > 2 else None
+                    if isinstance(raw, (int, float)) and raw >= 0:
+                        source_prices[item_id] = str(raw)
+                    elif isinstance(rap, (int, float)) and rap >= 0:
+                        source_prices[item_id] = str(rap)
+            except Exception:
+                pass
+            catalog = None
+            try:
+                catalog = _routility_service().catalog()
+                rows = catalog.get("items", {})
+                if display_basis == "routility_value":
+                    source_prices = {item_id: str(rows[item_id]["value"])
+                                     for item_id in item_ids
+                                     if item_id in rows and rows[item_id].get("value") is not None}
+                usd_prices = {item_id: str(rows[item_id]["usd"])
+                              for item_id in item_ids
+                              if item_id in rows and usd_eligible(rows[item_id])}
+            except RoutilityUnavailable:
+                pass
+            badge_snapshot = _item_badge_snapshot(ctx, catalog)
+            pricing_context = _attach_runtime_pricing(
+                pricing_context, groups, display_basis, source_prices,
+                usd_prices, conversion)
+            for group in groups:
+                ids = set(group.get("offer", {})) | set(group.get("require", {}))
+                pricing_context[group["name"]]["item_badges"] = {
+                    str(item_id): list(badge_snapshot["items"].get(str(item_id), []))
+                    for item_id in ids
+                }
+            setter = getattr(bot, "set_pricing_context", None)
+            if setter:
+                setter(pricing_context)
         _log_line(f"[send] queued {len(groups)} trade group(s) from the wizard queue")
         # Warn-only sanity scan: UAID-shaped ids (>1e12) are usually instance
         # ids, not catalog item ids, and poison owner-gathering. Never auto-
@@ -926,7 +1432,10 @@ def create_app(*, warm_context=False):
             return jsonify({"error": "save not found"}), 404
         if not isinstance(data, dict):
             return jsonify({"error": "save not found"}), 404
-        filtered = _setup_data(data)
+        try:
+            filtered = _setup_data(data)
+        except ValueError:
+            return jsonify({"error": "unsupported or invalid save"}), 422
         if filtered != data:
             filtered["compatibility_notice"] = (
                 "Unsupported legacy setup fields were ignored. "
@@ -942,7 +1451,10 @@ def create_app(*, warm_context=False):
             return jsonify({"error": "name and data required"}), 400
         d = state.store_path("saves")
         os.makedirs(d, exist_ok=True)
-        data = _setup_data(data)
+        try:
+            data = _setup_data(data)
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
         data.setdefault("version", 1)
         with open(os.path.join(d, name + ".json"), "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)

@@ -48,7 +48,7 @@ let pendingAsset = null;
 let comboView = false;
 let comboTargets = {2:"",3:"",4:""};
 let comboTargetsByItem = {};
-const state = {inv:[], results:[]};
+const state = {inv:[], results:[], itemBadgeMap:{}};
 
 let invInputCache = null;
 class El {
@@ -98,7 +98,7 @@ const document = {
 const window = {addEventListener(){}};
 '''
 
-FUNCTIONS = ["esc", "fmt", "renderSteps", "revealActiveStep", "renderInv",
+FUNCTIONS = ["esc", "fmt", "displayValue", "itemBadgesFor", "renderSteps", "revealActiveStep", "renderInv",
              "overrideSync", "toggleSel", "clearTargets", "closeTargets",
              "showTargets", "comboFor", "renderRobuxHint"]
 
@@ -157,6 +157,7 @@ const scenarios = {
     toggleSel("A", card);
     closeTargets();
     const afterLeft = state.inv.every(i => i.selected);
+    for(const i of state.inv) i.selected = true;
     comboFor("A");
     closeTargets();
     return {afterLeft, afterRight:state.inv.every(i => i.selected),
@@ -193,6 +194,12 @@ class WizardJsTest(unittest.TestCase):
         fd, path = tempfile.mkstemp(suffix=".js")
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(PREAMBLE)
+            module = os.path.abspath(os.path.join(HERE, "..", "webui", "static", "pricing-state.js"))
+            badges = os.path.abspath(os.path.join(HERE, "..", "webui", "static", "item-badges.js"))
+            fh.write("\nconst PricingState=require(%s); const PRICING_BASES=%s;\n" %
+                     (json.dumps(module), json.dumps(["rolimons_value", "routility_value", "routility_usd"])))
+            fh.write("const ItemBadges=require(%s);\n" % json.dumps(badges))
+            fh.write("state.pricing=PricingState.create(); state.comboBasis='rolimons_value'; state.upgradeBasis='rolimons_value';\n")
             for n in FUNCTIONS:
                 fh.write(_fn(src, n) + "\n")
             fh.write(SCENARIOS)
@@ -221,8 +228,8 @@ class WizardJsTest(unittest.TestCase):
             self.assertIn("readonly", tag(r))
             self.assertIn("disabled", tag(r))
         for r in (0, 2, 3, 4):
-            self.assertTrue(rows[r]["hint"], "dup row %d missing 'Shared override'" % r)
-            self.assertIn('title="Shared override - edit the first included copy"', tag(r))
+            self.assertFalse(rows[r]["hint"], "duplicate override wording should stay out of the table")
+            self.assertNotIn('title=', tag(r))
             self.assertIn('class="val', tag(r))
             self.assertIn("data-asset=", tag(r))
         self.assertFalse(rows[1]["hint"])
@@ -235,26 +242,27 @@ class WizardJsTest(unittest.TestCase):
         self.assertEqual(["777", "777", "777"], res["values"])
         self.assertEqual(["777", "777", "777"], res["typed"])
 
+    def test_shared_override_caption_is_removed(self):
+        self.assertNotIn('Shared override', _read(TEMPLATE))
+
     def test_left_click_opens_targets_with_item_context(self):
         res = self.run_scenario("select_left")
-        self.assertEqual([True, True], res["selected"])
-        self.assertTrue(res["cardSel"])
+        self.assertEqual([False, False], res["selected"])
+        self.assertFalse(res["cardSel"])
         self.assertTrue(res["open"])
-        self.assertEqual("Combo totals - <img src=x>", res["title"])
-        self.assertEqual("Value: - | RAP: 500", res["ctx"])
+        self.assertEqual("", res["ctx"])
         self.assertEqual("A", res["pending"])
 
     def test_right_click_reopens_targets_with_same_context(self):
         res = self.run_scenario("select_right")
         self.assertTrue(res["open"])
-        self.assertEqual("Combo totals - <b>Weird</b>", res["title"])
-        self.assertEqual("Value: 900 | RAP: 250", res["ctx"])
+        self.assertEqual("", res["ctx"])
         self.assertEqual("10", res["t2"])
         self.assertTrue(res["comboView"])
 
-    def test_cancel_keeps_the_selection_on_both_paths(self):
+    def test_cancel_preserves_prior_selection_on_both_paths(self):
         res = self.run_scenario("cancel_keeps")
-        self.assertTrue(res["afterLeft"])
+        self.assertFalse(res["afterLeft"])
         self.assertTrue(res["afterRight"])
         self.assertFalse(res["open"])
         self.assertIsNone(res["pending"])
@@ -333,11 +341,12 @@ class WizardUxStaticTest(unittest.TestCase):
             self.assertIn("color:var(--on-fill)", re.search(sel, self.css).group(1))
 
     def test_target_modal_is_labelled_not_static(self):
-        self.assertIn('aria-labelledby="targetTitle" aria-describedby="targetContext"',
-                      self.t)
+        self.assertIn('aria-labelledby="targetTitle"', self.t)
         self.assertIn('<h3 id="targetTitle">Combo totals</h3>', self.t)
-        self.assertIn('<div class="hint" id="targetContext"></div>', self.t)
-        self.assertNotIn('aria-label="Combo totals"', self.t)
+        self.assertNotIn('targetContext', self.t)
+        for fid in ('t2', 't3', 't4'):
+            self.assertRegex(self.t, r'<label for="%s">%s-item combo total</label>' %
+                             (fid, fid[1]))
 
     def test_robux_hint_wiring(self):
         self.assertIn('<div class="hint" id="upRobuxHint" role="status"></div>', self.t)
@@ -354,7 +363,8 @@ class WizardUxStaticTest(unittest.TestCase):
         self.assertNotIn("opacity:.55", body)
         self.assertNotIn("One override per item", body)
         self.assertIn("readonly", body)
-        self.assertIn("Shared override", body)
+        self.assertNotIn("Shared override", body)
+        self.assertIn('aria-label="${esc(i.name)} override value"', body)
 
 
 if __name__ == "__main__":

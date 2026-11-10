@@ -1,0 +1,200 @@
+"""Behavioral checks for the downgrade target popup's commit boundary."""
+import subprocess
+import unittest
+
+from tests.test_wizard_ux import NODE, PREAMBLE, _fn, _script
+
+FUNCTIONS = (
+    "esc", "fmt", "displayValue", "displayUsd", "itemBadgesFor", "toggleSel", "itemGroups", "cardHTML", "renderCards", "renderInv",
+    "clearTargets", "closeTargets", "showTargets", "comboFor", "runCombo",
+    "noteCombo", "countNames", "pctStr", "downgradeDetail", "autoGenerate",
+)
+SUPPORT = r'''
+const PricingState=require('./webui/static/pricing-state.js');
+const ItemBadges=require('./webui/static/item-badges.js');
+const PRICING_BASES=['rolimons_value','routility_value','routility_usd'];
+let contributionSeq=0;
+const assert=require('node:assert/strict');
+const img=x=>x;
+let invError=false, genBusy=false, acceptOdd=true, responseResults=[];
+const requests=[], toastMessages=[];
+function toast(msg){toastMessages.push(msg);}
+function setGenBusy(b){ $('comboGenBtn').disabled=b; }
+async function askOk(){ return acceptOdd; }
+async function fetch(url,options){
+  requests.push({url,body:JSON.parse(options.body)});
+  return {ok:true,json:async()=>({results:responseResults})};
+}
+function maybeDropWarn(){}
+function generationSummary(){ return ''; }
+function renderReview(){}
+function show(){}
+async function runUpgrade(){ throw Error('Unexpected upgrade generation'); }
+function setup(selected=false){
+  state.pricing=PricingState.create(); state.comboBasis='rolimons_value'; state.upgradeBasis='rolimons_value';
+  state.inv=[{idx:0,asset_id:'50',name:'A',acronym:'',selected,value:100,rap:90,
+    ccid:'a',serial_number:1,value_typed:'',image_url:'',is_on_hold:false,
+    upgrade_excluded:false,hard_excluded:false}];
+  state.results=[];
+  state.wantUpgrades=false;
+  comboTargets={2:'',3:'',4:''};
+  comboTargetsByItem={};
+  requests.length=0; toastMessages.length=0; responseResults=[];
+  $('comboNote').textContent='';
+  return new El('card');
+}
+'''
+
+
+@unittest.skipUnless(NODE, "Node required")
+class WizardSelectionTest(unittest.TestCase):
+    def assert_js(self, scenario):
+        source = _script()
+        helpers = "\n".join(_fn(source, name) for name in FUNCTIONS)
+        driver = (PREAMBLE + helpers + SUPPORT
+                  + "\n(async()=>{" + scenario
+                  + "\n})().catch(e=>{console.error(e);process.exitCode=1;});")
+        out = subprocess.run([NODE, "-e", driver], capture_output=True,
+                             text=True, timeout=30)
+        self.assertEqual(out.returncode, 0, out.stderr)
+
+    def test_inventory_cards_and_table_use_current_badge_snapshot(self):
+        self.assert_js(r'''
+const card=setup();
+state.inv[0].badges=['rare'];
+state.itemBadgeMap={'50':['projected','hyped','hoarded','ultra-rare']};
+assert.equal((cardHTML(state.inv[0],'noop()').match(/data-badge=/g)||[]).length,4);
+state.itemBadgeMap={'50':[]};
+assert.equal((cardHTML(state.inv[0],'noop()').match(/data-badge=/g)||[]).length,0);
+state.itemBadgeMap={};
+renderInv();
+assert($('invBody').innerHTML.includes('data-badge="rare"'));
+''')
+
+    def test_open_and_cancel_do_not_commit_selection(self):
+        self.assert_js(r'''
+const card=setup();
+toggleSel('50',card);
+assert.equal(pendingAsset,'50');
+assert.equal($('targetModal').classList.contains('open'),true);
+assert.equal(state.inv[0].selected,false);
+assert.equal(card.classList.contains('selected'),false);
+closeTargets();
+assert.equal(state.inv[0].selected,false);
+assert.equal($('comboNote').textContent,'');
+''')
+
+    def test_all_whitespace_targets_do_nothing(self):
+        self.assert_js(r'''
+const card=setup();
+toggleSel('50',card);
+$('t2').value=' '; $('t3').value='\t'; $('t4').value='\n';
+const before=JSON.stringify({results:state.results,targets:comboTargetsByItem,
+  global:comboTargets,note:$('comboNote').textContent});
+await runCombo();
+assert.equal(requests.length,0);
+assert.equal(state.inv[0].selected,false);
+assert.equal(JSON.stringify({results:state.results,targets:comboTargetsByItem,
+  global:comboTargets,note:$('comboNote').textContent}),before);
+assert.equal($('targetModal').classList.contains('open'),true);
+''')
+
+    def test_blank_edit_preserves_existing_selection_results_and_targets(self):
+        self.assert_js(r'''
+const card=setup(true);
+const old={path:'downgrade',base_id:50,group_name:'DownA1',detail:'old',payload:{}};
+state.results=[old];
+comboTargetsByItem['50']={2:'100',3:'',4:''};
+comboTargets={2:'100',3:'',4:''};
+$('comboNote').textContent='Existing generated trades';
+comboFor('50');
+clearTargets();
+await runCombo();
+assert.equal(requests.length,0);
+assert.equal(state.inv[0].selected,true);
+assert.deepEqual(state.results,[old]);
+assert.deepEqual(comboTargetsByItem['50'],{2:'100',3:'',4:''});
+assert.deepEqual(comboTargets,{2:'100',3:'',4:''});
+assert.equal($('comboNote').textContent,'Existing generated trades');
+closeTargets();
+assert.equal(state.inv[0].selected,true);
+assert.deepEqual(state.results,[old]);
+''')
+
+    def test_invalid_or_declined_targets_do_not_commit(self):
+        self.assert_js(r'''
+const card=setup();
+toggleSel('50',card);
+$('t2').value='abc';
+await runCombo();
+assert.equal(requests.length,0);
+assert.equal(state.inv[0].selected,false);
+assert.deepEqual(comboTargetsByItem,{});
+$('t2').value='200'; $('t3').value='100'; acceptOdd=false;
+await runCombo();
+assert.equal(requests.length,0);
+assert.equal(state.inv[0].selected,false);
+assert.deepEqual(comboTargetsByItem,{});
+assert.equal($('targetModal').classList.contains('open'),true);
+''')
+
+    def test_valid_generation_commits_selection_and_targets(self):
+        self.assert_js(r'''
+const card=setup();
+responseResults=[{base_id:50,base_name:'A',group_name:'DownA1',item_ids:[60,61],
+  item_names:['B','C'],size:2,total_value:100,anchor_value:100,overpay_pct:0,
+  avg_demand:2,give_rap:90,get_rap:80}];
+toggleSel('50',card);
+$('t2').value='100'; $('t3').value=''; $('t4').value='';
+await runCombo();
+assert.equal(requests.length,1);
+assert.equal(requests[0].url,'/api/combo/generate');
+assert.deepEqual(requests[0].body.anchor_asset_id,'50');
+assert.deepEqual(requests[0].body.targets,{2:'100',3:'',4:''});
+assert.equal(requests[0].body.basis,'rolimons_value');
+assert.deepEqual(requests[0].body.generation_settings.overrides,{});
+assert.equal(state.inv[0].selected,true);
+assert.deepEqual(comboTargetsByItem['50'],{2:'100',3:'',4:''});
+assert.equal($('targetModal').classList.contains('open'),false);
+assert.equal(state.results.length,1);
+''')
+
+    def test_real_empty_result_reports_no_combos(self):
+        self.assert_js(r'''
+const card=setup();
+responseResults=[];
+toggleSel('50',card);
+$('t2').value='100';
+await runCombo();
+assert.equal(requests.length,1);
+assert.match($('comboNote').textContent,/No combos/);
+''')
+
+    def test_deselect_removes_results_without_false_empty_message(self):
+        self.assert_js(r'''
+const card=setup(true);
+card.classList.add('selected');
+state.results=[{path:'downgrade',base_id:50}];
+toggleSel('50',card);
+assert.equal(state.inv[0].selected,false);
+assert.equal(card.classList.contains('selected'),false);
+assert.equal(state.results.length,0);
+assert.equal($('comboNote').textContent,'');
+''')
+
+    def test_save_regeneration_skips_blank_targets_without_mutating_results(self):
+        self.assert_js(r'''
+setup(true);
+const old={path:'downgrade',base_id:50,detail:'saved result'};
+state.results=[old];
+comboTargetsByItem['50']={2:' ',3:'',4:''};
+await autoGenerate();
+assert.equal(requests.length,0);
+assert.equal(state.inv[0].selected,true);
+assert.deepEqual(state.results,[old]);
+assert.equal($('comboNote').textContent,'');
+''')
+
+
+if __name__ == "__main__":
+    unittest.main()

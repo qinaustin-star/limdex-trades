@@ -1,0 +1,155 @@
+"""Pure exact-decimal pricing helpers shared by generators and previews."""
+
+from copy import deepcopy
+from decimal import Decimal, InvalidOperation
+
+
+BASES = ("rolimons_value", "routility_value", "routility_usd")
+
+
+def money(raw, *, allow_zero=False):
+    if isinstance(raw, bool) or raw is None or raw == "":
+        raise ValueError("money must be a finite decimal")
+    try:
+        amount = raw if isinstance(raw, Decimal) else Decimal(str(raw))
+    except (InvalidOperation, ValueError):
+        raise ValueError("money must be a finite decimal") from None
+    if not amount.is_finite() or amount < 0 or (amount == 0 and not allow_zero):
+        raise ValueError("money must be positive and finite")
+    return amount
+
+
+def usd_eligible(row):
+    if not isinstance(row, dict) or row.get("priceBasis") != "usd":
+        return False
+    try:
+        money(row.get("usd"))
+        return True
+    except ValueError:
+        return False
+
+
+def normalize_basis_inputs(cfg, basis):
+    if basis not in BASES:
+        raise ValueError("unknown pricing basis")
+    pricing = cfg.get("pricing", {}) if isinstance(cfg, dict) else {}
+    saved = pricing.get("basis_inputs", {}).get(basis, {})
+    defaults = {
+        "overrides": {}, "combo_targets": {}, "combo_targets_by_item": {},
+        "selected": [], "combo_max_item_value": None, "upgrade": {},
+        "ran_upgrades": False,
+    }
+    if basis == "rolimons_value":
+        upgrade_cfg = cfg.get("finders", {}).get("upgrade", {})
+        defaults["upgrade"] = deepcopy(upgrade_cfg)
+    result = deepcopy(defaults)
+    if isinstance(saved, dict):
+        for key in result:
+            if key in saved:
+                result[key] = deepcopy(saved[key])
+    if basis != "rolimons_value":
+        result["upgrade"].pop("max_target_value", None)
+        result["upgrade"].setdefault("max_target_value", None)
+    return result
+
+
+def _price_map(basis, rolimons_pool, catalog):
+    if basis == "rolimons_value":
+        result = {}
+        for item_id, value in (rolimons_pool or {}).items():
+            try:
+                amount = money(value)
+                if amount == amount.to_integral_value():
+                    result[str(item_id)] = amount
+            except ValueError:
+                continue
+        return result
+    items = (catalog or {}).get("items", {})
+    if basis == "routility_value":
+        field = "value"
+        eligible = items
+    elif basis == "routility_usd":
+        field = "usd"
+        eligible = {
+            item_id: row for item_id, row in items.items()
+            if usd_eligible(row)
+        }
+    else:
+        raise ValueError("unknown pricing basis")
+    result = {}
+    for item_id, row in eligible.items():
+        try:
+            amount = money(row.get(field))
+            if basis == "routility_value" and amount != amount.to_integral_value():
+                continue
+            result[str(item_id)] = amount
+        except (ValueError, AttributeError):
+            continue
+    return result
+
+
+def make_snapshot(basis, rolimons_pool, catalog, conversion, *, now):
+    return {
+        "basis": basis,
+        "unit": "usd" if basis == "routility_usd" else "value",
+        "prices": _price_map(basis, rolimons_pool, catalog),
+        "classification_source": ("routility_public_items.priceBasis"
+                                   if basis == "routility_usd" else None),
+        "catalog_revision": (catalog or {}).get("revision"),
+        "catalog_at": (catalog or {}).get("fetched_at"),
+        "conversion": deepcopy(conversion or {}),
+        "created_at": now,
+    }
+
+
+def robux_amount(amount, snapshot):
+    if type(amount) is not int or amount < 0:
+        raise ValueError("actual Robux must be a nonnegative integer")
+    if snapshot.get("unit") != "usd":
+        return Decimal(amount)
+    conversion = snapshot.get("conversion", {})
+    if not conversion.get("enabled"):
+        if amount:
+            raise ValueError("Robux conversion is disabled")
+        return Decimal(0)
+    rate = money(conversion.get("usd_per_1000"))
+    return Decimal(amount) * (rate / Decimal(1000))
+
+
+def side_estimate(counts, actual_robux, snapshot):
+    if type(actual_robux) is not int or actual_robux < 0:
+        raise ValueError("actual Robux must be a nonnegative integer")
+    missing = []
+    total = Decimal(0)
+    for item_id, quantity in counts.items():
+        if type(quantity) is not int or quantity < 1:
+            raise ValueError("item quantities must be positive integers")
+        price = snapshot.get("prices", {}).get(str(item_id))
+        if price is None:
+            missing.append(str(item_id))
+        else:
+            total += money(price, allow_zero=True) * quantity
+    robux_unpriced = False
+    try:
+        total += robux_amount(actual_robux, snapshot)
+    except ValueError:
+        robux_unpriced = True
+    complete = not missing and not robux_unpriced
+    return {
+        "amount": format(total, "f") if complete else None,
+        "complete": complete,
+        "missing_ids": sorted(missing),
+        "robux_unpriced": robux_unpriced,
+    }
+
+
+def wire(value):
+    if isinstance(value, Decimal):
+        return format(value, "f")
+    if isinstance(value, dict):
+        return {key: wire(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set, frozenset)):
+        if isinstance(value, (set, frozenset)):
+            value = sorted(value)
+        return [wire(item) for item in value]
+    return value

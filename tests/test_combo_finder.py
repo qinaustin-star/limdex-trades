@@ -1,6 +1,7 @@
 r'''Tests for finders.combo_finder (typed-value rework, plan todo 5).'''
 
 import unittest
+from decimal import Decimal
 
 from finders.combo_finder import generate_combos
 
@@ -33,6 +34,12 @@ class TestGenerateCombos(unittest.TestCase):
         out = generate_combos(self.items, {2: 30, 3: None, 4: None})
         self.assertTrue(out)
         self.assertTrue(all(r["size"] == 2 for r in out))
+
+    def test_decimal_combo_is_exact(self):
+        items = [item(1, "A", Decimal("0.10")), item(2, "B", Decimal("0.20"))]
+        self.assertEqual([r["item_ids"] for r in generate_combos(
+            items, {2: Decimal("0.30")})], [[1, 2]])
+        self.assertEqual(generate_combos(items, {2: Decimal("0.3001")}), [])
 
     def test_blank_item_values_excluded_entirely(self):
         items = [item(1, "Alpha", 10), item(9, "NoValue", None)]

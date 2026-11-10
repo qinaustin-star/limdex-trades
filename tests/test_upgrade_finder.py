@@ -4,6 +4,7 @@ import os
 import tempfile
 import shutil
 import unittest
+from decimal import Decimal
 from unittest import mock
 
 from finders import upgrade_finder as uf
@@ -203,6 +204,27 @@ class TestFinderCore(unittest.TestCase):
         self.assertEqual(r["give_ids"], [1, 1, 2])
         self.assertEqual(r["get_name"], "Zeta")
         self.assertEqual(r["robux_added"], 100)
+
+    def test_usd_upgrade_converts_robux_without_float_math(self):
+        pool = {
+            1: {"id": 1, "name": "A", "acronym": "A", "value": Decimal("0.10"),
+                "rap": 1000, "demand": 1, "is_valued": True, "is_bundle": False},
+            2: {"id": 2, "name": "B", "acronym": "B", "value": Decimal("0.10"),
+                "rap": 1000, "demand": 1, "is_valued": True, "is_bundle": False},
+            3: {"id": 3, "name": "C", "acronym": "C", "value": Decimal("0.10"),
+                "rap": 1000, "demand": 1, "is_valued": True, "is_bundle": False},
+            4: {"id": 4, "name": "D", "acronym": "D", "value": Decimal("0.60"),
+                "rap": 1000, "demand": 1, "is_valued": True, "is_bundle": False},
+        }
+        cfg = _cfg(robux=100, robux_group_amount=100,
+                   upgrade_targets={"3_items": "0%"})
+        f = uf._Finder(cfg, pool, [1, 2, 3], {}, {}, basis="routility_usd",
+                       pricing_snapshot={"conversion": {"enabled": True,
+                                                        "usd_per_1000": "3"}})
+        f.rebuild_sorted_targets()
+        f.find_upgrades()
+        self.assertEqual(f.best_upgrades[4]["robux_added"], 100)
+        self.assertEqual(f.best_upgrades[4]["give_value"], Decimal("0.600"))
 
 
 class TestScanInventory(StableTmpTestCase):

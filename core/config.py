@@ -69,6 +69,17 @@ _DEFAULTS = {
         "max_value_threshold": 100000,
         "price_ranges": {"0-5000": 50, "5001-20000": 100, "20001-100000": 200},
     },
+    "routility_drop_detection": {
+        "enabled": False,
+        "drop_whitelist": [],
+        "max_value_threshold": 100000,
+        "price_ranges": {"0-5000": 50, "5001-20000": 100, "20001-100000": 200},
+    },
+    "pricing": {
+        "display_value_basis": "rolimons_value",
+        "robux_conversion": {"enabled": True, "usd_per_1000": "3"},
+        "basis_inputs": {},
+    },
     "finders": {
         "combo": {
             "blacklisted_ids": [],

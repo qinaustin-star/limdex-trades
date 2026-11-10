@@ -1,0 +1,110 @@
+"""Disposable localhost-only fixture for item badge screenshots."""
+from flask import Flask, jsonify, render_template
+
+
+ROOT = __import__("pathlib").Path(__file__).resolve().parents[1]
+app = Flask(__name__, template_folder=str(ROOT / "webui" / "templates"),
+            static_folder=str(ROOT / "webui" / "static"))
+FULL = ["projected", "hyped", "hoarded", "ultra-rare"]
+ITEMS = {
+    "101": {"name": "A deliberately long fixture item name that should wrap safely",
+            "projected": True, "hyped": True, "hoarded": True, "ultra": True},
+    "202": {"name": "Rare only", "rare": True},
+    "303": {"name": "Fixture bundle", "rare": True},
+    "404": {"name": "No flags", "priceBasis": "usd", "usd": 1.25},
+}
+
+
+def _rows():
+    return [{"asset_id": asset, "name": meta["name"], "acronym": "FX",
+             "rap": 1000, "value": 1200, "ccid": f"fixture-{asset}-{n}",
+             "serial_number": n, "is_on_hold": asset == "101" and n == 2,
+             "image_url": "/static/item-badges/rare.png", "badges": FULL if asset == "101" else
+             (["rare"] if asset in ("202", "303") else [])}
+            for asset, meta in ITEMS.items() for n in range(1, 3 if asset == "101" else 2)]
+
+
+@app.get("/")
+def index():
+    return render_template("index.html")
+
+
+@app.get("/api/config")
+def config():
+    return jsonify({"app": {"user_id": "77", "theme": "dark"},
+                    "pricing": {"display_value_basis": "rolimons_value",
+                                "robux_conversion": {"enabled": False}}})
+
+
+@app.post("/api/config")
+def config_update():
+    return jsonify({"ok": True})
+
+
+@app.get("/api/gate")
+def gate():
+    return jsonify({"instances": _rows()})
+
+
+@app.get("/api/pricing/catalog")
+def pricing_catalog():
+    return jsonify({"items": {}, "item_badges": {
+        "101": FULL, "202": ["rare"], "303": ["rare"], "404": []},
+        "routility_at": 100, "routility_available": True})
+
+
+@app.get("/api/catalog/search")
+def catalog_search():
+    return jsonify({"item_badges": {"101": FULL, "202": ["rare"], "303": ["rare"],
+                                     "404": []},
+                    "rows": [{"id": "101", "name": ITEMS["101"]["name"],
+                              "value": 1200, "rap": 1000,
+                              "image_url": "/static/item-badges/rare.png", "badges": FULL},
+                             {"id": "202", "name": "Rare only", "value": 500,
+                              "rap": 400, "image_url": "/static/item-badges/rare.png",
+                              "badges": ["rare"]}]})
+
+
+@app.post("/api/catalog/lookup")
+def catalog_lookup():
+    return jsonify({"rows": []})
+
+
+@app.get("/api/users/preview")
+def users_preview():
+    return jsonify({"item_badges": {"101": FULL, "202": ["rare"], "303": ["rare"],
+                                     "404": []},
+                    "preview": [{"user_id": 8, "username": "Fixture", "rank": 1,
+                                  "oldest_days": 4, "trades": [{"type": "Fixture",
+                                  "offer": [{"id": "101", "name": ITEMS["101"]["name"],
+                                             "qty": 1, "value": 1200, "image": "",
+                                             "badges": FULL}],
+                                  "required": [{"id": "202", "name": "Rare only", "qty": 1,
+                                                "value": 500, "image": "", "badges": ["rare"]}],
+                                  "offering_robux": 100, "required_robux": 0}]}]})
+
+
+@app.get("/api/queue")
+def queue():
+    return jsonify({"queue": []})
+
+
+@app.get("/api/send/status")
+@app.get("/api/send/jobs")
+@app.get("/api/send/log")
+def send_readonly():
+    return jsonify({"phase": "idle", "cells": [], "entries": [], "preview": []})
+
+
+@app.post("/api/send/start")
+def reject_send():
+    return jsonify({"error": "offline fixture never sends trades"}), 403
+
+
+@app.route("/api/<path:_path>", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
+def reject_unimplemented(_path):
+    return jsonify({"error": "offline fixture route not implemented"}), 403
+
+
+if __name__ == "__main__":
+    app.run(host="127.0.0.1", port=58321, threaded=True, use_reloader=False)

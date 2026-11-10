@@ -15,8 +15,9 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATE = os.path.join(HERE, "..", "webui", "templates", "index.html")
 
-_JS_FUNCS = ["esc", "fmt", "fmtNum", "countNames", "pctStr", "giveSourceLabel",
-             "downgradeDetail", "upgradeDetail", "qtyVal", "uitemsHtml"]
+_JS_FUNCS = ["esc", "fmt", "fmtNum", "displayValue", "countNames", "pctStr",
+             "downgradeDetail", "upgradeDetail", "qtyVal", "itemBadgesFor",
+             "reviewBadgeLine", "uitemsHtml"]
 
 
 def _html():
@@ -49,35 +50,41 @@ def _extract_fn(html, name):
 
 
 class TestStaticLabels(unittest.TestCase):
-    def test_effective_value_labels_and_inventory_mapping(self):
+    def test_inventory_uses_normal_value(self):
         html = _html()
-        self.assertIn("Effective Value", html)
-        self.assertIn("RAP-only", html)
-        self.assertIn("effective_value:i.effective_value", html)
-        self.assertIn("is_rap_only:!!i.is_rap_only", html)
+        self.assertIn('<th>Value</th>', html)
+        self.assertNotIn('Effective Value', html)
+        self.assertIn('${fmt(displayValue(i))}', html)
+        self.assertIn('${fmt(displayValue(first))}', html)
+        self.assertIn('<td>${fmt(displayValue(i))}</td>', html)
+        self.assertNotIn('effective_value:i.effective_value', html)
 
     def test_review_rap_labels_are_sided(self):
         html = _html()
         self.assertIn("Give RAP:", html)
         self.assertIn("Get RAP:", html)
 
-    def test_aim_and_override_provenance_labels(self):
+    def test_review_omits_pricing_provenance_and_aim_details(self):
         html = _html()
-        self.assertIn("Target aim (target_values.txt)", html)
-        self.assertIn("Adjusted aim", html)
-        self.assertIn("Aim window", html)
-        self.assertIn("Aim deviation", html)
-        self.assertIn("Market overpay", html)
-        self.assertIn("custom_values.txt", html)
+        for text in ("Target aim (target_values.txt)", "Adjusted aim", "Aim window",
+                     "Aim deviation", "Market overpay", "custom_values.txt",
+                     "RAP-only"):
+            self.assertNotIn(text, html)
+        self.assertIn("function upgradeDetail", html)
+        self.assertIn("Give RAP:", html)
+        self.assertIn("Get RAP:", html)
 
-    def test_step2_blank_override_hint_is_truthful(self):
+    def test_override_and_combo_fields_have_no_extra_captions(self):
         html = _html()
-        self.assertIn("custom_values.txt when present", html)
-        self.assertNotIn("blank = real Rolimons value", html)
+        self.assertNotIn("(blank = skip)", html)
+        self.assertNotIn("Shared override", html)
+        self.assertIn('<th>Override value</th>', html)
 
-    def test_users_preview_sums_effective_not_raw(self):
+    def test_users_preview_sums_raw_values(self):
         html = _html()
-        self.assertIn("i.effective_value", html)
+        qty = _extract_fn(html, "qtyVal")
+        self.assertIn("Number(i.value)", qty)
+        self.assertNotIn("effective_value", qty)
 
 
 @unittest.skipUnless(shutil.which("node"), "node not installed")
@@ -87,13 +94,21 @@ class TestRenderedHelpers(unittest.TestCase):
     def test_rendered_detail_and_preview_strings(self):
         html = _html()
         src = "\n".join(_extract_fn(html, n) for n in _JS_FUNCS)
-        driver = src + r"""
+        badges = os.path.abspath(os.path.join(HERE, "..", "webui", "static", "item-badges.js"))
+        driver = "const ItemBadges=require(%r);\n" % badges + src + r"""
 const assert = require("assert");
+const state={itemBadgeMap:{"101":["projected"],"303":["hyped"]},inv:[{asset_id:"101",name:"Flagged"}]};
+let customCache={"303":{id:"303",name:"Custom flag"}};
+function img(x){return x;}
+
+assert.strictEqual(displayValue({value:-1,rap:500}), 500);
+assert.strictEqual(displayValue({value:100,rap:500}), 100);
+assert.strictEqual(displayValue({value:-1}), -1);
 
 const d = downgradeDetail({base_name:"Beta", anchor_value:90,
   anchor_is_rap_only:true, item_names:["Alpha","Gamma"], total_value:350,
   overpay_pct:(350-90)/90, avg_demand:2, give_rap:90, get_rap:150});
-assert.match(d, /Give: Beta \(90 RAP-only\)/);
+assert.match(d, /Give: Beta \(90\)/);
 assert.match(d, /Give RAP: 90/);
 assert.match(d, /Get RAP: 150/);
 const d2 = downgradeDetail({base_name:"A", anchor_value:null,
@@ -115,34 +130,39 @@ assert.strictEqual(
   ufxt.give_value);
 const u = upgradeDetail(ufxt);
 assert.match(u, /Give: Alpha x 2, Beta, Robux 100 \(30,100\)/);
-assert.match(u, /Alpha x2 @11,000 \(UI override\)/);
-assert.match(u, /Beta @8,000 \(custom_values\.txt\)/);
 assert.match(u, /Get: Zeta \(28,400\)/);
-assert.match(u, /Target aim \(target_values\.txt\): 28,400/);
-assert.match(u, /Adjusted aim: 30,104/);
-assert.match(u, /Aim window: 29,802\.96\S*30,405\.04/);
-assert.match(u, /Aim deviation: -0\.01%/);
-assert.match(u, /Market overpay: 5\.99%/);
+assert.match(u, /Overpay: -0\.01%/);
 assert.match(u, /Give RAP: 26,000/);
 assert.match(u, /Get RAP: 26,000/);
+for (const extra of ["UI override", "custom_values.txt", "Target aim", "Aim window",
+                     "Adjusted aim", "Market overpay", "RAP-only", "@11,000"])
+  assert(!u.includes(extra), extra);
 
 const o = upgradeDetail({give_names:["A"], robux_added:0, give_value:30000,
   get_name:"RapTgt", get_value:25000, get_is_rap_only:true, give_pricing:[],
   target_aim:null, adjusted_target_aim:null, target_window:null,
   overpay_pct:0.2, market_overpay_pct:0.2,
   avg_demand:2, give_rap:10, get_rap:20});
-assert.match(o, /Market overpay: 20\.00%/);
-assert.match(o, /Get: RapTgt \(25,000 RAP-only\)/);
-assert(!/Target aim/.test(o));
-assert(!/Aim deviation/.test(o));
+assert.match(o, /Overpay: 20\.00%/);
+assert.match(o, /Get: RapTgt \(25,000\)/);
+assert(!/Target aim|Aim deviation|Market overpay|RAP-only/.test(o));
 
 assert.strictEqual(qtyVal([{value:-1, effective_value:500, qty:2},
-                          {value:100, effective_value:100, qty:1}], 10), 1110);
-const ui = uitemsHtml([{id:"60", name:"RapOnly", qty:2, value:-1,
-                        effective_value:500, is_rap_only:true, image:""}], 0);
+                          {value:100, effective_value:100, qty:1}], 10), 108);
+assert.strictEqual(qtyVal([{value:null,effective_value:500,qty:2}],10),10);
+const ui = uitemsHtml([{id:"60", name:"Unvalued", qty:2, value:-1,
+                        rap:500, effective_value:999, is_rap_only:true, image:""}], 0);
 assert.match(ui, /500/);
-assert.match(ui, /\(RAP-only\)/);
-assert(!/-1/.test(ui));
+assert(!ui.includes("-1"));
+assert(!ui.includes("999"));
+assert(!ui.includes("RAP-only"));
+const flagged=reviewBadgeLine({path:"custom",payload:{offer:{101:2,303:1},require:{202:1}}});
+assert(flagged.includes("Flagged") && flagged.includes("Custom flag"));
+assert(!flagged.includes("ID:202") && (flagged.match(/data-badge=/g)||[]).length===2);
+const down=reviewBadgeLine({path:"downgrade",payload:{anchor_asset_id:101,item_ids:[101,303]}});
+assert.equal((down.match(/data-badge=/g)||[]).length,2);
+const up=reviewBadgeLine({path:"upgrade",payload:{give_ids:[101,101],get_id:303}});
+assert.equal((up.match(/data-badge=/g)||[]).length,2);
 console.log("node review-label checks OK");
 """
         fd, js_path = tempfile.mkstemp(suffix=".js", prefix="ua_labels_")

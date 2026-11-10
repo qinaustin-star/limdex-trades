@@ -128,14 +128,21 @@
     #customModal .offcell { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:12px; }
     #customModal .offcell h4 { margin:0 0 8px; text-align:center; font-size:14px; }
     #customModal .slots { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
-    #customModal .slot { position:relative; aspect-ratio:1/1; background:var(--sunken); border:1px solid var(--border); border-radius:8px; overflow:hidden; display:flex; align-items:center; justify-content:center; cursor:pointer; }
+    #customModal .slot { position:relative; min-width:0; background:var(--sunken); border:1px solid var(--border); border-radius:8px; overflow:visible; display:flex; flex-direction:column; cursor:pointer; }
+    #customModal .slot-art { position:relative; width:100%; aspect-ratio:1/1; overflow:hidden; display:flex; align-items:center; justify-content:center; }
     #customModal .slot.empty { border-style:dashed; cursor:default; }
     #customModal .slot.empty span { color:var(--muted); font-size:20px; }
-    #customModal .slot img { width:100%; height:100%; object-fit:contain; }
+    #customModal .slot.empty .pp { opacity:0; transition:opacity .12s; }
+    #customModal .slot.empty:hover .pp, #customModal .slot.empty:focus-visible .pp { opacity:1; }
+    #customModal .slot-art > img { width:100%; height:100%; object-fit:contain; }
+    #customModal .slot-remove {position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.65);color:white;font-size:40px;opacity:0;pointer-events:none}
+    #customModal .slot:hover .slot-remove,#customModal .slot:focus-visible .slot-remove{opacity:1}
+    #customModal .slot:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+    @media (hover:none){ #customModal .slot-remove{inset:auto 4px 4px auto;width:28px;height:28px;border-radius:50%;font-size:24px;opacity:1}}
     /* An expired Roblox thumbnail url 403s. The item grids hide their img
        until onload so they fall back to the placeholder already; the trade
        slots did not, and showed a broken-image box instead. */
-    #customModal .slot img.imgfail { display:none; }
+    #customModal .slot-art > img.imgfail { display:none; }
     #customModal .slot:has(img.imgfail)::after { content:"?"; color:var(--muted); font-size:20px; }
     #customModal .slot .rx { position:absolute; top:2px; right:2px; width:20px; height:20px; border-radius:50%; background:rgba(0,0,0,.6); color:#fff; border:none; font-size:12px; cursor:pointer; line-height:1; }
     #customModal .totals { display:flex; gap:16px; justify-content:center; margin-top:8px; font-size:13px; color:var(--muted); }
@@ -197,6 +204,8 @@
     .ph { font-size:34px; color:var(--muted); }
     .cbadge { position:absolute; top:6px; left:6px; font-size:12px; line-height:1; font-family:inherit; filter:none; background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:var(--radius-xs); padding:1px 5px; pointer-events:none; }
     .cbadge.hold { left:auto; right:6px; }
+    .hold-icon { width:11px; height:11px; object-fit:contain; vertical-align:-1px; }
+    .cimg .cbadge img.hold-icon { display:inline-block; }
     .iclock { width:11px; height:11px; margin-left:2px; vertical-align:-1px; }
     .iclock circle, .iclock path { stroke:var(--text); stroke-width:2.2; fill:none; stroke-linecap:round; }
     .card.allheld { opacity:.5; }
@@ -211,6 +220,16 @@
 .xbtn { width:34px; padding:2px 0; text-align:center; line-height:1.2; display:inline-flex; align-items:center; justify-content:center; }
 tr.row-excluded td { opacity:.4; }
     .cbody { padding:9px 10px 10px; }
+    .item-badges { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:6px; min-width:0; max-width:100%; box-sizing:border-box; overflow:visible; }
+    .item-badge { display:inline-flex; flex:0 0 24px; width:24px; height:24px; align-items:center; justify-content:center; box-sizing:border-box; }
+    .item-badges .item-badge img { display:block; width:18px; height:18px; object-fit:contain; filter:none; opacity:1; }
+    .item-badge-status { display:flex; align-items:center; gap:4px; padding:3px 6px; color:var(--muted); font-size:11px; }
+    .item-badge-status img.hold-icon { width:16px; height:16px; object-fit:contain; }
+    .robux-icon { width:16px; height:16px; object-fit:contain; vertical-align:-3px; }
+    .review-item-badges { flex:1 1 100%; padding:0 0 3px 34px; }
+    .uitem { min-width:0; }
+    .uitem .item-badges { padding:2px 0 0; }
+    @media(max-width:560px){ #customModal .slots { grid-template-columns:repeat(2,minmax(0,1fr)); } }
     .cname { font-size:var(--fs-base); font-weight:var(--fw-semibold); color:var(--text); line-height:1.3; margin-bottom:var(--space-2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     .crow { display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:3px; }
     .crow span { font-family:var(--mono); font-size:var(--fs-xs); color:var(--muted); text-transform:uppercase; letter-spacing:.06em; white-space:nowrap; }
@@ -370,6 +389,18 @@ tr.row-excluded td { opacity:.4; }
     .state { text-align:center; padding:var(--space-8) var(--space-4); color:var(--muted); }
     .state .state-title { font-size:var(--fs-base); font-weight:var(--fw-semibold); color:var(--text); margin-bottom:var(--space-1); }
     .state .state-msg { font-size:var(--fs-sm); margin-bottom:var(--space-4); }
+    .source-icon { width:16px; height:16px; object-fit:contain; vertical-align:-3px; margin-right:4px; }
+    #displayBasis .source-icon { width:18px; height:18px; margin:0; }
+    .clear-menu { position:relative; }
+    .clear-menu > summary { list-style:none; cursor:pointer; }
+    .clear-menu > summary::-webkit-details-marker { display:none; }
+    .clear-menu-options { position:absolute; z-index:20; top:100%; left:0; min-width:190px; padding:5px;
+      border:1px solid var(--border); border-radius:8px; background:var(--card); box-shadow:var(--shadow-3); }
+    .clear-menu-options button { display:flex; align-items:center; width:100%; gap:5px; padding:7px 9px; border:0;
+      border-radius:6px; color:var(--text); background:transparent; text-align:left; cursor:pointer; }
+    .clear-menu-options button:hover,.clear-menu-options button:focus-visible { background:var(--card-hover); outline:2px solid var(--accent); }
+    .spin-source { animation:sourceSpin 420ms ease-out; }
+    @keyframes sourceSpin { to { transform:rotate(360deg); } }
     @media (prefers-reduced-motion: reduce) {
       *,*::before,*::after { animation-duration:.01ms !important; animation-iteration-count:1 !important;
         transition-duration:.01ms !important; scroll-behavior:auto !important; }
@@ -380,14 +411,14 @@ tr.row-excluded td { opacity:.4; }
 <header>
   <h1>Unified App</h1>
   <div class="steps" id="steps"></div>
-  <button class="btn btn-ghost" onclick="openSaveModal()" title="Save current item values as a named setup"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg> Save</button>
-  <button class="btn btn-ghost" onclick="openLoadModal()" title="Load a saved setup"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg> Load</button>
-  <button class="btn btn-ghost" onclick="openSettings()" title="Edit config"><svg class="ico" viewBox="0 0 24 24" style="vertical-align:-2px"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg> Settings</button>
-  <button class="btn btn-ghost" id="themeBtn" onclick="cycleTheme()" title="Theme: Dark"><span id="themeLbl">Dark</span></button>
+  <button class="btn btn-ghost" onclick="openSaveModal()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg> Save</button>
+  <button class="btn btn-ghost" onclick="openLoadModal()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg> Load</button>
+  <button class="btn btn-ghost" onclick="openSettings()"><svg class="ico" viewBox="0 0 24 24" style="vertical-align:-2px"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg> Settings</button>
+  <button class="btn btn-ghost" id="themeBtn" onclick="cycleTheme()"><span id="themeLbl">Dark</span></button>
   <span class="winbtns">
-    <button class="winbtn" onclick="winMin()" title="Minimize" aria-label="Minimize">&#xE921;</button>
-    <button class="winbtn" id="winMaxBtn" onclick="winMax()" title="Maximize" aria-label="Maximize">&#xE922;</button>
-    <button class="winbtn close" onclick="winClose()" title="Close" aria-label="Close">&#xE8BB;</button>
+    <button class="winbtn" onclick="winMin()" aria-label="Minimize">&#xE921;</button>
+    <button class="winbtn" id="winMaxBtn" onclick="winMax()" aria-label="Maximize">&#xE922;</button>
+    <button class="winbtn close" onclick="winClose()" aria-label="Close">&#xE8BB;</button>
   </span>
 </header>
 <main>
@@ -396,6 +427,8 @@ tr.row-excluded td { opacity:.4; }
     <h2>Step 1: Downgrade</h2>
     <div class="grid" id="downCards"></div>
     <div class="row" style="margin-top:14px">
+      <button class="btn btn-ghost" id="displayBasis" aria-label="Value display source: Rolimons" onclick="rotateDisplayBasis()"><img class="source-icon" src="{{ url_for('static', filename='rolimons.svg') }}" alt=""></button>
+      <label class="hint" id="comboBasisLabel"><img class="source-icon" src="{{ url_for('static', filename='rolimons.svg') }}" alt="">Generate using <select id="comboBasis" aria-label="Downgrade generation pricing source" onchange="setComboBasis(this.value)"></select></label>
       <button class="btn btn-ghost" onclick="loadInventory({force:true}).then(renderCards)">Refresh</button>
       <button class="btn btn-primary" onclick="show(2)" style="margin-left:auto">Next</button>
     </div>
@@ -406,14 +439,16 @@ tr.row-excluded td { opacity:.4; }
   <section class="view" id="v2">
     <h2>Step 2: Upgrade</h2>
     <div class="row" style="margin-bottom:10px">
+      <label class="hint" id="upgradeBasisLabel"><img class="source-icon" src="{{ url_for('static', filename='rolimons.svg') }}" alt="">Generate using <select id="upgradeBasis" aria-label="Upgrade generation pricing source" onchange="setUpgradeBasis(this.value)"></select></label>
       <label class="hint" style="margin-bottom:0">Robux you offer
-        <input id="upRobux" type="number" min="0" style="width:90px;margin-left:6px" oninput="renderRobuxHint()" onchange="pushUpgradeCfg()"></label>
+        <input id="upRobux" type="number" min="0" style="width:90px;margin-left:6px" oninput="renderRobuxHint()" onchange="pushUpgradeCfg()">
+        <button class="btn btn-ghost" id="upRobuxClear" style="display:none" onclick="clearUsdRobux()">Clear</button></label>
       <label class="hint" style="margin-bottom:0;margin-left:18px">Robux group size
         <input id="upRobuxGroup" type="number" min="1" style="width:80px;margin-left:6px" oninput="renderRobuxHint()" onchange="pushUpgradeCfg()"></label>
     </div>
     <div class="hint" id="upRobuxHint" role="status"></div>
     <div style="overflow-x:auto">
-    <table class="inv"><thead><tr><th>Item</th><th>Serial</th><th>RAP</th><th>Effective Value</th><th>Override value</th><th></th></tr></thead>
+    <table class="inv"><thead><tr><th>Item</th><th>Serial</th><th>RAP</th><th>Value</th><th>Override value</th><th></th></tr></thead>
       <tbody id="invBody"></tbody></table>
     </div>
 
@@ -436,8 +471,16 @@ tr.row-excluded td { opacity:.4; }
     <div class="row" style="margin-top:12px">
       <button class="btn btn-ghost" onclick="show(2)">Back</button>
       <button class="btn btn-ghost" onclick="addCustomTrade()">+ Add custom trade</button>
-      <button class="btn btn-ghost" onclick="clearTrades()">Clear trades</button>
-      <button class="btn btn-primary" style="margin-left:auto" onclick="queueAll()" title="Queue the generated trades and go to Send">Queue trades &amp; continue →</button>
+      <details class="clear-menu" id="clearReviewMenu"><summary class="btn btn-ghost">Clear trades</summary>
+        <div class="clear-menu-options" role="group" aria-label="Clear review trades by source">
+          <button onclick="clearReviewSource('rolimons_value')"><img class="source-icon" src="{{ url_for('static', filename='rolimons.svg') }}" alt="">Rolimons Value</button>
+          <button onclick="clearReviewSource('routility_value')"><img class="source-icon" src="{{ url_for('static', filename='routility.png') }}" alt="">Routility Value</button>
+          <button onclick="clearReviewSource('routility_usd')"><img class="source-icon" src="{{ url_for('static', filename='usd.svg') }}" alt="">Routility USD</button>
+          <button onclick="clearReviewSource('custom')">Custom</button>
+          <button onclick="clearReviewSource('all')">All</button>
+        </div>
+      </details>
+      <button class="btn btn-primary" style="margin-left:auto" onclick="queueAll()">Queue trades &amp; continue →</button>
     </div>
   </section>
 
@@ -446,6 +489,15 @@ tr.row-excluded td { opacity:.4; }
     <h2>Step 4: Send</h2>
     <div class="row" style="align-items:center;margin-bottom:12px">
       <button class="btn btn-primary" id="startBtn" onclick="startSend()">Start send</button>
+      <details class="clear-menu" id="clearQueueMenu"><summary class="btn btn-ghost">Clear queued</summary>
+        <div class="clear-menu-options" role="group" aria-label="Clear queued trades by source">
+          <button onclick="clearQueueSource('rolimons_value')"><img class="source-icon" src="{{ url_for('static', filename='rolimons.svg') }}" alt="">Rolimons Value</button>
+          <button onclick="clearQueueSource('routility_value')"><img class="source-icon" src="{{ url_for('static', filename='routility.png') }}" alt="">Routility Value</button>
+          <button onclick="clearQueueSource('routility_usd')"><img class="source-icon" src="{{ url_for('static', filename='usd.svg') }}" alt="">Routility USD</button>
+          <button onclick="clearQueueSource('custom')">Custom</button>
+          <button onclick="clearQueueSource('all')">All</button>
+        </div>
+      </details>
       <button id="stopBtn" class="btn btn-warn" onclick="stopSend()">Stop</button>
       <div class="viewtoggle" style="margin-left:auto">
         <button id="vtCards" class="on" onclick="setSendView('cards')">Cards</button>
@@ -455,13 +507,13 @@ tr.row-excluded td { opacity:.4; }
     </div>
     <div class="row" role="group" aria-label="Run limits">
       <label class="hint" style="margin-bottom:0;margin-left:6px">Max trades / run
-        <input id="capInput" type="number" min="1" style="width:80px;margin-left:6px;height:32px;padding:0 8px" placeholder="no limit" title="Leave blank for no per-run cap" onchange="pushCapCfg()"></label>
+        <input id="capInput" type="number" min="1" style="width:80px;margin-left:6px;height:32px;padding:0 8px" placeholder="no limit" onchange="pushCapCfg()"></label>
       <label class="hint" style="margin-bottom:0;margin-left:6px">
         <input id="capFromFile" type="checkbox" onchange="pushCapCfg()"> Count history towards the cap</label>
     </div>
     <div class="row" role="group" aria-label="History and exports">
       <button class="btn btn-ghost" style="padding:8px 10px" onclick="exportDrops()">Export drops/excluded</button>
-      <button class="btn btn-ghost" style="padding:8px 10px" onclick="clearSentTrades()" title="Empty sent_trades.json (stale trade set)">Delete sent history</button>
+      <button class="btn btn-ghost" style="padding:8px 10px" onclick="clearSentTrades()">Delete sent history</button>
     </div>
     <div class="status-line" id="sendStatus" role="status" aria-live="polite">idle</div>
     <div class="hint" id="sendStripKey" style="margin:4px 0 8px" hidden>Session blacklist — click a card to never offer it this run (struck-through = excluded).</div>
@@ -528,9 +580,9 @@ tr.row-excluded td { opacity:.4; }
 <div class="modal-back" id="targetModal">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="targetTitle">
     <h3 id="targetTitle">Combo totals</h3>
-    <div class="field"><label for="t2">2-item combo total (blank = skip)</label><input type="text" id="t2" onkeydown="return numOnly(event)" title="numbers only" /></div>
-    <div class="field"><label for="t3">3-item combo total (blank = skip)</label><input type="text" id="t3" onkeydown="return numOnly(event)" title="numbers only" /></div>
-    <div class="field"><label for="t4">4-item combo total (blank = skip)</label><input type="text" id="t4" onkeydown="return numOnly(event)" title="numbers only" /></div>
+    <div class="field"><label for="t2">2-item combo total</label><input type="text" id="t2" onkeydown="return numOnly(event)" /></div>
+    <div class="field"><label for="t3">3-item combo total</label><input type="text" id="t3" onkeydown="return numOnly(event)" /></div>
+    <div class="field"><label for="t4">4-item combo total</label><input type="text" id="t4" onkeydown="return numOnly(event)" /></div>
     <div class="row" style="justify-content:flex-end;margin:0">
       <button class="btn btn-ghost" onclick="closeTargets()">Cancel</button>
       <button class="btn btn-primary" id="comboGenBtn" onclick="runCombo()">Generate combos</button>
@@ -549,14 +601,14 @@ tr.row-excluded td { opacity:.4; }
         <h4>Offer</h4>
         <div class="slots" id="cOfferSlots"></div>
         <div class="totals" id="cOfferTotals">Value 0 · RAP 0</div>
-        <div class="stationrobux"><label class="hint" style="margin:0">Robux you offer <input type="text" id="cRobux" placeholder="0" oninput="renderCustomTotals();robuxCheck()" onkeydown="return numOnly(event)" title="numbers only" style="width:90px;margin-left:6px"></label></div>
+        <div class="stationrobux"><label class="hint" style="margin:0">Robux you offer <input type="text" id="cRobux" placeholder="0" oninput="renderCustomTotals();robuxCheck()" onkeydown="return numOnly(event)" style="width:90px;margin-left:6px"></label></div>
         <div class="hint" id="robuxNote" style="text-align:center;color:var(--err);margin:4px 0 0"></div>
       </div>
       <div class="offcell" id="cReqStation" onclick="customFocus('request')">
         <h4>Request</h4>
         <div class="slots" id="cReqSlots"></div>
         <div class="totals" id="cReqTotals">Value 0 · RAP 0</div>
-        <div class="stationrobux"><label class="hint" style="margin:0">Robux you request <input type="text" id="cReqRobux" placeholder="0" oninput="renderCustomTotals()" onkeydown="return numOnly(event)" title="numbers only" style="width:90px;margin-left:6px"></label></div>
+        <div class="stationrobux"><label class="hint" style="margin:0">Robux you request <input type="text" id="cReqRobux" placeholder="0" oninput="renderCustomTotals()" onkeydown="return numOnly(event)" style="width:90px;margin-left:6px"></label></div>
       </div>
     </div>
     <div id="cPicker" style="display:none">
@@ -599,6 +651,8 @@ tr.row-excluded td { opacity:.4; }
 </div>
 
 <div id="toast" role="status" aria-live="polite"></div>
+<script src="{{ url_for('static', filename='pricing-state.js') }}"></script>
+<script src="{{ url_for('static', filename='item-badges.js') }}"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -630,7 +684,64 @@ const ICONS = {
   dice:'<svg class="ico" viewBox="0 0 24 24"><rect width="12" height="12" x="2" y="10" rx="2" ry="2"/><path d="m17.92 14 3.5-3.5a2.24 2.24 0 0 0 0-3l-5-4.92a2.24 2.24 0 0 0-3 0L10 6"/><path d="M6 18h.01"/><path d="M10 14h.01"/><path d="M15 6h.01"/><path d="M18 9h.01"/></svg>'
 };
 const iclockSVG = '<svg class="iclock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>';
-const state = { gate:[], inv:[], results:[], queue:[], pollTimer:null, wantUpgrades:false, jobsSig:null, logSig:null };
+const holdIcon = '<img class="hold-icon" src="/static/item-badges/hold.png" alt="">';
+const state = { gate:[], inv:[], results:[], queue:[], pollTimer:null, wantUpgrades:false, jobsSig:null, logSig:null,
+  pricing:PricingState.create(), comboBasis:"rolimons_value", upgradeBasis:"rolimons_value", displayValueBasis:"rolimons_value", queueRevision:0, itemBadgeMap:{} };
+function itemBadgesFor(item){
+  const id=String(item?.asset_id ?? item?.id ?? "");
+  return Object.prototype.hasOwnProperty.call(state.itemBadgeMap,id)
+    ? state.itemBadgeMap[id] : (Array.isArray(item?.badges)?item.badges:[]);
+}
+const PRICING_BASES = ["rolimons_value","routility_value","routility_usd"];
+let contributionSeq=0;
+function setupPricingControls(){
+  for(const id of ["comboBasis","upgradeBasis"]){
+    const el=$(id); if(!el) continue;
+    el.innerHTML=PRICING_BASES.map((b,i)=>`<option value="${b}">${["Rolimons Value","Routility Value","Routility USD"][i]}</option>`).join("");
+    el.value=id==="comboBasis"?state.comboBasis:state.upgradeBasis;
+  }
+  updateBasisIcons();
+}
+function updateBasisIcons(){
+  const paths={rolimons_value:"rolimons.svg",routility_value:"routility.png",routility_usd:"usd.svg"};
+  for(const [id,basis] of [["comboBasisLabel",state.comboBasis],["upgradeBasisLabel",state.upgradeBasis]]){
+    const img=$(id)?.querySelector("img");if(img) img.src="/static/"+paths[basis];
+  }
+}
+function rotateDisplayBasis(){
+  const i=state.displayValueBasis==="rolimons_value"?1:0;
+  state.displayValueBasis=PRICING_BASES[i];
+  $("displayBasis").setAttribute("aria-label","Value display source: "+(i?"Routility":"Rolimons"));
+  const button=$("displayBasis");
+  button.innerHTML=`<img class="source-icon" src="${i?"{{ url_for('static', filename='routility.png') }}":"{{ url_for('static', filename='rolimons.svg') }}"}" alt="">`;
+  button.classList.remove("spin-source"); void button.offsetWidth; button.classList.add("spin-source");
+  renderCards(); renderInv();
+}
+function setComboBasis(basis){state.comboBasis=basis;updateBasisIcons();}
+function setUpgradeBasis(basis){
+  state.upgradeBasis=basis;
+  const overrides=PricingState.inputsFor(state.pricing,basis).overrides;
+  for(const item of state.inv) item.value_typed=overrides[String(item.asset_id)]??"";
+  updateBasisIcons();updateUsdRobuxControl();renderInv();
+}
+function updateUsdRobuxControl(){
+  const off=state.upgradeBasis==="routility_usd" && !(quickCfg?.pricing?.robux_conversion?.enabled);
+  $("upRobux").disabled=off;
+  $("upRobuxClear").style.display=off && Number($("upRobux").value)>0?"":"none";
+}
+function clearUsdRobux(){$("upRobux").value="0";renderRobuxHint();pushUpgradeCfg();updateUsdRobuxControl();}
+function removeResult(id){
+  state.pricing.resultContributions=state.pricing.resultContributions.filter(x=>x.contributionId!==id);
+  state.results=PricingState.visible(state.pricing.resultContributions);
+}
+function editResultName(id,name){const x=state.pricing.resultContributions.find(c=>c.contributionId===id);if(x)x.group_name=name;state.results=PricingState.visible(state.pricing.resultContributions);}
+setupPricingControls();
+document.addEventListener("keydown",e=>{
+  if(e.key==="Escape") for(const id of ["clearReviewMenu","clearQueueMenu"]){const menu=$(id);if(menu) menu.open=false;}
+});
+document.addEventListener("click",e=>{
+  for(const id of ["clearReviewMenu","clearQueueMenu"]){const menu=$(id);if(menu&&menu.open&&!menu.contains(e.target)) menu.open=false;}
+});
 let invError = false;
 let pendingAsset = null;
 let comboTargets = {2:"",3:"",4:""}; // last GENERATED totals (inputs clear per item)
@@ -640,6 +751,12 @@ function numOnly(e){
   if(e.ctrlKey || e.metaKey || e.altKey) return true; // let copy/paste/select-all through
   return /^[0-9]$/.test(e.key) || ["Backspace","Delete","ArrowLeft","ArrowRight","Tab","Home","End","Enter"].includes(e.key);
 }
+function compareDecimalStrings(a,b){
+  const parts=x=>{const [w,f=""]=String(x).split(".");return [BigInt(w||"0"),f];};
+  const [aw,af]=parts(a),[bw,bf]=parts(b),scale=Math.max(af.length,bf.length),m=10n**BigInt(scale);
+  const av=aw*m+BigInt((af+"0".repeat(scale)).slice(0,scale)||"0"),bv=bw*m+BigInt((bf+"0".repeat(scale)).slice(0,scale)||"0");
+  return av<bv?-1:av>bv?1:0;
+}
 
 const STEPS = ["Downgrade","Upgrade","Review","Send"];
 function renderSteps(cur){
@@ -647,7 +764,7 @@ function renderSteps(cur){
     const n=i+1, cls=n===cur?"active":n<cur?"done":"";
     const mark=n<cur?ICONS.check:n;
     const curAttr=n===cur?' aria-current="step"':'';
-    return `<span class="step-tab ${cls}" role="button" tabindex="0" title="Go to step ${n}: ${s}"${curAttr}`
+    return `<span class="step-tab ${cls}" role="button" tabindex="0"${curAttr}`
       + ` onclick="show(${n})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();show(${n})}">`
       + `<span class="step-dot">${mark}</span><span class="step-label">${s}</span></span>`;
   }).join("");
@@ -662,7 +779,7 @@ function show(n){
   if(n===2){ loadInventory().then(renderInv); syncQuickSettings(); }
   if(n===3) renderReview();
   // adopt a running send when landing on step 4 (e.g. after a reload)
-  if(n===4){ loadGate(); syncQuickSettings(); if(!state.pollTimer) state.pollTimer = setInterval(pollSend, 1000); pollSend(); }
+  if(n===4){ loadGate(); refreshQueue(); syncQuickSettings(); if(!state.pollTimer) state.pollTimer = setInterval(pollSend, 1000); pollSend(); }
 }
 
 /* ---- quick settings (edit right before generate/send; live config) ---- */
@@ -679,6 +796,7 @@ async function syncQuickSettings(){
     const tl = cfg.trading_limits || {};
     $("capInput").value = tl.max_trades_sent ?? "";
     $("capFromFile").checked = !!tl.max_trades_from_file;
+    updateUsdRobuxControl();
   }catch(e){}
 }
 async function pushUpgradeCfg(){
@@ -744,15 +862,17 @@ function cardHTML(i, onclickExpr, extraClass=""){
       <div class="cimg">
         ${i.image_url?`<img alt="" decoding="async" src="${esc(img(i.image_url))}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:''}
         <div class="ph">${ICONS.gift}</div>
-        ${i.is_on_hold?`<div class="cbadge hold" title="On hold">${iclockSVG}</div>`:''}
+        ${i.is_on_hold?`<div class="cbadge hold" aria-label="On hold">${holdIcon}</div>`:''}
         <div class="ckmark"><svg viewBox="0 0 12 12"><path d="M1.5 6l3 3 6-6" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
         <div class="xmark"><svg viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="white" stroke-width="2" fill="none" stroke-linecap="round"/></svg></div>
       </div>
       <div class="cbody">
-        <div class="cname" title="${esc(i.name)}">${esc(i.name)}</div>
+        ${ItemBadges.render(itemBadgesFor(i))?`<div class="item-badges" aria-label="Item badges">${ItemBadges.render(itemBadgesFor(i))}</div>`:""}
+        <div class="cname">${esc(i.name)}</div>
         <div class="crow"><span>Serial</span><b>${i.serial_number ?? "-"}</b></div>
         <div class="crow"><span>RAP</span><b>${fmt(i.rap)}</b></div>
-        <div class="crow"><span>Effective Value</span><b>${fmt(i.effective_value ?? i.value)}${i.is_rap_only?' (RAP-only)':''}</b></div>
+        <div class="crow"><span>Value</span><b>${fmt(displayValue(i))}</b></div>
+        <div class="crow"><span><img class="source-icon" src="{{ url_for('static', filename='usd.svg') }}" alt="">Routility USD</span><b>${esc(displayUsd(i))}</b></div>
       </div>
     </div>`;
 }
@@ -801,14 +921,16 @@ async function loadInventory(opts){
   clearTimeout(skTimer);
   if(list===null){ invError = true; return; }
   invError = false;
-  const prevVal = new Map(state.inv.map(i=>[String(i.asset_id), i.value_typed||""]));
+  try {
+    const pricingResponse = await fetch("/api/pricing/catalog");
+    if(pricingResponse.ok){ const catalog=await pricingResponse.json(); state.pricingCatalog=catalog.items||{}; state.itemBadgeMap=catalog.item_badges||{}; }
+  } catch(e) {}
   const prevSel = new Set(state.inv.filter(i=>i.selected).map(i=>String(i.asset_id)));
   state.inv = list.map((i,idx)=>({
     idx, asset_id:i.asset_id, name:i.name, acronym:i.acronym||"", rap:i.rap, value:i.value,
-    effective_value:i.effective_value, is_rap_only:!!i.is_rap_only,
     ccid:i.ccid, serial_number:i.serial_number, is_on_hold:i.is_on_hold,
     upgrade_excluded:!!i.upgrade_excluded, hard_excluded:!!i.hard_excluded,
-    image_url:i.image_url||"", value_typed:prevVal.get(String(i.asset_id))||"",
+    image_url:i.image_url||"", badges:i.badges||[], value_typed:PricingState.inputsFor(state.pricing,state.upgradeBasis).overrides[String(i.asset_id)] ?? "",
     selected:prevSel.has(String(i.asset_id))
   }));
   if(!state.inv.length && !quiet){ toast("No tradable instances returned - nothing to work with."); }
@@ -834,7 +956,7 @@ function renderCards(){
     const first = copies[0];
     const sel = copies.some(c=>c.selected);
     const held = copies.filter(c=>c.is_on_hold).length;
-    const badge = `${copies.length>1?`<div class="cbadge" title="${copies.length} copies">${copies.length}x</div>`:""}${held?`<div class="cbadge hold" title="${held} on hold">${held}x${iclockSVG}</div>`:""}`;
+    const badge = `${copies.length>1?`<div class="cbadge">${copies.length}x</div>`:""}${held?`<div class="cbadge hold" aria-label="${held} on hold">${held}x${holdIcon}</div>`:""}`;
     return `
     <div class="card ${sel?'selected':''} ${held===copies.length?'allheld':''}" data-asset="${esc(asset)}" role="button" tabindex="0" onclick="toggleSel('${esc(asset)}',this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleSel('${esc(asset)}',this)}" oncontextmenu="comboFor('${esc(asset)}');return false;">
       <div class="cimg">
@@ -844,33 +966,37 @@ function renderCards(){
         <div class="ckmark"><svg viewBox="0 0 12 12"><path d="M1.5 6l3 3 6-6" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
       </div>
       <div class="cbody">
-        <div class="cname" title="${esc(first.name)}">${esc(first.name)}</div>
+        <div class="cname">${esc(first.name)}</div>
+        ${ItemBadges.render(itemBadgesFor(first))?`<div class="item-badges" aria-label="Item badges">${ItemBadges.render(itemBadgesFor(first))}</div>`:""}
         <div class="crow"><span>Serial</span><b>${first.serial_number ?? "-"}</b></div>
         <div class="crow"><span>RAP</span><b>${fmt(first.rap)}</b></div>
-        <div class="crow"><span>Effective Value</span><b>${fmt(first.effective_value ?? first.value)}${first.is_rap_only?' (RAP-only)':''}</b></div>
+        <div class="crow"><span>Value</span><b>${fmt(displayValue(first))}</b></div>
+        <div class="crow"><span><img class="source-icon" src="{{ url_for('static', filename='usd.svg') }}" alt="">Routility USD</span><b>${esc(displayUsd(first))}</b></div>
       </div>
     </div>`;
   }).join("") || emptyState("Nothing to trade yet", "Refresh your inventory to pull in your tradable items.", '<button class="btn" onclick="loadInventory({force:true}).then(renderCards)">Refresh inventory</button>');
 }
 function toggleSel(asset, el){
   const copies = state.inv.filter(c=>String(c.asset_id)===asset);
-  const selected = !copies[0].selected;
-  for(const c of copies) c.selected = selected;
-  if(!selected){
-    state.results = state.results.filter(r=>!(r.path==="downgrade" && String(r.base_id)===asset));
-    noteCombo(state.results.filter(r=>r.path==="downgrade").length);
-
+  if(!copies.length) return;
+  if(!copies.some(c=>c.selected)){
+    pendingAsset = asset;
+    comboView = false;
+    clearTargets();
+    showTargets();
+    return;
   }
-  // one card shows each asset, so toggling the class on the clicked card
-  // is the whole visual update - no grid rebuild
-  el.classList.toggle("selected", selected);
-  if(selected){ pendingAsset = asset; showTargets(); }
+  for(const c of copies) c.selected = false;
+  state.pricing.resultContributions=state.pricing.resultContributions.filter(r=>!(r.path==="downgrade" && String(r.base_id)===asset));
+  state.results=PricingState.visible(state.pricing.resultContributions);
+  noteCombo(state.results.filter(r=>r.path==="downgrade").length);
+  el.classList.remove("selected");
 }
 function clearTargets(){
   $("t2").value = ""; $("t3").value = ""; $("t4").value = "";
 }
 function closeTargets(){
-  // Closing the popup keeps the row selected — click the row again to unselect.
+  // Dismissing the editor discards pending input and preserves prior state.
   pendingAsset = null;
   comboView = false;
   clearTargets();
@@ -888,15 +1014,16 @@ function renderInv(){
   $("invBody").innerHTML = state.inv.map((i)=>{
     const dup = firstOfAsset.get(String(i.asset_id)) !== i.idx;
     return `<tr class="${i.upgrade_excluded?'row-excluded':''}">
-      <td>${esc(i.name)}${i.is_on_hold?' '+iclockSVG:''}</td><td>${i.serial_number ?? "-"}</td><td>${fmt(i.rap)}</td><td>${fmt(i.effective_value ?? i.value)}${i.is_rap_only?' (RAP-only)':''}</td>
-      <td><input class="val${dup?" dup":""}" type="text" data-asset="${esc(String(i.asset_id))}" value="${esc(i.value_typed)}"
-        ${i.upgrade_excluded?"disabled":""}${dup?' readonly title="Shared override - edit the first included copy"':""} oninput="overrideSync(this)">${dup?'<span class="hint">Shared override</span>':""}</td>
-      <td><button class="btn btn-warn xbtn" title="${i.upgrade_excluded?'include this copy again in upgrades':'exclude this copy from upgrades'}"
+       <td>${esc(i.name)}${i.is_on_hold?' '+holdIcon:''}${ItemBadges.render(itemBadgesFor(i))?`<div class="item-badges">${ItemBadges.render(itemBadgesFor(i))}</div>`:""}</td><td>${i.serial_number ?? "-"}</td><td>${fmt(i.rap)}</td><td>${fmt(displayValue(i))}</td>
+      <td><input class="val${dup?" dup":""}" type="text" data-asset="${esc(String(i.asset_id))}" value="${esc(PricingState.inputsFor(state.pricing,state.upgradeBasis).overrides[String(i.asset_id)] ?? i.value_typed)}"
+        aria-label="${esc(i.name)} override value" ${i.upgrade_excluded?"disabled":""}${dup?' readonly':""} oninput="overrideSync(this)"></td>
+      <td><button class="btn btn-warn xbtn" aria-label="${i.upgrade_excluded?'include this copy again in upgrades':'exclude this copy from upgrades'}"
         onclick="exclItem(${i.idx})">${i.upgrade_excluded?ICONS.rotate:ICONS.x}</button></td></tr>`;
   }).join("") || `<tr><td colspan="6">${emptyState("No items", "Your inventory is empty. Refresh to try again.", '<button class="btn btn-primary" onclick="loadInventory({force:true}).then(renderInv)">Refresh inventory</button>')}</td></tr>`;
 }
 function overrideSync(inputEl){
   const asset = inputEl.dataset.asset;
+  PricingState.setOverride(state.pricing,state.upgradeBasis,asset,inputEl.value.trim());
   for(const c of state.inv){
     if(String(c.asset_id)===asset){ c.value_typed = inputEl.value; }
   }
@@ -923,13 +1050,14 @@ function setGenBusy(b){
     const el = $(id); if(el) el.disabled = b;
   }
 }
-/* right-click a SELECTED downgrade cell: view/re-run its combo popup without toggling selection */
+/* Right-click a selected card to edit saved targets without changing selection. */
 function comboFor(asset){
   const copies = state.inv.filter(c=>String(c.asset_id)===asset);
   if(!copies.some(c=>c.selected)) return;
   comboView = true;
   pendingAsset = asset;
-  const t = comboTargetsByItem[String(asset)] || {2:"",3:"",4:""};
+  const inputs=PricingState.inputsFor(state.pricing,state.comboBasis);
+  const t = (inputs.combo_targets_by_item||{})[String(asset)] || comboTargetsByItem[String(asset)] || {2:"",3:"",4:""};
   $("t2").value = t[2] ?? "";
   $("t3").value = t[3] ?? "";
   $("t4").value = t[4] ?? "";
@@ -941,35 +1069,48 @@ async function runCombo(){
   const anchor = pendingAsset;
   const anchorName = (state.inv.find(i=>String(i.asset_id)===String(anchor))||{}).name || "item";
   const targets = {2:$("t2").value,3:$("t3").value,4:$("t4").value};
-  comboTargets = {...targets};
-  comboTargetsByItem[String(anchor)] = {...targets};
-  for(const v of Object.values(targets)){
-    if(v.trim()!=="" && !/^\d+$/.test(v.trim())){ toast("Combo totals must be numbers"); return; }
+  if(Object.values(targets).every(v=>v.trim()==="")){
+    toast("Enter at least one combo total");
+    return;
   }
-  const num = k => { const v = targets[k].trim(); return v === "" ? null : Number(v); };
+  const basis=state.comboBasis;
+  const validTarget = basis==="routility_usd" ? /^\d+(?:\.\d+)?$/ : /^\d+$/;
+  for(const v of Object.values(targets)){
+    if(v.trim()!=="" && !validTarget.test(v.trim())){ toast("Combo totals must be valid for the selected source"); return; }
+  }
+  const num = k => { const v = targets[k].trim(); return v === "" ? null : (basis==="routility_usd"?v:Number(v)); };
   const n2 = num(2), n3 = num(3), n4 = num(4);
+  const cmp=(a,b)=>basis==="routility_usd"?compareDecimalStrings(a,b):a-b;
   const odd = [];
-  if(n2 !== null && n3 !== null && n2 > n3) odd.push(`2-item total (${n2}) > 3-item total (${n3})`);
-  if(n2 !== null && n4 !== null && n2 > n4) odd.push(`2-item total (${n2}) > 4-item total (${n4})`);
-  if(n3 !== null && n4 !== null && n3 > n4) odd.push(`3-item total (${n3}) > 4-item total (${n4})`);
+  if(n2 !== null && n3 !== null && cmp(n2,n3)>0) odd.push(`2-item total (${n2}) > 3-item total (${n3})`);
+  if(n2 !== null && n4 !== null && cmp(n2,n4)>0) odd.push(`2-item total (${n2}) > 4-item total (${n4})`);
+  if(n3 !== null && n4 !== null && cmp(n3,n4)>0) odd.push(`3-item total (${n3}) > 4-item total (${n4})`);
   if(odd.length && !(await askOk("Odd combo targets:\n" + odd.join("\n") + "\n\nGenerate anyway?", "Generate"))) return;
-  pendingAsset = null;
-  comboView = false;
-  clearTargets();
   $("targetModal").classList.remove("open");  // close instantly; generation runs below
+  const scope=`downgrade:${anchor}:${basis}`;
+  const runToken=PricingState.beginRun(state.pricing,scope);
   genBusy = true; setGenBusy(true);
   $("comboNote").textContent = `Generating combos for ${anchorName}...`;
   try{
     const r = await fetch("/api/combo/generate",{method:"POST",
       headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({anchor_asset_id:anchor, targets})});
-    if(!r.ok){ $("comboNote").textContent = "Generation failed: "+((await r.json()).error||"unknown error"); return; }
+      body:JSON.stringify({anchor_asset_id:anchor, targets, basis,
+        generation_settings:PricingState.inputsFor(state.pricing,basis)})});
+    if(!r.ok){ $("comboNote").textContent = "Generation failed: "+((await r.json()).error||"unknown error"); $("targetModal").classList.add("open"); return; }
     const cdata = await r.json();
+    if(!PricingState.acceptsRun(state.pricing,scope,runToken)) return;
     maybeDropWarn(cdata.generation && cdata.generation.drop_detection);
     const made = cdata.results.map(x=>({path:"downgrade", base_id:x.base_id, group_name:x.group_name, generation:x.generation,
       payload:{anchor_asset_id:x.base_id, item_ids:x.item_ids, size:x.size, total_value:x.total_value}, detail:
       downgradeDetail(x)}));
-    state.results = state.results.filter(x=>!(x.path==="downgrade" && String(x.base_id)===String(anchor))).concat(made);
+    const inputs=PricingState.inputsFor(state.pricing,basis);
+    inputs.combo_targets={...targets}; inputs.combo_targets_by_item[String(anchor)]={...targets};
+    comboTargets={...targets}; comboTargetsByItem[String(anchor)]={...targets};
+    for(const c of state.inv) if(String(c.asset_id)===String(anchor)) c.selected=true;
+    renderCards(); pendingAsset=null; comboView=false; clearTargets();
+    state.pricing.resultContributions=state.pricing.resultContributions.filter(x=>x.scope!==scope);
+    state.pricing.resultContributions.push(...made.map(x=>({...x,scope,contributionId:`c${++contributionSeq}`})));
+    state.results=PricingState.visible(state.pricing.resultContributions);
     const n = state.results.filter(x=>x.path==="downgrade").length;
     const s = made.length>1?"s":"";
     const cSum = generationSummary(cdata.generation);
@@ -1006,17 +1147,18 @@ function maybeDropWarn(dd){
   $("ddWarnModal").classList.add("open");
 }
 async function runUpgrade(fromLoad=false){
-  if(!fromLoad) state.wantUpgrades = true;
   if(genBusy) return;
   const uid = state.userId;
   if(!uid){ $("upgradeNote").textContent = "User id unknown - let the extension sync once, then try again."; return; }
+  const basis=state.upgradeBasis;
+  const scope=`upgrade:${basis}`;
+  const runToken=PricingState.beginRun(state.pricing,scope);
   const overrides = {};
   for(const i of state.inv){
     const v = String(i.value_typed).trim();
     if(v === "" || i.upgrade_excluded) continue;
-    const n = Number(v);
-    if(!isFinite(n)){ $("upgradeNote").textContent = `Override "${v}" for ${i.name||i.asset_id} is not a number.`; return; }
-    overrides[String(i.asset_id)] = n;
+    if(!/^\d+(?:\.\d+)?$/.test(v)){ $("upgradeNote").textContent = `Override "${v}" for ${i.name||i.asset_id} is not a number.`; return; }
+    overrides[String(i.asset_id)] = basis==="routility_usd"?v:Number(v);
   }
   genBusy = true; setGenBusy(true);
   $("upgradeNote").textContent = "Generating upgrades...";
@@ -1024,14 +1166,19 @@ async function runUpgrade(fromLoad=false){
     await pushUpgradeCfg();
     const r = await fetch("/api/upgrade/generate",{method:"POST",
       headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({user_id:Number(uid), value_overrides:overrides})});
+      body:JSON.stringify({user_id:Number(uid), value_overrides:overrides, basis,
+        generation_settings:PricingState.inputsFor(state.pricing,basis)})});
     if(!r.ok){ $("upgradeNote").textContent = "Generation failed: "+((await r.json()).error||"unknown error"); return; }
     const udata = await r.json();
+    if(!PricingState.acceptsRun(state.pricing,scope,runToken)) return;
     maybeDropWarn(udata.generation && udata.generation.drop_detection);
+    if(!fromLoad) state.wantUpgrades=true;
     const made = udata.results.map(x=>({path:"upgrade", group_name:x.group_name, generation:x.generation,
       payload:{get_id:x.get_id, give_ids:x.give_ids, robux_added:x.robux_added|0}, detail:
       upgradeDetail(x)}));
-    state.results = state.results.filter(x=>x.path!=="upgrade").concat(made);
+    state.pricing.resultContributions=state.pricing.resultContributions.filter(x=>x.scope!==scope);
+    state.pricing.resultContributions.push(...made.map(x=>({...x,scope,contributionId:`c${++contributionSeq}`})));
+    state.results=PricingState.visible(state.pricing.resultContributions);
     noteUpgrade(made.length);
     const uSum = generationSummary(udata.generation);
     if(uSum) $("upgradeNote").textContent += "  " + uSum;
@@ -1041,12 +1188,19 @@ async function runUpgrade(fromLoad=false){
 }
 
 /* ---- review ---- */
-function noteCombo(n){ $("comboNote").textContent = n ? `Generated ${n} downgrade trade${n>1?"s":""}.` : "No combos for these values."; }
+function noteCombo(n){ $("comboNote").textContent = n ? `Generated ${n} downgrade trade${n>1?"s":""}.` : ""; }
 function noteUpgrade(n){ $("upgradeNote").textContent = n ? `Generated ${n} upgrade trade${n>1?"s":""}.` : "No upgrades found."; }
 function pathBadge(p){
   if(p==="upgrade") return '<span class="badge-path up">Up</span>';
   if(p==="custom")  return '<span class="badge-path custom">Custom</span>';
   return '<span class="badge-path down">Down</span>';
+}
+function sourceIcon(t){
+  const basis=t.generation&&t.generation.basis;
+  const icon={rolimons_value:"rolimons.svg",routility_value:"routility.png",routility_usd:"usd.svg"}[basis];
+  if(!icon) return "";
+  const name={rolimons_value:"Rolimons Value",routility_value:"Routility Value",routility_usd:"Routility USD"}[basis];
+  return `<img class="source-icon" src="/static/${icon}" alt="" aria-label="${name}">`;
 }
 function countNames(names){
   const c = {};
@@ -1054,27 +1208,13 @@ function countNames(names){
   return Object.keys(c).map(n => c[n]>1 ? `${n} x ${c[n]}` : n).join(", ");
 }
 function pctStr(p){ return (p===null||p===undefined) ? "-" : (p*100).toFixed(2)+"%"; }
-function giveSourceLabel(p){
-  if(p.source === "ui_override") return "UI override";
-  if(p.source === "custom_values.txt") return "custom_values.txt";
-  if(p.source === "rolimons_rap") return "RAP-only";
-  return "Rolimons Value";
-}
 function downgradeDetail(x){
-  return `Give: ${x.base_name} (${fmt(x.anchor_value)}${x.anchor_is_rap_only?" RAP-only":""}) | Get: ${countNames(x.item_names)} (${fmt(x.total_value)}) | Overpay: ${pctStr(x.overpay_pct)} | AvgDemand: ${fmt(x.avg_demand)} | Give RAP: ${fmt(x.give_rap)} | Get RAP: ${fmt(x.get_rap)}`;
+  const money=v=>x.generation&&x.generation.unit==="usd"?PricingState.formatUsd(v):fmt(v);
+  return `Give: ${x.base_name} (${money(x.anchor_value)}) | Get: ${countNames(x.item_names)} (${money(x.total_value)}) | Overpay: ${pctStr(x.overpay_pct)} | AvgDemand: ${fmt(x.avg_demand)} | Give RAP: ${fmt(x.give_rap)} | Get RAP: ${fmt(x.get_rap)}`;
 }
 function upgradeDetail(x){
-  const priced = (x.give_pricing||[]).map(p=>
-    `${p.name}${(p.quantity||1)>1?" x"+p.quantity:""} @${fmt(p.effective_value)} (${giveSourceLabel(p)})`).join("; ");
-  const aim = (x.target_aim !== null && x.target_aim !== undefined)
-    ? ` | Target aim (target_values.txt): ${fmt(x.target_aim)} | Adjusted aim: ${fmt(x.adjusted_target_aim)} | Aim window: ${fmt(x.target_window[0])}–${fmt(x.target_window[1])} | Aim deviation: ${(x.overpay_pct*100).toFixed(2)}%`
-    : "";
-  return `Give: ${countNames(x.give_names)}${(x.robux_added|0)>0?`, Robux ${x.robux_added|0}`:""} (${fmt(x.give_value)})`
-    + (priced?` [${priced}]`:"")
-    + ` | Get: ${x.get_name} (${fmt(x.get_value)}${x.get_is_rap_only?" RAP-only":""})`
-    + aim
-    + ` | Market overpay: ${((x.market_overpay_pct ?? x.overpay_pct)*100).toFixed(2)}%`
-    + ` | AvgDemand: ${fmt(x.avg_demand)} | Give RAP: ${fmt(x.give_rap)} | Get RAP: ${fmt(x.get_rap)}`;
+  const money=v=>x.generation&&x.generation.unit==="usd"?PricingState.formatUsd(v):fmt(v);
+  return `Give: ${countNames(x.give_names)}${(x.robux_added|0)>0?`, Robux ${x.robux_added|0}`:""} (${money(x.give_value)}) | Get: ${x.get_name} (${money(x.get_value)}) | Overpay: ${pctStr(x.overpay_pct)} | AvgDemand: ${fmt(x.avg_demand)} | Give RAP: ${fmt(x.give_rap)} | Get RAP: ${fmt(x.get_rap)}`;
 }
 function renderReview(){
   
@@ -1082,10 +1222,12 @@ function renderReview(){
     <div class="trade-row">
       <span class="tline">${i+1}.</span>
       ${pathBadge(t.path)}
-      <input class="rn" type="text" value="${esc(t.group_name)}" aria-label="Trade ${i + 1} name" title="Rename this trade"
-        oninput="state.results[${i}].group_name=this.value">
+      ${sourceIcon(t)}
+      <input class="rn" type="text" value="${esc(t.group_name)}" aria-label="Trade ${i + 1} name"
+        oninput="editResultName('${t.contributionId}',this.value)">
       <div class="tdetail">${esc(t.detail + (t.generation ? " | " + generationSummary(t.generation) : ""))}</div>
-      <button class="btn btn-ghost btn-x" title="Remove this trade" aria-label="Remove trade" onclick="state.results.splice(${i},1);renderReview()">${ICONS.x}</button>
+      ${reviewBadgeLine(t)}
+      <button class="btn btn-ghost btn-x" aria-label="Remove trade" onclick="removeResult('${t.contributionId}');renderReview()">${ICONS.x}</button>
     </div>`).join("") || emptyState("Nothing generated yet", "Go back to the Upgrade step and generate some trades.", '<button class="btn btn-ghost" onclick="show(2)">Back to Upgrade</button>');
   filterReview();
 }
@@ -1116,6 +1258,22 @@ function customOwnedCount(id){
     if(String(c.asset_id) === String(id)) n++;
   }
   return n;
+}
+function reviewBadgeLine(trade){
+  const p=trade.payload||{}; let ids=[];
+  if(trade.path==="downgrade") ids=[p.anchor_asset_id,...(p.item_ids||[])];
+  else if(trade.path==="upgrade") ids=[...(p.give_ids||[]),p.get_id];
+  else if(trade.path==="custom") ids=[...Object.keys(p.offer||{}),...Object.keys(p.require||{})];
+  const seen=new Set(), rows=[];
+  for(const raw of ids){ if(raw==null) continue; const id=String(raw); if(seen.has(id)) continue; seen.add(id);
+    const item=state.inv.find(x=>String(x.asset_id)===id)||customCache[id]||{id};
+    const badges=itemBadgesFor(item); if(!badges.length) continue;
+    rows.push(`<span class="review-item-name">${esc(item.name||("ID:"+id))}</span><span class="item-badges">${ItemBadges.render(badges)}</span>`);
+  }
+  return rows.length?`<div class="review-item-badges" aria-label="Flagged items">${rows.join("")}</div>`:"";
+}
+function customHeldCount(id){
+  return state.inv.filter(c=>String(c.asset_id)===String(id) && c.is_on_hold).length;
 }
 function addCustomTrade(){
   customOffer = []; customReq = []; customFocusSide = null; customLocked = false; customCache = {}; customArmed = null;
@@ -1168,10 +1326,12 @@ function customSyncSel(){
 }
 function customSlotHTML(id, side, idx){
   const c = customEntry(id);
+  const badges=ItemBadges.render(itemBadgesFor(c));
+  const held=side === "offer" ? customHeldCount(id) : 0;
   const imgTag = c.image_url
     ? '<img src="'+esc(img(c.image_url))+'" alt="" onerror="this.classList.add(\'imgfail\')">'
     : '<span style="color:var(--muted);font-size:20px">?</span>';
-  return '<div class="slot" title="'+esc(c.name || ("ID:"+id))+' — click to remove" onclick="customRemove(\''+side+'\','+idx+')">'+imgTag+'</div>';
+  return '<div class="slot" role="button" tabindex="0" aria-label="Remove '+esc(c.name || ("ID:"+id))+'" title="'+esc(c.name || ("ID:"+id))+'" onclick="customRemove(\''+side+'\','+idx+')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();this.click();}"><div class="slot-art">'+imgTag+'<span class="slot-remove" aria-hidden="true">−</span></div>'+(badges?'<div class="item-badges">'+badges+'</div>':'')+(held?'<div class="item-badge-status">'+holdIcon+held+' on hold</div>':'')+'</div>';
 }
 function customTotals(list, robux=0){
   let v = 0, r = 0;
@@ -1203,7 +1363,7 @@ function renderCustomTrade(){
       const id = list[i];
       if(id != null){ h += customSlotHTML(id, side, i); continue; }
       const armed = customArmed && customArmed.side === side && customArmed.idx === i;
-      h += '<div class="slot empty" onclick="customArm(\''+side+'\','+i+')"><span>'+(armed ? "SELECT" : ICONS.plus)+'</span></div>';
+       h += '<div class="slot empty" role="button" tabindex="0" aria-label="Add item" onclick="customArm(\''+side+'\','+i+')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();this.click();}"><div class="slot-art">'+(armed ? '<span>SELECT</span>' : '<span class="pp">'+ICONS.plus+'</span>')+'</div></div>';
     }
     return h;
   };
@@ -1237,15 +1397,16 @@ function fmtVal(v){
   if(v >= 1000) return (v/1000).toFixed(1)+"k";
   return String(v);
 }
-function searchCard(c, onclick, sel, qty, prefix){
+function searchCard(c, onclick, sel, qty, prefix, badge){
   return `<div class="invcard ${sel?"sel":""}" id="${prefix || "sc_"}${esc(c.id)}" onclick="${onclick}">
     <div class="invimg">
       ${c.image_url?`<img alt="" decoding="async" src="${esc(img(c.image_url))}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:""}
       <div class="ph">${ICONS.dice}</div>
     </div>
-    <div class="invname" title="${esc(c.name)}">${esc(c.name)}</div>
+    ${ItemBadges.render(itemBadgesFor(c))?`<div class="item-badges">${ItemBadges.render(itemBadgesFor(c))}</div>`:""}
+    <div class="invname">${esc(c.name)}</div>
     <div class="invmeta">${valRap(c)}</div>
-    ${qty>1?`<div class="qbadge">x${qty}</div>`:""}
+    ${qty>1?`<div class="qbadge">x${qty}</div>`:""}${badge||""}
   </div>`;
 }
 function customOnActiveSide(id){
@@ -1253,7 +1414,9 @@ function customOnActiveSide(id){
   return arr.some(x=>x != null && String(x)===String(id));
 }
 function customCardHTML(c, sel){
-  return searchCard(c, "customAdd('"+esc(String(c.id))+"')", sel, customOwnedCount(c.id), "cc_");
+  const held = customFocusSide === "offer" ? customHeldCount(c.id) : 0;
+  return searchCard(c, "customAdd('"+esc(String(c.id))+"')", sel, customOwnedCount(c.id), "cc_",
+     held ? `<div class="cbadge hold" aria-label="${held} on hold">${held}x${holdIcon}</div>` : "");
 }
 function customToggle(id){
   id = String(id);
@@ -1275,7 +1438,7 @@ async function customSearch(){
       const id = String(c.asset_id);
       if(seen.has(id)) continue;
       seen.add(id);
-      rows.push({id, name:c.name, value:c.value, rap:c.rap, image_url:c.image_url});
+       rows.push({id, name:c.name, value:c.value, rap:c.rap, image_url:c.image_url, badges:c.badges});
     }
     for(const c of rows) customCache[String(c.id)] = c;
     grid.style.opacity = "1";
@@ -1290,19 +1453,22 @@ async function customSearch(){
     if(!r.ok) throw new Error(data.error || ("HTTP "+r.status));
   }catch(e){ if(seq === customSeq){ grid.innerHTML = '<span class="hint">search failed: '+esc(String(e))+'</span>'; grid.style.opacity = "1"; } return; }
   if(seq !== customSeq) return;
+  if(data.item_badges) state.itemBadgeMap=data.item_badges;
   const all = (data.rows || []).filter(c => side !== "offer" || customOwnedCount(c.id) > 0);
   const active = (side === "offer" ? customOffer : customReq).filter(x=>x != null).map(String);
   const pinned = [], rest = [];
   for(const c of all){ (active.includes(String(c.id)) ? pinned : rest).push(c); }
   const rows = pinned.concat(rest);
   for(const c of rows) customCache[String(c.id)] = c;
+  renderCustomTrade();
   grid.innerHTML = rows.map(c=>customCardHTML(c, customOnActiveSide(c.id))).join("")
     || '<span class="hint">' + (side === "offer" ? "no owned items match" : "no matches") + '</span>';
   grid.style.opacity = "1";
 }
 async function clearTrades(){
-  const n = state.results.length;
+  const n = state.pricing.resultContributions.length;
   if(n && !await askOk(`Discard all ${n} generated trade${n===1?"":"s"}? This cannot be undone.`, "Clear")) return;
+  PricingState.clearAll(state.pricing);
   state.results = [];
   state.wantUpgrades = false;
   
@@ -1313,6 +1479,37 @@ async function clearTrades(){
   noteCombo(0);
   noteUpgrade(0);
   renderReview();
+}
+async function clearReviewSource(source){
+  $("clearReviewMenu").open=false;
+  if(source==="all") return clearTrades();
+  const current=state.pricing.resultContributions;
+  const remaining=PricingState.clearType(current,source), removed=current.length-remaining.length;
+  if(!removed) return;
+  const label={rolimons_value:"Rolimons Value",routility_value:"Routility Value",
+    routility_usd:"Routility USD",custom:"Custom"}[source];
+  if(!await askOk(`Discard ${removed} ${label} review trade${removed===1?"":"s"}?`,"Clear")) return;
+  state.pricing.resultContributions=remaining;
+  PricingState.invalidateSource(state.pricing,source);
+  state.results=PricingState.visible(remaining);
+  renderReview(); renderCards();
+}
+async function clearQueueSource(source){
+  $("clearQueueMenu").open=false;
+  await refreshQueue();
+  const current=state.pricing.queueContributions;
+  const remaining=source==="all"?[]:PricingState.clearType(current,source);
+  const removed=current.length-remaining.length;
+  if(!removed) return;
+  const label=source==="all"?"all":({rolimons_value:"Rolimons Value",routility_value:"Routility Value",
+    routility_usd:"Routility USD",custom:"Custom"}[source]);
+  if(!await askOk(`Discard ${removed} ${label} queued trade${removed===1?"":"s"}?`,"Clear")) return;
+  try{
+    const r=await fetch("/api/queue",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({contributions:remaining,revision:state.queueRevision})});
+    const data=await r.json();if(!r.ok) throw new Error(data.error||`HTTP ${r.status}`);
+    state.queueRevision=data.revision;state.queue=data.queue;state.pricing.queueContributions=data.contributions;
+  }catch(e){toast("Queue clear failed: "+String(e).slice(0,160));}
 }
 function saveCustomTrade(){
   const name = $("cName").value.trim();
@@ -1325,24 +1522,48 @@ function saveCustomTrade(){
   const offer = {}; for(const id of offItems) offer[String(id)] = (offer[String(id)]||0) + 1;
   const require = {}; for(const id of reqItems) require[String(id)] = (require[String(id)]||0) + 1;
   const oR = Number(offR) || 0, rR = Number(reqR) || 0;
-  state.results.push({path:"custom", group_name:name,
+  const custom={path:"custom", group_name:name,
     payload:{offer, require, offer_robux:oR, require_robux:rR},
-    detail:`custom | offer ${offItems.join(",")} | require ${reqItems.join(",")} | robux ${oR}` + (rR ? ` | req robux ${rR}` : "")});
+    detail:`custom | offer ${offItems.join(",")} | require ${reqItems.join(",")} | robux ${oR}` + (rR ? ` | req robux ${rR}` : ""),
+    scope:"custom", contributionId:`c${++contributionSeq}`};
+  state.pricing.resultContributions.push(custom); state.results=PricingState.visible(state.pricing.resultContributions);
   $("customModal").classList.remove("open");
   renderReview();
 }
 function queueAll(){
-  const batch = state.results.splice(0);
-  for(const t of batch) delete t.generation;
-  state.queue = state.queue.concat(batch);
-  saveQueue().then(ok=>{ if(ok){ renderReview(); show(4); } });
+ return (async()=>{
+  const batch=state.pricing.resultContributions.slice();
+  if(!batch.length) return;
+  await refreshQueue();
+  const candidate=state.pricing.queueContributions.concat(batch);
+  try{
+    const r=await fetch("/api/queue",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({contributions:candidate,revision:state.queueRevision})});
+    const data=await r.json();
+    if(!r.ok) throw new Error(data.error||`HTTP ${r.status}`);
+    state.queueRevision=data.revision; state.queue=data.queue;
+    state.pricing.queueContributions=data.contributions;
+    state.pricing.resultContributions=state.pricing.resultContributions.filter(x=>!batch.includes(x));
+    state.results=PricingState.visible(state.pricing.resultContributions);
+    renderReview(); show(4);
+  }catch(e){toast("Staging failed: "+String(e).slice(0,160));}
+ })();
+}
+
+async function refreshQueue(){
+  try{
+    const r=await fetch("/api/queue"); if(!r.ok) return false;
+    const data=await r.json(); state.queueRevision=data.revision||0; state.queue=data.queue||[];
+    state.pricing.queueContributions=data.contributions||data.queue||[]; return true;
+  }catch(e){return false;}
 }
 
 /* ---- staged trades (in-memory; the sender consumes these) ---- */
 async function saveQueue(){
   const r = await fetch("/api/queue",{method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({queue:state.queue})});
+    body:JSON.stringify({contributions:state.pricing.queueContributions,revision:state.queueRevision})});
   if(!r.ok) toast("Staging trades failed (HTTP "+r.status+") - staying on Review.");
+  if(r.ok){const data=await r.json();state.queueRevision=data.revision;state.queue=data.queue;state.pricing.queueContributions=data.contributions;}
   return r.ok;
 }
 
@@ -1388,6 +1609,7 @@ async function loadUsersPreview(force=false){
     usersPreviewCache = null;
     return;
   }
+  if(j.item_badges) state.itemBadgeMap=j.item_badges;
   usersPreviewCache = j;
   renderUsersPreview(j);
 }
@@ -1397,13 +1619,13 @@ function setSendStatus(text, cls){
   el.className = "status-line" + (cls ? " "+cls : "");
 }
 function qtyVal(items, rob){ // Σ value*qty (+robux)
-  return rob + items.reduce((s,i)=> s + (Number(i.effective_value)||0) * (i.qty||1), 0);
+  return rob + items.reduce((s,i)=> s + (Number(i.value)||0) * (i.qty||1), 0);
 }
 const fmtNum = n => { n = Math.round(Number(n)||0); return n>=10000 ? Math.round(n/100)/10+"k" : n.toLocaleString(); };
 function renderUsersPreview(j){
   const out = [];
   for(const u of j.preview){
-    let rows = "";
+    const rows = [];
     let gV = 0, bV = 0;
     for(const t of u.trades||[]){
       const ov = qtyVal(t.offer, t.offering_robux||0);
@@ -1414,7 +1636,8 @@ function renderUsersPreview(j){
         `<span class="tdesc"><b style="color:var(--fail)">you give</b> ${uitemsHtml(t.offer,t.offering_robux)} `+
         `<span class="muted">(${esc(fmtNum(ov))})</span> &nbsp;→&nbsp; `+
         `<b style="color:var(--sent)">you get</b> ${uitemsHtml(t.required,t.required_robux)} `+
-        `<span class="muted">(${esc(fmtNum(rv))})</span></span></div>`);
+        `<span class="muted">(${esc(fmtNum(rv))})</span></span>`+
+        `${t.pricing&&t.pricing.usd_available?`<span class="muted">USD: ${esc(PricingState.formatUsd(t.pricing.offer_usd))} → ${esc(PricingState.formatUsd(t.pricing.request_usd))}</span>`:""}</div>`);
     }
     const p = bV - gV;
     out.push(`<div class="cell">${u.avatar?`<img class="avatar" src="${esc(img(u.avatar))}" alt="" onerror="this.remove();">`:""}`+
@@ -1430,10 +1653,11 @@ function renderUsersPreview(j){
 }
 function uitemsHtml(items, robux){
   const bits = (items||[]).map(i=>{
-    const v = i.effective_value ? ` <span class="muted">· ${esc(fmtNum(i.effective_value))}${i.is_rap_only?" (RAP-only)":""}</span>` : "";
-    return `<span class="uitem">${i.image?`<img src="${esc(img(i.image))}" alt="" onerror="this.remove();">`:""}<span>${i.qty>1?`<b>${i.qty}×</b> `:""}${esc(i.name)}</span>${v}</span>`;
+     const value = displayValue(i);
+    const v = value ? ` <span class="muted">· ${esc(fmtNum(value))}</span>` : "";
+     return `<span class="uitem">${i.image?`<img src="${esc(img(i.image))}" alt="" onerror="this.remove();">`:""}<span>${i.qty>1?`<b>${i.qty}×</b> `:""}${esc(i.name)}</span>${v}${ItemBadges.render(itemBadgesFor(i))?`<span class="item-badges">${ItemBadges.render(itemBadgesFor(i))}</span>`:""}</span>`;
   }).join("") || '<span class="muted">—</span>';
-  return robux ? bits + `<span class="uitem"><b>${esc(fmtNum(robux))} R$</b></span>` : bits;
+  return robux ? bits + `<span class="uitem"><b><img class="robux-icon" src="/static/item-badges/robux.png" alt=""> ${esc(fmtNum(robux))} R$</b></span>` : bits;
 }
 const ST_LABEL = {queued:"Queued", sending:"Sending…", retry:"Retrying", sent:"Sent ✓",
                   dryrun:"[DRY] would send", skipped:"Skipped", failed:"Failed", dim:"Not sent"};
@@ -1457,7 +1681,10 @@ async function startSend(){
   const recap = n
     ? `${dry ? "DRY RUN — " : ""}Send ${n} queued trade${n===1?"":"s"}?\nYou give about ${fmtNum(gV)} value in total.${dry ? "\nNo real offers will be sent." : ""}`
     : `Start the sender${dry ? " (dry run)" : ""}?\nThe staged queue looks empty - generate trades first unless you know a saved run is queued.`;
-  if(!await askOk(recap, dry ? "Dry run" : "Start send")) return;
+  const hasUsdBasis=state.queue.some(x=>x.generation&&x.generation.basis==="routility_usd");
+  const usdTotal=PricingState.usdQueueTotal(state.queue);
+  const recapWithUsd=recap+(hasUsdBasis?`\nUSD-basis queued trades: ${PricingState.formatUsd(usdTotal)}`:"");
+  if(!await askOk(recapWithUsd, dry ? "Dry run" : "Start send")) return;
   const r = await fetch("/api/send/start",{method:"POST",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({dry_run: dry})});
   if(!r.ok){ setSendStatus("Start failed: "+((await r.json()).error||"unknown error"), "err"); }
@@ -1564,7 +1791,7 @@ async function renderJobs(){
     const rows = (from>0?`<div class="trow"><span class="tdesc" style="opacity:.6">… ${from} earlier</span></div>`:"")
       + all.slice(from,to).map(t=>{
       const clickable = t.log_line != null;
-      return `<div class="trow" ${clickable?`role="button" tabindex="0" style="cursor:pointer" title="show in log" onclick="jumpToLog(${t.log_line})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();jumpToLog(${t.log_line})}"`:""}>
+      return `<div class="trow" ${clickable?`role="button" tabindex="0" style="cursor:pointer" onclick="jumpToLog(${t.log_line})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();jumpToLog(${t.log_line})}"`:""}>
         <span class="badge-st st-${t.status}">${ST_LABEL[t.status]||t.status}</span>
         <span>${esc(t.name)}</span>
         <span class="tdesc">${esc(t.desc)}</span>
@@ -1675,11 +1902,21 @@ function imgWarm(u){
   },60);
 }
 function fmt(n){ return (n===null||n===undefined||n===-1||n==="-1") ? "-" : Number(n).toLocaleString(); }
+function displayValue(i){
+  if(typeof state!=="undefined" && state.displayValueBasis==="routility_value"){
+    const row=state.pricingCatalog&&state.pricingCatalog[String(i.asset_id)];
+    return row&&row.value!=null?row.value:null;
+  }
+  return i.value===-1 && i.rap!=null ? i.rap : i.value;
+}
+function displayUsd(i){
+  const row=state.pricingCatalog&&state.pricingCatalog[String(i.asset_id)];
+  return row&&row.usd_eligible?PricingState.formatUsd(row.usd):"—";
+}
 function applyTheme(){
   var p = document.documentElement.dataset.themePref || "dark";
   document.documentElement.dataset.theme = p === "light" ? "light" : "dark";
   $("themeLbl").innerHTML = p === "light" ? ICONS.sun + " Light" : ICONS.moon + " Dark";
-  $("themeBtn").title = "Theme: " + (p === "light" ? "Light" : "Dark") + " (click to toggle)";
 }
 function cycleTheme(){
   var next = document.documentElement.dataset.themePref === "light" ? "dark" : "light";
@@ -1785,14 +2022,23 @@ async function confirmSaveModal(){
       if(!state.inv.length){ $("saveMsg").textContent = "Inventory not loaded yet."; return; }
       const existing = [...$("saveExistingSel").options].some(o=>o.value === name);
       if(existing && !await askOk(`Overwrite the existing save "${name}"?`, "Overwrite")) return;
-      const assets = {};
-      for(const i of state.inv) assets[String(i.asset_id)] = i.value_typed || "";
-      const combo_targets = {2:comboTargets[2], 3:comboTargets[3], 4:comboTargets[4]};
-      const selected = [...new Set(state.inv.filter(i=>i.selected).map(i=>String(i.asset_id)))];
+      for(const i of state.inv){
+        const raw=String(i.value_typed||"").trim();
+        if(raw) PricingState.setOverride(state.pricing,state.upgradeBasis,i.asset_id,raw);
+      }
+      const pricing_inputs=Object.fromEntries(PRICING_BASES.map(b=>{
+        const inputs=PricingState.inputsFor(state.pricing,b);
+        if(b===state.comboBasis){
+          inputs.selected=[...new Set(state.inv.filter(i=>i.selected).map(i=>String(i.asset_id)))];
+          if(Object.values(comboTargets).some(Boolean)) inputs.combo_targets={...comboTargets};
+          inputs.combo_targets_by_item=JSON.parse(JSON.stringify(comboTargetsByItem||{}));
+        }
+        if(b===state.upgradeBasis) inputs.ran_upgrades=!!state.wantUpgrades;
+        return [b,inputs];
+      }));
       r = await fetch("/api/saves",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({name, data:{version:5, created:Date.now(), assets, combo_targets,
-          combo_targets_by_item:comboTargetsByItem, selected,
-          ran_upgrades:!!state.wantUpgrades}})});
+        body:JSON.stringify({name, data:{version:6, created:Date.now(), pricing_inputs,
+          display_value_basis:state.displayValueBasis, active_generation_basis:state.comboBasis}})});
     }
     if(!r.ok){ $("saveMsg").textContent = (await r.json().catch(()=>({}))).error || `Failed (HTTP ${r.status}).`; return; }
   } catch(e){ $("saveMsg").textContent = "Failed: "+e; return; }
@@ -1870,13 +2116,16 @@ async function applySave(){
   try {
     const r = await fetch(`/api/saves/${encodeURIComponent(name)}`);
     if(!r.ok){ $("loadMsg").textContent = `Load failed (HTTP ${r.status}).`; return; }
-    data = await r.json();
+    data = PricingState.migrateSetup(await r.json());
   } catch(e){ $("loadMsg").textContent = "Load failed: "+e; return; }
   if(data.compatibility_notice)
     await appConfirm(data.compatibility_notice, [{label:"OK",value:true,cls:"btn-ok"}]);
-  const assets = data.assets || {};
+  const pricingInputs=data.pricing_inputs||{};
+  const legacyInputs=pricingInputs.rolimons_value||{};
+  const assets=legacyInputs.overrides||{};
+  const allOverrides=Object.values(pricingInputs).flatMap(x=>Object.keys(x.overrides||{}));
   const cur = new Set(state.inv.map(i=>String(i.asset_id)));
-  const ids = Object.keys(assets);
+  const ids = [...new Set(allOverrides)];
   const missing = ids.filter(a=>!cur.has(a));
   if(missing.length){
     const choice = await appConfirm(
@@ -1890,29 +2139,34 @@ async function applySave(){
     }
     if(choice !== "apply") return;
   }
-  const byId = new Map(state.inv.map(i=>[String(i.asset_id), i]));
+  const byId = new Map();
+  for(const i of state.inv){const k=String(i.asset_id);if(!byId.has(k))byId.set(k,[]);byId.get(k).push(i);}
   for(const [a,v] of Object.entries(assets)){
-    const it = byId.get(a);
-    if(it) it.value_typed = v;
+    for(const it of (byId.get(a)||[])) it.value_typed = v;
   }
-  // v1 saves carry values only - selection/blacklist/targets untouched for those
-  const hasTargets = !!data.combo_targets;
-  const hasSel = Array.isArray(data.selected);
+  for(const b of PRICING_BASES) state.pricing.inputs[b]=JSON.parse(JSON.stringify(pricingInputs[b]||state.pricing.inputs[b]));
+  state.regenerateBases=Object.keys(pricingInputs);
+  state.displayValueBasis=data.display_value_basis||"rolimons_value";
+  state.comboBasis=data.active_generation_basis||"rolimons_value";
+  state.upgradeBasis=data.active_generation_basis||"rolimons_value";
+  $("comboBasis").value=state.comboBasis; $("upgradeBasis").value=state.upgradeBasis;
+  setUpgradeBasis(state.upgradeBasis);
+  const activeInputs=pricingInputs[state.comboBasis]||legacyInputs;
+  const hasTargets = Object.hasOwn(activeInputs,"combo_targets");
+  const hasSel = Object.hasOwn(activeInputs,"selected");
   if(hasTargets) clearTargets();
   if(hasSel) for(const i of state.inv) i.selected = false;
   if(hasSel){
-    const selSet = new Set(data.selected);
+    const selSet = new Set(activeInputs.selected);
     for(const i of state.inv) i.selected = selSet.has(String(i.asset_id));
   }
   if(hasTargets){
-    $("t2").value = data.combo_targets[2] ?? "";
-    $("t3").value = data.combo_targets[3] ?? "";
-    $("t4").value = data.combo_targets[4] ?? "";
+    $("t2").value = activeInputs.combo_targets[2] ?? activeInputs.combo_targets["2"] ?? "";
+    $("t3").value = activeInputs.combo_targets[3] ?? activeInputs.combo_targets["3"] ?? "";
+    $("t4").value = activeInputs.combo_targets[4] ?? activeInputs.combo_targets["4"] ?? "";
     comboTargets = {2:$("t2").value, 3:$("t3").value, 4:$("t4").value};
   }
-  if(data.combo_targets_by_item && typeof data.combo_targets_by_item === "object"){
-    comboTargetsByItem = data.combo_targets_by_item;
-  }
+  comboTargetsByItem = activeInputs.combo_targets_by_item || {};
   closeLoadModal();
   renderInv(); renderCards();
   
@@ -1924,33 +2178,39 @@ async function applySave(){
     (hasSel?`, ${selCount} selected`:"") +
     (missing.length?`, ${missing.length} not in inventory`:"") +
     (data.compatibility_notice?` ${data.compatibility_notice}`:"");
-  state.wantUpgrades = !!data.ran_upgrades;
+  state.wantUpgrades = !!activeInputs.ran_upgrades;
   autoGenerate();
 }
 
 /* input-only saves: regenerate trades from the restored setup (nothing cached) */
 async function autoGenerate(){
-  const sel = [...new Set(state.inv.filter(i=>i.selected).map(i=>String(i.asset_id)))];
-  for(const asset of sel){
-    const t = comboTargetsByItem[String(asset)];
-    if(!t) continue;
-    pendingAsset = asset;
-    $("t2").value = t[2] ?? "";
-    $("t3").value = t[3] ?? "";
-    $("t4").value = t[4] ?? "";
-    await runCombo();
+  const bases=state.regenerateBases||PRICING_BASES;
+  for(const basis of bases){
+    const inputs=PricingState.inputsFor(state.pricing,basis);
+    const selected=Array.isArray(inputs.selected)?inputs.selected:[];
+    const targetsByItem=inputs.combo_targets_by_item||{};
+    state.comboBasis=basis; $("comboBasis").value=basis;
+    for(const asset of selected){
+      const t=targetsByItem[String(asset)]; if(!t) continue;
+      pendingAsset=String(asset);
+      $("t2").value=t[2]??t["2"]??""; $("t3").value=t[3]??t["3"]??""; $("t4").value=t[4]??t["4"]??"";
+      await runCombo();
+    }
+    if(inputs.ran_upgrades){state.upgradeBasis=basis;$("upgradeBasis").value=basis;await runUpgrade(true);}
   }
   pendingAsset = null;
   $("targetModal").classList.remove("open");
-  if(state.wantUpgrades) await runUpgrade(true);
+  state.regenerateBases=null;
   renderReview();
   show(3);
 }
 async function clearUpgrades(){
-  const n = state.results.filter(x=>x.path==="upgrade").length;
+  const n = state.pricing.resultContributions.filter(x=>x.path==="upgrade").length;
   if(n && !await askOk(`Discard ${n} generated upgrade trade${n===1?"":"s"}? This cannot be undone.`, "Clear")) return;
   state.wantUpgrades = false;
-  state.results = state.results.filter(x=>x.path!=="upgrade");
+  state.pricing.resultContributions=state.pricing.resultContributions.filter(x=>x.path!=="upgrade");
+  for(const basis of PRICING_BASES) PricingState.invalidateRun(state.pricing,`upgrade:${basis}`);
+  state.results=PricingState.visible(state.pricing.resultContributions);
   $("upgradeNote").textContent = "Upgrade trades cleared.";
   
   if($("v3").classList.contains("active")) renderReview();
@@ -1962,6 +2222,8 @@ const SET_GROUPS = [
   ["Credentials", ["credentials.roblox_cookie","credentials.opt_secret","credentials.roblox_cloud_api_key","rolimons.roli_data","rolimons.roli_verification"]],
   ["Discord", ["discord.bot_token", "discord.channel_id"]],
   ["Drop Detection", ["drop_detection.enabled","drop_detection.drop_whitelist","drop_detection.max_value_threshold","drop_detection.price_ranges"]],
+  ["Routility Value Drop Detection", ["routility_drop_detection.enabled","routility_drop_detection.drop_whitelist","routility_drop_detection.max_value_threshold","routility_drop_detection.price_ranges"]],
+  ["Pricing", ["pricing.display_value_basis","pricing.robux_conversion.enabled","pricing.robux_conversion.usd_per_1000"]],
   ["Downgrade", ["finders.combo.blacklisted_ids","finders.combo.whitelisted_ids","finders.combo.max_item_value","finders.combo.exclude_bundles","finders.combo.include_unassigned_demand"]],
   ["Upgrade", ["finders.upgrade.robux_tolerance_pct","finders.upgrade.upgrade_targets","finders.upgrade.blacklisted_ids","finders.upgrade.whitelisted_ids","finders.upgrade.include_unassigned_demand","finders.upgrade.exclude_bundles","finders.upgrade.max_target_value","finders.upgrade.prioritize_rap_over_demand","finders.upgrade.max_item_percentage"]],
   ["Sender", ["trading_limits.only_one_trade_per_tradegroup","delays.start_time_delay_minutes","delays.between_trade_types_seconds","delays.between_users_seconds","delays.disable_startup_warnings","filters.owned_since_min_days","filters.owned_since_max_days","filters.last_online_max_days"]]
@@ -1978,6 +2240,13 @@ const SET_LABELS = {
   "drop_detection.drop_whitelist":"Whitelist (Item IDs)",
   "drop_detection.max_value_threshold":"Max Item Value",
   "drop_detection.price_ranges":"Tolerance by Value Range",
+  "routility_drop_detection.enabled":"Enabled",
+  "routility_drop_detection.drop_whitelist":"Whitelist (Item IDs)",
+  "routility_drop_detection.max_value_threshold":"Max Item Value",
+  "routility_drop_detection.price_ranges":"Tolerance by Value Range",
+  "pricing.display_value_basis":"Displayed Value Source",
+  "pricing.robux_conversion.enabled":"Convert Robux to USD",
+  "pricing.robux_conversion.usd_per_1000":"USD per 1,000 Robux",
   "finders.combo.blacklisted_ids":"Blacklisted Item IDs",
   "finders.combo.whitelisted_ids":"Only Make Combos With These Item IDs",
   "finders.combo.max_item_value":"Max Single Received Item Value",
@@ -2006,13 +2275,13 @@ const SET_LABELS = {
 function setGet(path){
   return path.split(".").reduce((o,k)=>(o==null?undefined:o[k]), state.settingsCfg);
 }
-function addRangeRow(){
-  const host = document.querySelector("#settingsBody #rangeRows");
+function addRangeRow(owner="drop_detection"){
+  const host = document.querySelector(`#settingsBody #rangeRows-${owner}`);
   if(!host) return;
-  host.insertAdjacentHTML("beforeend", rangeRow("", ""));
+  host.insertAdjacentHTML("beforeend", rangeRow("", "", owner));
 }
-function rangeRow(range, buf){
-  return `<div class="setrow rngrow"><label>Buffer for <input type="text" data-kind="range" value="${esc(range)}"></label>
+function rangeRow(range, buf, owner="drop_detection"){
+  return `<div class="setrow rngrow" data-owner="${owner}"><label>Buffer for <input type="text" data-kind="range" value="${esc(range)}"></label>
     <input class="rbuf" type="text" data-kind="buffer" placeholder="buffer" value="${esc(buf)}">
     <button class="btn btn-ghost" onclick="this.closest('.rngrow').remove()">X</button></div>`;
 }
@@ -2021,14 +2290,15 @@ function openSettings(){
     state.settingsCfg = cfg;
     $("settingsBody").innerHTML = SET_GROUPS.map(([title, paths])=>
       `<details${title==="Credentials"?" open":""}><summary>${esc(title)}</summary>${paths.map(p=>{
-        if(p==="drop_detection.price_ranges"){
+        if(p==="drop_detection.price_ranges"||p==="routility_drop_detection.price_ranges"){
+          const owner=p.split(".")[0];
           const pr = setGet(p) || {};
           const rows = Object.entries(pr).map(([k,v])=>{
             const m = k.split("-"); return {lo:Number(m[0]), hi:Number(m[1]), buf:v};
           }).sort((a,b)=>a.lo-b.lo)
-            .map(r=>rangeRow(`${r.lo}-${r.hi}`, String(r.buf))).join("");
-          return `<div id="rangeRows">${rows}</div>
-            <div class="setrow"><button class="btn btn-ghost" onclick="addRangeRow()">+ Add range</button></div>`;
+            .map(r=>rangeRow(`${r.lo}-${r.hi}`, String(r.buf),owner)).join("");
+          return `<div id="rangeRows-${owner}">${rows}</div>
+            <div class="setrow"><button class="btn btn-ghost" onclick="addRangeRow('${owner}')">+ Add range</button></div>`;
         }
         return editor(p, setGet(p));
       }).join("")}</details>`
@@ -2078,8 +2348,8 @@ function editor(path, val){
 }
 async function saveSettings(){
   const root = JSON.parse(JSON.stringify(state.settingsCfg));
-  const rngRows = [...document.querySelectorAll("#settingsBody .rngrow")];
-  if(rngRows.length){
+  for(const owner of ["drop_detection","routility_drop_detection"]){
+    const rngRows=[...document.querySelectorAll(`#settingsBody .rngrow[data-owner="${owner}"]`)];
     const pr = {};
     for(const row of rngRows){
       const range = row.querySelector('[data-kind="range"]').value.trim();
@@ -2094,7 +2364,7 @@ async function saveSettings(){
       }
       pr[lo+"-"+hi] = Number(buf);
     }
-    let dd = root.drop_detection || (root.drop_detection = {});
+    let dd = root[owner] || (root[owner] = {});
     dd.price_ranges = pr;
   }
   const badFields = [];

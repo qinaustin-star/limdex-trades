@@ -1,9 +1,11 @@
 ﻿"""wizard-slim backend: combo market-pool (valued items only) + upgrade overrides."""
 import os
+import json
 import shutil
 import subprocess
 import tempfile
 import unittest
+from decimal import Decimal
 from unittest import mock
 
 from webui import server as srv
@@ -32,6 +34,217 @@ def _row(name, acr, rap, val, demand=-1):
 _DETAILS = {"101": _row("Alpha", "ALP", 100, 250, demand=3),
             "102": _row("Beta", "BET", 90, -1),    # unvalued: rap-only -> excluded
             "103": _row("Gamma", "GAM", 50, 100, demand=1)}
+
+
+class TestPricingCatalogRoutes(unittest.TestCase):
+    def setUp(self):
+        self.client = srv.create_app().test_client()
+
+    def test_catalog_uses_bulk_cache_and_marks_usd_from_price_basis(self):
+        service = mock.Mock()
+        service.catalog.return_value = {"items": {
+            "1": {"name": "A", "priceBasis": "usd", "value": None, "usd": 2},
+            "2": {"name": "B", "priceBasis": "rap", "value": 20, "usd": 3},
+        }, "fetched_at": 1, "stale": False, "revision": 4}
+        with mock.patch.object(srv, "_routility_service", return_value=service):
+            with mock.patch.object(srv, "_build_context", return_value=_stub_ctx({})):
+                response = self.client.get("/api/pricing/catalog")
+        self.assertEqual(response.status_code, 200)
+        rows = response.get_json()["items"]
+        self.assertTrue(rows["1"]["usd_eligible"])
+        self.assertFalse(rows["2"]["usd_eligible"])
+        self.assertNotIn("allowlist", response.get_json())
+        service.catalog.assert_called_once_with()
+
+    def test_users_preview_rows_include_item_specific_badges(self):
+        details = {
+            "1": ["Offered", "", 1, 2, 2, 2, 1, 1, 1],
+            "2": ["Requested", "", 1, 2, 2, 2, 1, -1, 0],
+        }
+        client = mock.Mock()
+        client.rolimons_item_values = details
+        client._details_cache = (12, details)
+        client.fetch_rolimons_item_details.return_value = details
+        client.fetch_user_thumbnails.return_value = {}
+        bot = mock.Mock(last_user_priority=[{"user_id": 7, "trade_types": ["T"]}],
+                        _pricing_context_by_group={})
+        ctx = {"client": client, "bot": bot, "cfg": {}}
+        service = mock.Mock()
+        service.catalog.return_value = {"items": {"1": {"projected": True}},
+                                        "fetched_at": 15, "stale": False}
+        with mock.patch.object(srv, "_build_context", return_value=ctx), \
+                mock.patch.object(srv, "_routility_service", return_value=service), \
+                mock.patch.object(srv.state, "load_trade_groups", return_value=[{
+                    "name": "T", "offer": {"1": 1}, "require": {"2": 1}}]), \
+                mock.patch.object(srv.state, "store_path", return_value="missing-item-names.json"), \
+                mock.patch.object(srv.ccid_gate, "load_images_cache", return_value={}):
+            response = self.client.get("/api/users/preview")
+        trade = response.get_json()["preview"][0]["trades"][0]
+        self.assertEqual(trade["offer"][0]["badges"], ["projected", "rare"])
+        self.assertEqual(trade["required"][0]["badges"], [])
+        service.catalog.assert_called_once_with()
+
+    def test_pricing_catalog_exposes_merged_display_badges_and_freshness(self):
+        details = {"1": ["A", "", 1, 2, 2, 2, 1, 1, 1]}
+        ctx = _stub_ctx(details)
+        ctx["client"].rolimons_item_values = details
+        service = mock.Mock()
+        service.catalog.return_value = {"items": {"1": {
+            "priceBasis": "usd", "usd": Decimal("1.25"), "projected": True,
+            "hyped": True, "hoarded": True, "ultra": True}},
+            "fetched_at": 10, "stale": False, "revision": 4}
+        with mock.patch.object(srv, "_routility_service", return_value=service), \
+                mock.patch.object(srv, "_build_context", return_value=ctx):
+            response = self.client.get("/api/pricing/catalog")
+        data = response.get_json()
+        self.assertEqual(data["item_badges"]["1"],
+                         ["projected", "hyped", "hoarded", "ultra-rare"])
+        self.assertEqual(data["routility_at"], 10)
+        self.assertTrue(data["routility_available"])
+        service.catalog.assert_called_once_with()
+
+    def test_catalog_search_and_lookup_decorate_rows_without_per_item_fetches(self):
+        details = {"1": ["A", "", 1, 2, 2, 2, 1, 1, 0]}
+        ctx = _stub_ctx(details)
+        ctx["client"].rolimons_item_values = details
+        ctx["client"].bundle_ids = set()
+        ctx["client"].fetch_thumbnails = mock.Mock(return_value={})
+        service = mock.Mock()
+        service.catalog.return_value = {"items": {"1": {"hyped": True}},
+                                        "fetched_at": 10, "stale": False,
+                                        "revision": 1}
+        with mock.patch.object(srv, "_build_context", return_value=ctx), \
+                mock.patch.object(srv.ccid_gate, "_load_images_cache", return_value={
+                    "1": {"url": "https://img.test/1.png", "at": 9999999999}}), \
+                mock.patch.object(srv.ccid_gate, "images_fresh", return_value=True), \
+                mock.patch.object(srv, "_routility_service", return_value=service):
+            search = self.client.get("/api/catalog/search?q=A")
+            lookup = self.client.post("/api/catalog/lookup", json={"ids": [1]})
+        self.assertEqual(search.get_json()["rows"][0]["badges"], ["projected", "hyped"])
+        self.assertEqual(lookup.get_json()["rows"][0]["badges"], ["projected", "hyped"])
+        self.assertEqual(service.catalog.call_count, 2)
+        service.catalog.side_effect = srv.RoutilityUnavailable("offline")
+        with mock.patch.object(srv, "_build_context", return_value=ctx), \
+                mock.patch.object(srv.ccid_gate, "_load_images_cache", return_value={
+                    "1": {"url": "https://img.test/1.png", "at": 9999999999}}), \
+                mock.patch.object(srv.ccid_gate, "images_fresh", return_value=True):
+            fallback = self.client.get("/api/catalog/search?q=A")
+        self.assertEqual(fallback.status_code, 200)
+        self.assertEqual(fallback.get_json()["rows"][0]["badges"], ["projected"])
+
+    def test_legacy_index_routes_are_gone(self):
+        for path, method in (("/api/pricing/usd-index", "get"),
+                             ("/api/pricing/usd-index/refresh", "post"),
+                             ("/api/pricing/usd-index/cancel", "post")):
+            response = getattr(self.client, method)(path, json={"confirm": True, "revision": 0})
+            self.assertEqual(response.status_code, 404, path)
+
+    def test_settings_no_longer_renders_allowlist_maintenance_controls(self):
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        body = response.get_data(as_text=True)
+        for obsolete in ("usdIndexStatus", "usdIndexRefresh", "usdIndexStop",
+                         "confirmUsdIndexRefresh", "refreshUsdIndexStatus"):
+            self.assertNotIn(obsolete, body)
+
+
+class TestPricingSaveSchema(unittest.TestCase):
+    def test_v6_saves_keep_only_basis_inputs_and_known_fields(self):
+        clean = srv._setup_data({"version":6,"display_value_basis":"routility_value",
+            "active_generation_basis":"routility_usd","pricing_inputs":{
+                "routility_usd":{"selected":["101"],"overrides":{"101":"175.50"},
+                    "combo_targets":{"2":"0.003"},"combo_targets_by_item":{},
+                    "combo_max_item_value":"18.25","target_aims":{"202":"12.50"},
+                    "upgrade":{"max_target_value":"200.00"},"ran_upgrades":True,
+                    "queue":["injected"],"generation_prices":{"1":"0.01"}}},
+            "queue":["injected"],"credentials":{"token":"secret"}})
+        self.assertEqual(clean["pricing_inputs"]["routility_usd"]["overrides"],{"101":"175.50"})
+        self.assertNotIn("queue", clean)
+        self.assertNotIn("generation_prices", clean["pricing_inputs"]["routility_usd"])
+        self.assertNotIn("credentials", clean)
+
+    def test_v6_rejects_unknown_basis_and_non_decimal_override(self):
+        with self.assertRaises(ValueError):
+            srv._setup_data({"version":6,"pricing_inputs":{"future":{"overrides":{}}}})
+        with self.assertRaises(ValueError):
+            srv._setup_data({"version":6,"pricing_inputs":{"routility_usd":{"overrides":{"1":"NaN"}}}})
+        with self.assertRaises(ValueError):
+            srv._setup_data({"version":6,"pricing_inputs":{"rolimons_value":{"upgrade":{"robux":-1}}}})
+        with self.assertRaises(ValueError):
+            srv._setup_data({"version":6,"pricing_inputs":{"rolimons_value":{"upgrade":{"upgrade_targets":{"3_items":"oops"}}}}})
+
+
+class TestPricingLocalAssets(unittest.TestCase):
+    def test_root_references_only_bundled_pricing_icons(self):
+        from pathlib import Path
+        root=Path(__file__).resolve().parents[1]
+        response=srv.create_app().test_client().get("/")
+        self.assertEqual(response.status_code,200)
+        body=response.get_data(as_text=True)
+        for asset in ("rolimons.svg","routility.png","usd.svg"):
+            self.assertTrue((root/"webui"/"static"/asset).is_file(),asset)
+        self.assertNotIn("https://routility.io/icons/logo-90.png",body)
+
+
+class TestQueuePricingContext(unittest.TestCase):
+    def test_context_is_separate_from_unchanged_sender_groups(self):
+        entry={"path":"upgrade","group_name":"UpA1",
+               "payload":{"give_ids":[101,101],"get_id":202,"robux_added":100},
+               "generation":{"basis":"routility_usd","unit":"usd",
+                             "conversion":{"enabled":True,"usd_per_1000":"1.25"},
+                             "pricing":{"effective_prices":{"101":"3.00","202":"7.00"}}}}
+        expected=srv._queue_to_groups([entry])
+        context={}
+        actual=srv._queue_to_groups([entry],context)
+        self.assertEqual(actual,expected)
+        self.assertEqual(actual[0]["offer"],{"101":2})
+        self.assertEqual(actual[0]["require"],{"202":1})
+        self.assertEqual(actual[0]["offer_robux"],100)
+        self.assertIn(actual[0]["name"],context)
+        self.assertEqual(context[actual[0]["name"]]["generation"],entry["generation"])
+
+    def test_usd_totals_never_omit_missing_items_or_unconverted_robux(self):
+        total=srv._pricing_total({"101":"1.25","202":"2.00"},{"101":2,"202":1},0,{
+            "enabled":False,"usd_per_1000":"1.00"})
+        self.assertEqual(total,"4.50")
+        self.assertIsNone(srv._pricing_total({"101":"1.25"},{"101":1,"202":1},0,{
+            "enabled":True,"usd_per_1000":"1.00"}))
+        self.assertIsNone(srv._pricing_total({"101":"1.25"},{"101":1},100,{
+            "enabled":False,"usd_per_1000":"1.00"}))
+        self.assertEqual(srv._pricing_total({"101":"1.25"},{"101":1},100,{
+            "enabled":True,"usd_per_1000":"1.00"}),"1.35")
+
+    def test_runtime_context_keeps_generation_and_freezes_current_usd(self):
+        groups=[{"name":"UpA1","offer":{"101":2},"require":{"202":1},
+                 "offer_robux":100,"require_robux":0}]
+        context={"UpA1":{"generation":{"basis":"routility_value",
+                 "pricing":{"effective_prices":{"101":"90"}}}}}
+        snapshot=srv._attach_runtime_pricing(context,groups,"routility_usd",
+            {"101":"1.00","202":"2.50"},{"101":"1.10","202":None},
+            {"enabled":True,"usd_per_1000":"1.00"})
+        self.assertEqual(snapshot["UpA1"]["generation"],context["UpA1"]["generation"])
+        self.assertEqual(snapshot["UpA1"]["offer_usd"],"2.30")
+        self.assertIsNone(snapshot["UpA1"]["request_usd"])
+        self.assertFalse(snapshot["UpA1"]["usd_complete"])
+
+
+class TestFetchInstancesJs(unittest.TestCase):
+    def test_gate_instance_envelope_is_not_treated_as_a_saved_setup(self):
+        node=shutil.which("node")
+        if not node:
+            self.skipTest("node runtime not installed")
+        with open(os.path.join(os.path.dirname(__file__),"..","webui","templates","index.html"),encoding="utf-8") as fh:
+            src=fh.read()
+        function=TestGenerationSummaryJs._extract_fn(src,"fetchInstances")
+        function="async "+function
+        harness="""
+const PricingState=require(%s); const state={userId:123};
+const toast=()=>{}; const fetch=async()=>({ok:true,json:async()=>({instances:[{asset_id:9}]})});
+%s
+fetchInstances(true).then(rows=>{if(rows.length!==1||rows[0].asset_id!==9)process.exit(1)});
+"""%(json.dumps(os.path.abspath(os.path.join(os.path.dirname(__file__),"..","webui","static","pricing-state.js"))),function)
+        result=subprocess.run([node,"-e",harness],capture_output=True,text=True)
+        self.assertEqual(result.returncode,0,result.stderr)
 
 
 class TestComboMarketPool(unittest.TestCase):
@@ -162,6 +375,50 @@ class TestComboMarketPool(unittest.TestCase):
         self.assertTrue(first["anchor_is_rap_only"])
         self.assertEqual(first["avg_demand"], 2)   # (3 + 1) / 2
 
+    def test_routility_value_generation_uses_catalog_only(self):
+        service = mock.Mock()
+        service.catalog.return_value = {"items": {
+            "101": {"value": 100, "usd": 2},
+            "102": {"value": 150, "usd": 3},
+            "103": {"value": 150, "usd": 4},
+        }, "fetched_at": 10, "revision": 2, "stale": False}
+        with mock.patch.object(srv, "_build_context", return_value=_stub_ctx(
+                _DETAILS, {"include_unassigned_demand": True})), \
+                mock.patch.object(srv, "_routility_service", return_value=service):
+            response = self.app.post("/api/combo/generate", json={
+                "anchor_asset_id": "101", "basis": "routility_value",
+                "targets": {"2": "300"}})
+        self.assertEqual(response.status_code, 200, response.get_json())
+        result = response.get_json()["results"][0]
+        self.assertEqual(result["item_ids"], [102, 102])
+        self.assertEqual(result["generation"]["basis"], "routility_value")
+        service.catalog.assert_called_once_with(for_generation=True)
+        service.allowlist_snapshot.assert_not_called()
+
+    def test_invalid_generation_basis_is_rejected(self):
+        response = self.app.post("/api/combo/generate", json={
+            "anchor_asset_id": "101", "basis": "unknown", "targets": {}})
+        self.assertEqual(response.status_code, 400)
+
+    def test_routility_drop_detector_receives_routility_value_tiers(self):
+        service=mock.Mock()
+        service.catalog.return_value={"items":{"101":{"value":Decimal("125"),"usd":Decimal("3")},
+            "102":{"value":Decimal("125"),"usd":Decimal("3")}},
+                                      "fetched_at":1,"revision":1,"stale":False}
+        seen={}
+        def detector(items,dd_config,already_blacklisted,status,value_tiers=None):
+            seen["value"]=items[102]["value"];seen["tiers"]=value_tiers
+            return items
+        with mock.patch.object(srv,"_build_context",return_value=_stub_ctx(
+                _DETAILS,{"include_unassigned_demand":True})),\
+                mock.patch.object(srv,"_routility_service",return_value=service),\
+                mock.patch.object(srv.drop_detection,"apply_drop_detection",side_effect=detector):
+            response=self.app.post("/api/combo/generate",json={"anchor_asset_id":"101",
+                "basis":"routility_value","targets":{"2":"300"}})
+        self.assertEqual(response.status_code,200,response.get_json())
+        self.assertEqual(seen["value"],Decimal("125"))
+        self.assertIn(125,seen["tiers"])
+
     def test_repeated_receive_ids_sum_rap_each_time(self):
         r = self._post(targets={"2": "200"})
         results = r.get_json()["results"]
@@ -229,7 +486,7 @@ class TestUpgradeOverrides(unittest.TestCase):
     def test_overrides_threaded_to_finder(self):
         captured = {}
         def fake_generate(client, ucfg, uid, excluded_ccids=None, verbose=False,
-                          value_overrides=None, generation=None):
+                          value_overrides=None, generation=None, **kwargs):
             captured["vo"] = value_overrides
             return [{"group_name": "UpT1"}]
         ctx = _stub_ctx({})
@@ -242,6 +499,30 @@ class TestUpgradeOverrides(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(captured["vo"], {"101": 5000})
 
+    def test_routility_upgrade_captures_exact_basis_snapshot(self):
+        captured = {}
+        def fake_generate(client, ucfg, uid, **kwargs):
+            captured.update(kwargs)
+            return []
+        service = mock.Mock()
+        service.catalog.return_value = {"items": {
+            "1": {"priceBasis": "usd", "value": 100, "usd": Decimal("1.25")}},
+            "fetched_at": 10, "revision": 2}
+        ctx = _stub_ctx({})
+        ctx["cfg"]["pricing"] = {"robux_conversion": {"enabled": True,
+                                                       "usd_per_1000": "3"}}
+        with mock.patch.object(srv, "_build_context", return_value=ctx), \
+                mock.patch.object(srv, "_routility_service", return_value=service), \
+                mock.patch.object(srv.upgrade_finder, "generate_upgrades",
+                                  side_effect=fake_generate):
+            response = self.app.post("/api/upgrade/generate", json={
+                "user_id": 7, "basis": "routility_usd"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(captured["basis"], "routility_usd")
+        self.assertEqual(captured["pricing_snapshot"]["prices"]["1"], Decimal("1.25"))
+        self.assertEqual(captured["generation"]["pricing"]["classification_source"],
+                         "routility_public_items.priceBasis")
+
 class TestSendStartBridge(unittest.TestCase):
     """P1: queue entries -> trade_groups store before bot.start."""
 
@@ -250,6 +531,21 @@ class TestSendStartBridge(unittest.TestCase):
         self.app = srv.create_app().test_client()
         self.saved = None
         self.started = {}
+        self.badge_details = {
+            "101": ["A", "", 100, 250, 250, 3, 1, 1, 0],
+            "102": ["B", "", 90, -1, -1, -1, -1, -1, 0],
+            "103": ["C", "", 50, 100, 100, 1, -1, -1, 0],
+        }
+        self.client = mock.Mock()
+        self.client.rolimons_item_values = self.badge_details
+        self.client._details_cache = (10, self.badge_details)
+        self.client.bundle_ids = {"999"}
+        self.client.fetch_rolimons_item_details.return_value = self.badge_details
+        self.service = mock.Mock()
+        self.service.catalog.return_value = {"items": {
+            "101": {"projected": True, "hyped": True},
+            "102": {"hoarded": True}, "103": {"rare": True}},
+            "fetched_at": 15, "stale": False, "revision": 1}
 
         started_ref = self.started
 
@@ -260,8 +556,12 @@ class TestSendStartBridge(unittest.TestCase):
             def start(self, max_trades_sent=None, dry_run=False):
                 started_ref["args"] = (max_trades_sent, dry_run)
 
+            def set_pricing_context(self, context):
+                started_ref["pricing"] = context
+
         self.bot = B()
-        ctx = {"cfg": {}, "client": None, "bot": self.bot, "log": []}
+        ctx = {"cfg": {"pricing": {}}, "client": self.client,
+               "bot": self.bot, "log": []}
         self._p1 = mock.patch.object(srv, "_build_context", return_value=ctx)
         self._p1.start()
         self._p2 = mock.patch.object(srv.state, "load_queue", return_value=[
@@ -278,9 +578,11 @@ class TestSendStartBridge(unittest.TestCase):
         self._p3 = mock.patch.object(srv.state, "save_trade_groups",
                                      side_effect=lambda g: setattr(self, "saved", g))
         self._p3.start()
+        self._p4 = mock.patch.object(srv, "_routility_service", return_value=self.service)
+        self._p4.start()
 
     def tearDown(self):
-        self._p3.stop(); self._p2.stop(); self._p1.stop(); srv._ctx.clear()
+        self._p4.stop(); self._p3.stop(); self._p2.stop(); self._p1.stop(); srv._ctx.clear()
 
     def test_queue_converts_to_groups_and_starts(self):
         r = self.app.post("/api/send/start", json={"dry_run": True, "max_trades_sent": 5})
@@ -299,6 +601,31 @@ class TestSendStartBridge(unittest.TestCase):
                                   "require": {"202": 1, "203": 2},
                                   "offer_robux": 15, "require_robux": 0})
         self.assertEqual(self.started["args"], (5, True))
+
+    def test_send_start_freezes_recipe_scoped_badges_in_separate_context(self):
+        r = self.app.post("/api/send/start", json={"dry_run": True})
+        self.assertEqual(r.status_code, 200)
+        down = self.started["pricing"]["DownBET1"]["item_badges"]
+        self.assertEqual(down, {"101": ["projected", "hyped"],
+                                "102": ["hoarded"], "103": ["rare"]})
+        self.assertEqual(self.started["pricing"]["UpT1"]["item_badges"], {
+            "101": ["projected", "hyped"], "102": ["hoarded"], "555": []})
+        self.assertEqual(self.started["pricing"]["HandMade"]["item_badges"], {
+            "201": [], "202": [], "203": []})
+        self.assertEqual(self.saved[0]["require"], {"101": 1, "103": 1})
+        self.service.catalog.assert_called_once_with()
+
+    def test_pricing_source_tag_does_not_change_recipe_or_group(self):
+        from core.naming import parse_trade_group
+        entry = {"path": "upgrade", "group_name": "UpSTF1",
+                 "payload": {"get_id": 2, "give_ids": [1, 1], "robux_added": 30},
+                 "generation": {"basis": "routility_usd", "unit": "usd"}}
+        group = srv._queue_to_groups([entry])[0]
+        self.assertIn("RT-USD", group["name"])
+        self.assertEqual(parse_trade_group(group["name"]), parse_trade_group("UpSTF1"))
+        self.assertEqual(group["offer"], {"1": 2})
+        self.assertEqual(group["require"], {"2": 1})
+        self.assertEqual(group["offer_robux"], 30)
 
 
 if __name__ == "__main__":
@@ -370,11 +697,13 @@ class TestQueueWrapper(unittest.TestCase):
     def setUp(self):
         srv._ctx.clear()
         srv.state._queue.clear()
+        srv.state._queue_contributions.clear()
         self.app = srv.create_app().test_client()
 
     def tearDown(self):
         srv._ctx.clear()
         srv.state._queue.clear()
+        srv.state._queue_contributions.clear()
 
     def test_post_then_get_roundtrip_wrapped(self):
         entry = {"path": "downgrade", "group_name": "DownBET1", "detail": "x"}
@@ -382,7 +711,23 @@ class TestQueueWrapper(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         g = self.app.get("/api/queue")
         body = g.get_json()
-        self.assertEqual(body, {"queue": [entry]})
+        self.assertEqual(body["queue"], [entry])
+        self.assertEqual(body["contributions"], [])
+        self.assertIsInstance(body["revision"], int)
+
+    def test_contribution_staging_is_atomic_and_checks_revision(self):
+        entry = {"path": "upgrade", "group_name": "UpA1",
+                 "payload": {"give_ids": [1, 1], "get_id": 2, "robux_added": 5},
+                 "generation": {"basis": "routility_usd", "unit": "usd"}}
+        rev = self.app.get("/api/queue").get_json()["revision"]
+        saved = self.app.post("/api/queue", json={"contributions": [entry], "revision": rev})
+        self.assertEqual(saved.status_code, 200)
+        visible = self.app.get("/api/queue").get_json()
+        self.assertEqual(visible["queue"], [entry])
+        self.assertEqual(visible["contributions"], [entry])
+        stale = self.app.post("/api/queue", json={"contributions": [], "revision": rev})
+        self.assertEqual(stale.status_code, 409)
+        self.assertEqual(self.app.get("/api/queue").get_json()["contributions"], [entry])
 
     def test_bad_body_400_unchanged(self):
         r = self.app.post("/api/queue", json={"queue": "nope"})
@@ -397,12 +742,34 @@ class TestScopedExclusionToggle(unittest.TestCase):
         state.clear_session_exclusions()
         srv._ctx.clear()
         self.app = srv.create_app().test_client()
+        self._offline_catalog = mock.patch.object(
+            srv, "_routility_service", side_effect=srv.RoutilityUnavailable("offline"))
+        self._offline_catalog.start()
 
     def tearDown(self):
         from core import state
         state.clear_session_exclusions()
         srv._ctx.clear()
         srv._last_gate_instances.clear()
+        self._offline_catalog.stop()
+
+    def test_gate_rows_merge_cached_provider_badges(self):
+        details = {"1": ["A", "", 1, 2, 2, 2, 1, 1, 1]}
+        ctx = _AttrsCtx(details)
+        ctx.client.rolimons_item_values = details
+        service = mock.Mock()
+        service.catalog.return_value = {"items": {"1": {
+            "projected": True, "rare": True, "ultra": True}},
+            "fetched_at": 20, "stale": False}
+        instances = [{"asset_id": "1", "ccid": "c1", "is_on_hold": False}]
+        with mock.patch.object(srv, "_build_context", return_value=ctx.ctx), \
+                mock.patch.object(srv.ccid_gate, "fetch_instances", return_value=instances), \
+                mock.patch.object(srv, "_routility_service", return_value=service):
+            response = self.app.get("/api/gate?user_id=1")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["instances"][0]["badges"],
+                         ["projected", "ultra-rare"])
+        service.catalog.assert_called_once_with()
 
     def test_scope_hard_and_upgrade_and_ccid_list(self):
         r = self.app.post("/api/gate/exclusion",
@@ -932,22 +1299,32 @@ console.log("JS-OK");
                                 "webui", "templates", "index.html"),
                    encoding="utf-8").read()
         fns = "\n".join(self._extract_fn(src, n)
-                        for n in ("esc", "generationSummary", "renderReview",
-                                  "queueAll"))
-        harness = fns + r"""
+                         for n in ("esc", "generationSummary", "sourceIcon", "itemBadgesFor",
+                                   "reviewBadgeLine", "renderReview", "queueAll"))
+        badges = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "webui",
+                                              "static", "item-badges.js"))
+        harness = "const ItemBadges=require(%r);\n" % badges + fns + r"""
 const els = {};
 const document = { getElementById: id =>
   els[id] || (els[id] = {innerHTML: "", textContent: ""}) };
 const $ = id => document.getElementById(id);
-const state = {results: [], queue: []};
+const state = {results: [], queue: [], inv:[], itemBadgeMap:{}, queueRevision:0,
+  pricing:{resultContributions:[],queueContributions:[]}};
+let customCache={};
+const PricingState = {visible:x=>x};
+let failQueue=false;
 const ICONS = {x: "x"};
 const pathBadge = () => "";
 const emptyState = () => "";
 const filterReview = () => {};
 const show = () => {};
-const saveQueue = async () => true;
+const refreshQueue = async () => true;
+const fetch = async (url,opts) => failQueue?({ok:false,json:async()=>({error:'conflict'})}):
+  ({ok:true,json:async()=>({revision:1,queue:state.pricing.resultContributions,contributions:state.pricing.resultContributions})});
+const toast = () => {};
 function assert(cond, msg){ if(!cond){ console.error("FAIL: " + msg); process.exit(1); } }
 
+async function main(){
 state.results = [
   {path: "downgrade", group_name: "D1",
    generation: {itemdetails_fetched_at: null,
@@ -962,6 +1339,7 @@ state.results = [
        checked_count: 2, eligible_count: 2, missing_best_price_count: 0}},
    detail: "Give: C | Get: D"}
 ];
+state.pricing.resultContributions=state.results;
 renderReview();
 const html = els.reviewList.innerHTML;
 assert(html.indexOf("Give: A (250) | Get: B (350)") >= 0,
@@ -971,16 +1349,25 @@ assert(html.indexOf("&lt;img") >= 0 && html.indexOf("<img") < 0,
 assert(html.indexOf("snapshot") >= 0, "generation summary rendered at review");
 assert(state.results[0].generation && state.results[1].generation,
        "generation stays with each review result");
-queueAll();
+await queueAll();
 assert(state.queue.length === 2 && state.results.length === 0,
        "all results queued");
-assert(!("generation" in state.queue[0]) && !("generation" in state.queue[1]),
-       "generation stripped before queue serialization");
+assert(("generation" in state.queue[0]) && ("generation" in state.queue[1]),
+        "generation metadata retained in queued contributions");
 assert(state.queue[0].detail === "Give: A (250) | Get: B (350)",
        "queued detail keeps original financial text only");
 assert(state.queue[0].detail.indexOf("snapshot") < 0,
-       "no provenance text in queued detail");
+        "display detail remains separate from generation metadata");
+state.pricing.resultContributions=[{path:"custom",group_name:"pending",payload:{offer:{1:1},require:{2:1}}}];
+state.results=state.pricing.resultContributions;
+const priorQueue=state.queue.slice(); failQueue=true;
+await queueAll();
+assert(JSON.stringify(state.queue)===JSON.stringify(priorQueue),"failed queue POST keeps current queue");
+assert(state.pricing.resultContributions[0].group_name==="pending",
+        "failed queue POST keeps review contributions");
 console.log("JS-OK");
+}
+main().catch(e=>{console.error(e);process.exit(1)});
 """
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False,
                                          encoding="utf-8") as f:

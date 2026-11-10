@@ -59,7 +59,7 @@ class ThumbnailFallbackTest(unittest.TestCase):
                       "renders as a broken-image box")
 
     def test_imgfail_style_exists(self):
-        self.assertIn("#customModal .slot img.imgfail", self.t)
+        self.assertIn("#customModal .slot-art > img.imgfail", self.t)
         self.assertIn(":has(img.imgfail)", self.t)
 
     def test_item_grids_still_hide_images_until_onload(self):

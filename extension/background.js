@@ -79,13 +79,13 @@ async function syncNow(reason) {
       console.log(`[sync] pushed via native host (${reason}), updated: ${(reply.updated || []).join(", ") || "nothing changed"}`);
     } else {
       setBadge(false, "ERR");
-      recordOutcome(false, "ERR", `host rejected sync (${reason}): ${JSON.stringify(reply)}`);
+      recordOutcome(false, "ERR", "Sync failed: native host rejected the update.");
       console.log(`[sync] host rejected sync (${reason}): ${JSON.stringify(reply)}`);
     }
   } catch (e) {
     const diag = `err=${e} | extId=${chrome.runtime.id} | mv=${chrome.runtime.getManifest().version} | ${navigator.userAgent}`;
     setBadge(false, "ERR");
-    recordOutcome(false, "ERR", `native host unreachable (${reason}) - ${diag}`);
+    recordOutcome(false, "ERR", "Sync failed: native host unreachable.");
     console.log(`[sync] DIAG ${diag}`);
   }
 }

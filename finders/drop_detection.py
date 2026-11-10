@@ -314,6 +314,8 @@ def apply_drop_detection(
     dd_config: dict,
     already_blacklisted: Set[int],
     status: Optional[dict] = None,
+    *,
+    value_tiers: Optional[List[int]] = None,
 ) -> Dict[int, dict]:
     """
     Apply drop detection to a dict of items and return the filtered dict.
@@ -365,18 +367,25 @@ def apply_drop_detection(
         last_skip_reason = status["reason"]
         return items
 
-    # ---- Parse Values.txt (data dir, seeded verbatim on first use) ----
-    values_path = ensure_values_file()
-    try:
-        value_tiers = parse_values_file(values_path)
-    except (FileNotFoundError, ValueError) as e:
-        # Fatal - without tiers we cannot run any checks
-        log(f"[Drop Detection] ERROR: {e}")
-        log("[Drop Detection] Aborting drop detection. No items have been removed.")
-        status["state"] = "failed"
-        status["reason"] = f"could not load value tiers ({e})"
-        last_skip_reason = status["reason"]
-        return items
+    if value_tiers is None:
+        # ---- Parse Values.txt (legacy Rolimons path) ----
+        values_path = ensure_values_file()
+        try:
+            value_tiers = parse_values_file(values_path)
+        except (FileNotFoundError, ValueError) as e:
+            log(f"[Drop Detection] ERROR: {e}")
+            log("[Drop Detection] Aborting drop detection. No items have been removed.")
+            status["state"] = "failed"
+            status["reason"] = f"could not load value tiers ({e})"
+            last_skip_reason = status["reason"]
+            return items
+    else:
+        value_tiers = sorted({int(value) for value in value_tiers if int(value) > 0})
+        if not value_tiers:
+            status["state"] = "incomplete"
+            status["reason"] = "no explicit value tiers available"
+            last_skip_reason = status["reason"]
+            return items
 
     log(f"[Drop Detection] Loaded {len(value_tiers)} value tiers from Values.txt.")
 

@@ -49,6 +49,25 @@ class TestWarmContextOptIn(unittest.TestCase):
             th.call_args.kwargs["target"]()
 
 
+class TestHomePageRendering(unittest.TestCase):
+    def test_homepage_renders_real_template_without_network(self):
+        for theme in ("light", "dark"):
+            with self.subTest(theme=theme), \
+                 mock.patch.object(srv, "_build_context", return_value={
+                     "cfg": {"app": {"theme": theme}}}), \
+                 mock.patch.object(srv.threading, "Thread") as thread, \
+                 mock.patch.object(core_config, "ensure_ready") as ensure:
+                app = srv.create_app()
+                app.testing = True
+                response = app.test_client().get("/", base_url="http://localhost")
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("text/html", response.content_type)
+                self.assertEqual(response.headers["Cache-Control"], "no-store")
+                self.assertIn(b"customModal", response.data)
+                thread.assert_not_called()
+                ensure.assert_not_called()
+
+
 class TestMainEntryOptIn(unittest.TestCase):
     def test_main_and_dunder_main_request_warmup(self):
         here = os.path.dirname(os.path.abspath(__file__))

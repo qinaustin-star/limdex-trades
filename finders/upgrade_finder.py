@@ -16,6 +16,7 @@ combo-finder-only concept and never feed this finder.
 
 import os
 import time
+from decimal import Decimal
 from itertools import combinations
 from collections import Counter
 from bisect import bisect_left, bisect_right
@@ -115,15 +116,17 @@ def load_target_values(data_dir):
 # Pure helpers (verbatim semantics)
 # ---------------------------------------------------------------------------
 
-def parse_percentage_range(range_str):
+def parse_percentage_range(range_str, *, decimal=False):
     """'5-7%' -> (0.05, 0.07); single value -> (v, v); garbage -> (0.0, 0.0)."""
     try:
+        number = Decimal if decimal else float
+        divisor = Decimal(100) if decimal else 100.0
         parts = [s.strip().replace("%", "") for s in str(range_str).split("-")]
         if len(parts) == 1:
-            val = float(parts[0]) / 100.0
+            val = number(parts[0]) / divisor
             return (val, val)
         elif len(parts) == 2:
-            v1, v2 = float(parts[0]) / 100.0, float(parts[1]) / 100.0
+            v1, v2 = number(parts[0]) / divisor, number(parts[1]) / divisor
             return (min(v1, v2), max(v1, v2))
     except Exception:
         pass
@@ -134,7 +137,8 @@ class _Finder:
     """Port of RolimonsUpgradeFinder internals; fields mirror the source."""
 
     def __init__(self, ucfg, rolimons_items, user_inventory,
-                 custom_values, target_values, give_value_sources=None):
+                 custom_values, target_values, give_value_sources=None,
+                 basis="rolimons_value", pricing_snapshot=None):
         self.user_id = None  # inventory already fetched by caller
         self.upgrade_targets = ucfg.get("upgrade_targets", {})
         self.blacklisted_ids = set(ucfg.get("blacklisted_ids", []))
@@ -143,7 +147,10 @@ class _Finder:
         self.prioritize_rap = ucfg.get("prioritize_rap_over_demand", False)
         self.exclude_bundles = ucfg.get("exclude_bundles", True)
         self.max_target_value = ucfg.get("max_target_value", None)
-        self.max_item_percentage = ucfg.get("max_item_percentage", 100) / 100.0
+        if basis == "routility_usd":
+            self.max_item_percentage = Decimal(str(ucfg.get("max_item_percentage", 100))) / Decimal(100)
+        else:
+            self.max_item_percentage = ucfg.get("max_item_percentage", 100) / 100.0
         self.superset_prevention = ucfg.get("superset_prevention", True)
         self.robux = ucfg.get("robux", 0)
         self.robux_group_amount = ucfg.get("robux_group_amount", 100)
@@ -158,6 +165,11 @@ class _Finder:
         self.give_value_sources = (
             dict(give_value_sources) if give_value_sources is not None
             else {i: "custom_values.txt" for i in custom_values})
+        self.basis = basis
+        self.pricing_snapshot = pricing_snapshot or {}
+        self.is_usd = basis == "routility_usd"
+        self.zero = Decimal(0) if self.is_usd else 0.0
+        self.one = Decimal(1) if self.is_usd else 1.0
 
         self.rolimons_items = rolimons_items
         self.sorted_rolimons_values = []
@@ -176,6 +188,8 @@ class _Finder:
     def get_item_give_source(self, item_id):
         if item_id in self.give_value_sources:
             return self.give_value_sources[item_id]
+        if self.basis != "rolimons_value":
+            return self.basis
         return ("rolimons_value" if self.rolimons_items[item_id]["is_valued"]
                 else "rolimons_rap")
 
@@ -187,7 +201,7 @@ class _Finder:
         self.sorted_rolimons_values = sorted(items_list, key=lambda x: x["value"])
         self.sorted_values_only = [x["value"] for x in self.sorted_rolimons_values]
 
-    def apply_drop_detection_to_targets(self, dd_config, status=None):
+    def apply_drop_detection_to_targets(self, dd_config, status=None, value_tiers=None):
         """Source lines 348-390: filters the TARGET pool only."""
         if not dd_config.get("enabled", False):
             self.log("Drop detection is disabled in config. Skipping.")
@@ -196,6 +210,7 @@ class _Finder:
             dd_config=dd_config,
             already_blacklisted=self.blacklisted_ids,
             status=status,
+            value_tiers=value_tiers,
         )
         removed_ids = set(self.rolimons_items.keys()) - set(filtered.keys())
         # names of what drop detection removed - surfaced by the send-tab export
@@ -211,6 +226,13 @@ class _Finder:
                 f"{len(remaining):,} potential targets remain."
             )
 
+    def _robux_value(self, amount):
+        if not self.is_usd:
+            return amount
+        conversion = self.pricing_snapshot.get("conversion", {})
+        rate = Decimal(str(conversion.get("usd_per_1000", "0")))
+        return Decimal(amount) * (rate / Decimal(1000))
+
     def find_items_in_value_range(self, min_val, max_val):
         start_idx = bisect_left(self.sorted_values_only, min_val)
         end_idx = bisect_right(self.sorted_values_only, max_val)
@@ -219,8 +241,12 @@ class _Finder:
     def find_upgrades(self):
         """VERBATIM port of source lines 410-633 (self->local renames only)."""
         target_4_str = self.upgrade_targets.get("4_items", "0-0%")
-        min_4, max_4 = parse_percentage_range(target_4_str)
-        avg_pct_4 = (min_4 + max_4) / 2.0
+        min_4, max_4 = parse_percentage_range(target_4_str, decimal=self.is_usd)
+        divisor = Decimal(2) if self.is_usd else 2.0
+        one = Decimal(1) if self.is_usd else 1.0
+        eps_small = Decimal("0.000001") if self.is_usd else 1e-6
+        eps_tie = Decimal("0.0001") if self.is_usd else 0.0001
+        avg_pct_4 = (min_4 + max_4) / divisor
 
         for count in [3, 4]:
             key = f"{count}_items"
@@ -228,9 +254,10 @@ class _Finder:
             if not target_str:
                 continue
 
-            min_overpay, max_overpay = parse_percentage_range(str(target_str))
-            avg_pct_N = (min_overpay + max_overpay) / 2.0
-            margin_N = (max_overpay - min_overpay) / 2.0
+            min_overpay, max_overpay = parse_percentage_range(
+                str(target_str), decimal=self.is_usd)
+            avg_pct_N = (min_overpay + max_overpay) / divisor
+            margin_N = (max_overpay - min_overpay) / divisor
 
             self.log(
                 f"\nProcessing {count}-item upgrades "
@@ -263,8 +290,9 @@ class _Finder:
                         continue
 
                 max_robux = self.max_robux_groups * self.robux_group_amount
-                target_val_min = total_value / (1.0 + max_overpay)
-                target_val_max = (total_value + max_robux) / (1.0 + min_overpay)
+                max_robux_value = self._robux_value(max_robux)
+                target_val_min = total_value / (one + max_overpay)
+                target_val_max = (total_value + max_robux_value) / (one + min_overpay)
 
                 potential_targets = self.find_items_in_value_range(target_val_min, target_val_max)
 
@@ -278,11 +306,11 @@ class _Finder:
                         continue
 
                     adjustment_pct = avg_pct_N - avg_pct_4
-                    adjusted_aim_value = base_aim_value * (1.0 + adjustment_pct)
-                    lower_bound = adjusted_aim_value * (1.0 - margin_N)
-                    upper_bound = adjusted_aim_value * (1.0 + margin_N)
+                    adjusted_aim_value = base_aim_value * (one + adjustment_pct)
+                    lower_bound = adjusted_aim_value * (one - margin_N)
+                    upper_bound = adjusted_aim_value * (one + margin_N)
 
-                    if total_value + max_robux < lower_bound:
+                    if total_value + max_robux_value < lower_bound:
                         continue
                     if total_value > upper_bound:
                         continue
@@ -325,13 +353,14 @@ class _Finder:
 
                     robux_added = 0
                     if not is_custom:
-                        items_only_overpay = (total_value / target["value"]) - 1.0
+                        items_only_overpay = (total_value / target["value"]) - one
 
-                        if items_only_overpay < min_overpay - 1e-7:
-                            mid_overpay = (min_overpay + max_overpay) / 2.0
-                            robux_needed = target["value"] * (1.0 + mid_overpay) - total_value
-                            if self.robux_group_amount > 0:
-                                groups_to_add = int(robux_needed // self.robux_group_amount)
+                        if items_only_overpay < min_overpay - (Decimal("1e-7") if self.is_usd else 1e-7):
+                            mid_overpay = (min_overpay + max_overpay) / divisor
+                            robux_needed = target["value"] * (one + mid_overpay) - total_value
+                            robux_group_value = self._robux_value(self.robux_group_amount)
+                            if self.robux_group_amount > 0 and robux_group_value > 0:
+                                groups_to_add = int(robux_needed // robux_group_value)
                                 groups_used = min(max(0, groups_to_add), self.max_robux_groups)
                                 robux_added = groups_used * self.robux_group_amount
 
@@ -341,21 +370,22 @@ class _Finder:
                                         max_robux_by_rap // self.robux_group_amount
                                     ) * self.robux_group_amount
 
-                        actual_overpay = ((total_value + robux_added) / target["value"]) - 1.0
+                        actual_overpay = ((total_value + self._robux_value(robux_added)) / target["value"]) - one
 
-                        if actual_overpay < min_overpay - 1e-6 or actual_overpay > max_overpay + 1e-6:
+                        if actual_overpay < min_overpay - eps_small or actual_overpay > max_overpay + eps_small:
                             continue
                     else:
                         base_aim_value = self.target_values[target_id]
                         adjustment_pct = avg_pct_N - avg_pct_4
-                        adjusted_aim_value = base_aim_value * (1.0 + adjustment_pct)
-                        lower_bound = adjusted_aim_value * (1.0 - margin_N)
-                        upper_bound = adjusted_aim_value * (1.0 + margin_N)
+                        adjusted_aim_value = base_aim_value * (one + adjustment_pct)
+                        lower_bound = adjusted_aim_value * (one - margin_N)
+                        upper_bound = adjusted_aim_value * (one + margin_N)
 
                         if total_value < adjusted_aim_value:
                             robux_needed = adjusted_aim_value - total_value
-                            if self.robux_group_amount > 0:
-                                groups_to_add = int(robux_needed // self.robux_group_amount)
+                            robux_group_value = self._robux_value(self.robux_group_amount)
+                            if self.robux_group_amount > 0 and robux_group_value > 0:
+                                groups_to_add = int(robux_needed // robux_group_value)
                                 groups_used = min(max(0, groups_to_add), self.max_robux_groups)
                                 robux_added = groups_used * self.robux_group_amount
 
@@ -365,11 +395,11 @@ class _Finder:
                                         max_robux_by_rap // self.robux_group_amount
                                     ) * self.robux_group_amount
 
-                        final_give_value = total_value + robux_added
-                        if not (lower_bound - 1e-6 <= final_give_value <= upper_bound + 1e-6):
+                        final_give_value = total_value + self._robux_value(robux_added)
+                        if not (lower_bound - eps_small <= final_give_value <= upper_bound + eps_small):
                             continue
 
-                        actual_overpay = (final_give_value / adjusted_aim_value) - 1.0
+                        actual_overpay = (final_give_value / adjusted_aim_value) - one
 
                     avg_demand = sum(
                         self.rolimons_items[i]["demand"] for i in combo_ids
@@ -378,11 +408,11 @@ class _Finder:
                     new_entry = {
                         "give_ids": list(combo_ids),
                         "get_id": target["id"],
-                        "give_value": total_value + robux_added,
+                        "give_value": total_value + self._robux_value(robux_added),
                         "get_value": target["value"],
                         "overpay_pct": actual_overpay,
-                        "market_overpay_pct": (total_value + robux_added)
-                                              / target["value"] - 1.0,
+                        "market_overpay_pct": (total_value + self._robux_value(robux_added))
+                                              / target["value"] - one,
                         "target_aim": base_aim_value if is_custom else None,
                         "adjusted_target_aim": (adjusted_aim_value
                                                 if is_custom else None),
@@ -412,9 +442,12 @@ class _Finder:
 
                         robux_diff = abs(new_robux - old_robux)
                         max_robux_val = max(new_robux, old_robux)
-                        robux_pct_diff = 0.0
+                        robux_pct_diff = Decimal(0) if self.is_usd else 0.0
                         if max_robux_val > 0:
-                            robux_pct_diff = (robux_diff / max_robux_val) * 100.0
+                            if self.is_usd:
+                                robux_pct_diff = Decimal(robux_diff) / Decimal(max_robux_val) * Decimal(100)
+                            else:
+                                robux_pct_diff = (robux_diff / max_robux_val) * 100.0
 
                         if robux_diff > 0 and robux_pct_diff > self.robux_tolerance_pct:
                             if new_robux < old_robux:
@@ -426,9 +459,9 @@ class _Finder:
                             if new_count > old_count:
                                 is_better = True
                             elif new_count == old_count:
-                                if actual_overpay < existing["overpay_pct"] - 0.0001:
+                                if actual_overpay < existing["overpay_pct"] - eps_tie:
                                     is_better = True
-                                elif abs(actual_overpay - existing["overpay_pct"]) < 0.0001:
+                                elif abs(actual_overpay - existing["overpay_pct"]) < eps_tie:
                                     if avg_demand < existing["avg_demand"]:
                                         is_better = True
                                     elif avg_demand == existing["avg_demand"]:
@@ -591,7 +624,9 @@ def scan_inventory(client, user_id, rolimons_items, skipped_ccids,
 
 
 def generate_upgrades(client, ucfg, user_id, excluded_ccids=None, verbose=False,
-                      value_overrides=None, generation=None):
+                      value_overrides=None, generation=None, *,
+                      basis="rolimons_value", pricing_snapshot=None,
+                      target_aims=None, routility_items=None):
     """Full pipeline: fetch pool -> overrides -> inventory -> drop detection ->
     core search -> named editable results. Returns list of result dicts.
     value_overrides: {str(asset_id): value} from the UI Override column; wins
@@ -606,10 +641,10 @@ def generate_upgrades(client, ucfg, user_id, excluded_ccids=None, verbose=False,
         "eligible_count": 0, "checked_count": 0, "missing_best_price_count": 0,
     }
     generation["drop_detection"] = dd_status
-    details = client.fetch_rolimons_item_details()
+    details = client.fetch_rolimons_item_details() or {}
     cache = getattr(client, "_details_cache", None)
     generation["itemdetails_fetched_at"] = cache[0] if cache else None
-    if not details:
+    if not details and basis == "rolimons_value":
         log("Failed to fetch Rolimons data.")
         if (ucfg.get("drop_detection") or {}).get("enabled", False):
             dd_status["state"] = "failed"
@@ -621,14 +656,38 @@ def generate_upgrades(client, ucfg, user_id, excluded_ccids=None, verbose=False,
         details, ucfg.get("exclude_bundles", True),
         bundle_ids=getattr(client, "bundle_ids", None))
 
+    if basis != "rolimons_value":
+        catalog_items = routility_items or {}
+        bundle_ids = {str(item_id) for item_id in (getattr(client, "bundle_ids", None) or ())}
+        by_id = {str(item_id): row for item_id, row in rolimons_items.items()}
+        for item_id, price in (pricing_snapshot or {}).get("prices", {}).items():
+            item_data = catalog_items.get(str(item_id), {})
+            legacy = by_id.get(str(item_id), {})
+            if ucfg.get("exclude_bundles", True) and str(item_id) in bundle_ids:
+                continue
+            rolimons_items[int(item_id)] = {
+                "id": int(item_id), "name": legacy.get("name") or item_data.get("name") or f"ID:{item_id}",
+                "acronym": legacy.get("acronym") or item_data.get("acr") or "",
+                "value": price, "rap": legacy.get("rap", item_data.get("rap") or 0),
+                "demand": legacy.get("demand", -1), "is_valued": True,
+                "is_projected": legacy.get("is_projected", False),
+                "is_bundle": str(item_id) in bundle_ids or legacy.get("is_bundle", False),
+            }
+
     data_dir = state.data_dir()
-    custom_values = load_custom_values(data_dir)
+    custom_values = load_custom_values(data_dir) if basis == "rolimons_value" else {}
     give_value_sources = {i: "custom_values.txt" for i in custom_values}
     for k in (value_overrides or {}):
         give_value_sources[int(k)] = "ui_override"
-    custom_values = {**custom_values,
-                     **{int(k): v for k, v in (value_overrides or {}).items()}}
-    target_values = load_target_values(data_dir)
+    try:
+        overrides = {int(k): (Decimal(str(v)) if basis == "routility_usd" else int(v))
+                     for k, v in (value_overrides or {}).items()}
+    except (TypeError, ValueError, ArithmeticError):
+        return []
+    custom_values = {**custom_values, **overrides}
+    target_values = load_target_values(data_dir) if basis == "rolimons_value" else {
+        int(item_id): Decimal(str(value)) for item_id, value in (target_aims or {}).items()
+    }
 
     # session upgrade + hard exclusions both skip copies in the scan (hard set
     # is scan-side ONLY - the sender pool keeps its own separate hard filter)
@@ -639,10 +698,20 @@ def generate_upgrades(client, ucfg, user_id, excluded_ccids=None, verbose=False,
     log(f"Found {len(inventory)} eligible items in inventory.")
 
     finder = _Finder(ucfg, rolimons_items, inventory,
-                     custom_values, target_values, give_value_sources)
+                     custom_values, target_values, give_value_sources,
+                     basis=basis, pricing_snapshot=pricing_snapshot)
     finder.rebuild_sorted_targets()
-    finder.apply_drop_detection_to_targets(ucfg.get("drop_detection", {}),
-                                           status=dd_status)
+    detector_config = ucfg.get("drop_detection", {})
+    if basis == "routility_usd":
+        detector_config = {"enabled": False}
+    tiers = None
+    if basis == "routility_value":
+        tiers = sorted({int(Decimal(str(row["value"]))) for row in (routility_items or {}).values()
+                        if row.get("value") is not None
+                        and Decimal(str(row["value"])).is_finite()
+                        and Decimal(str(row["value"])) == Decimal(str(row["value"])).to_integral_value()})
+    finder.apply_drop_detection_to_targets(detector_config, status=dd_status,
+                                           value_tiers=tiers)
     # what the filters removed this generation - surfaced by the send-tab export
     client.last_gen_drops = getattr(finder, "last_dd_dropped_names", [])
     client.last_gen_bundles = (

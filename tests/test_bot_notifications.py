@@ -73,6 +73,75 @@ class TestPostTradeCard(unittest.TestCase):
         self.assertEqual(p["allowed_mentions"], {"parse": []})
         self.assertIsNotNone(seen["f"])
 
+    def test_optional_pricing_is_display_only_and_reaches_renderer(self):
+        pricing={"basis":"routility_usd","unit":"usd","offer_value":None,
+                 "request_value":"3.25","complete":False}
+        seen={}
+        with mock.patch.object(trade_card,"render_trade_card",
+                               side_effect=lambda trade: seen.update(trade) or b"png"),\
+             mock.patch.object(discord_bot,"post",return_value=(True,200,0)):
+            _obj()._post_trade_card(1,"Audit",{"1365767":{"qty":1}},100,
+                                    {"1365767":{"qty":1}},0,pricing=pricing)
+        self.assertEqual(seen["pricing"],pricing)
+        self.assertEqual(seen["offer_robux"],100)
+        self.assertEqual(seen["offer_value"],18000)
+
+    def test_sender_freezes_and_forwards_badges_without_redundant_projected_flag(self):
+        badges = {"1365767": ["hyped", "projected"]}
+        service = _obj()
+        service.set_pricing_context({"DownA": {"item_badges": badges}})
+        badges["1365767"].clear()
+        frozen = service._pricing_context_by_group["DownA"]
+        seen = {}
+        with mock.patch.object(trade_card, "render_trade_card",
+                               side_effect=lambda trade: seen.update(trade) or b"png"), \
+                mock.patch.object(discord_bot, "post", return_value=(True, 200, 0)):
+            service._post_trade_card(1, "Audit", {"1365767": {"qty": 1}}, 0,
+                                     {"1365767": {"qty": 1}}, 0, pricing=frozen)
+        self.assertEqual(seen["offer_items"][0]["badges"], ["hyped", "projected"])
+        self.assertTrue(seen["offer_items"][0]["is_projected"])
+        self.assertEqual(seen["request_items"][0]["badges"], ["hyped", "projected"])
+
+    def test_explicit_empty_badges_override_legacy_projected_flags(self):
+        service = _obj()
+        service.client.rolimons_item_values["1365767"] = ["Audit", "", 12000, 18000,
+                                                          1, 2, 1, 1, 1]
+        seen = {}
+        pricing = {"item_badges": {"1365767": []}}
+        with mock.patch.object(trade_card, "render_trade_card",
+                               side_effect=lambda trade: seen.update(trade) or b"png"), \
+                mock.patch.object(discord_bot, "post", return_value=(True, 200, 0)):
+            service._post_trade_card(1, "Audit", {"1365767": 1}, 0,
+                                     {"1365767": 1}, 0, pricing=pricing)
+        self.assertEqual(seen["offer_items"][0]["badges"], [])
+        self.assertFalse(seen["offer_items"][0]["is_projected"])
+
+    def test_usd_card_has_complete_aware_addon_without_replacing_robux(self):
+        from PIL import Image, ImageDraw
+        texts=[]
+        orig_text=ImageDraw.ImageDraw.text
+        def spy(draw,xy,text,*args,**kwargs):
+            texts.append(str(text)); return orig_text(draw,xy,text,*args,**kwargs)
+        trade={"player_name":"Audit","player_id":1,
+               "offer_items":[{"id":1365767,"name":"Audit","value":18000,"rap":12000,"is_tag":False}],
+               "request_items":[{"id":1365767,"name":"Audit","value":18000,"rap":12000,"is_tag":False}],
+               "offer_value":18000,"offer_rap":12000,"offer_robux":100,
+               "request_value":18000,"request_rap":12000,"request_robux":0,
+               "pricing":{"basis":"routility_usd","unit":"usd","offer_value":None,
+                          "request_value":"3.25","complete":False,"usd_available":True,
+                          "offer_usd":None,"request_usd":"3.25"}}
+        with mock.patch.object(ImageDraw.ImageDraw,"text",spy),\
+             mock.patch.object(trade_card,"_img_for",return_value=_fake_art()),\
+             mock.patch.object(trade_card,"_avatar_for",return_value=_fake_art()),\
+             mock.patch.object(trade_card,"_robux_img",return_value=_fake_art()):
+            png=trade_card.render_trade_card(trade)
+        im=Image.open(io.BytesIO(png))
+        self.assertEqual(im.height,316)
+        self.assertIn("USD",texts)
+        self.assertIn("—",texts)
+        self.assertIn("$3.25",texts)
+        self.assertIn("100",texts)
+
     def test_real_render_path_robux_rows(self):
         """End-to-end: _post_trade_card -> real render_trade_card with
         synthetic art. Requesting-side totals must include 456, offer side

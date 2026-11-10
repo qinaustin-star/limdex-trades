@@ -93,7 +93,7 @@ let customOffer = [], customReq = [], customFocusSide = null, customLocked = fal
 let customCache = {}, customArmed = null;
 let usersPreviewCache = null, warnShown = false, warnCapFit = null, quickCfg = null;
 let logPin = null;
-const state = {queue:[], inv:[], results:[], jobsSig:null, logSig:null, pollTimer:null};
+const state = {queue:[], inv:[], results:[], jobsSig:null, logSig:null, pollTimer:null, itemBadgeMap:{}};
 class El {
   constructor(id){
     this.id = id; this._html = ""; this.textContent = ""; this.value = "";
@@ -126,7 +126,8 @@ FUNCTIONS = ["esc", "fmt", "fmtNum", "img", "customEntry", "customSlotHTML",
              "customTotals", "customOfferRap", "robuxCheck", "renderCustomTotals",
              "renderCustomTrade", "renderJobs", "fmtWait", "renderWarning",
              "capFitAnswer", "answerWarning", "setSendStatus",
-             "loadUsersPreview", "renderUsersPreview"]
+              "displayValue", "qtyVal", "itemBadgesFor", "uitemsHtml",
+              "loadUsersPreview", "renderUsersPreview"]
 
 ASSERTS = r'''
 const assert = require("assert");
@@ -235,6 +236,12 @@ await loadUsersPreview();
 assert($("usersView").innerHTML.includes(copy));
 renderUsersPreview({preview:[]});
 assert($("usersView").innerHTML.includes(copy));
+state.itemBadgeMap={"101":["projected"]};
+renderUsersPreview({preview:[{user_id:1,username:"Fixture",rank:1,oldest_days:2,trades:[{
+  type:"Trade",offer:[{id:"101",name:"Flagged",qty:1,value:100,image:""}],
+  required:[{id:"202",name:"Plain",qty:1,value:50,image:""}],offering_robux:25,required_robux:0}]}]});
+assert($("usersView").innerHTML.includes('data-badge="projected"'));
+assert($("usersView").innerHTML.includes("25 R$"));
 
 console.log("send-ux node checks OK");
 '''
@@ -242,13 +249,56 @@ console.log("send-ux node checks OK");
 
 @unittest.skipUnless(NODE, "node is required to run the extracted send JS")
 class SendJsTest(unittest.TestCase):
+    def test_users_preview_replaces_older_badge_snapshot(self):
+        src = _script()
+        names = ("esc", "fmtNum", "displayValue", "qtyVal", "itemBadgesFor",
+                 "uitemsHtml", "renderUsersPreview", "setSendStatus", "loadUsersPreview")
+        funcs = "\n".join(_fn_async(src, name) for name in names)
+        module = os.path.abspath(os.path.join(HERE, "..", "webui", "static", "item-badges.js"))
+        driver = PREAMBLE + "\nconst ItemBadges=require(%r);\n" % module + funcs + r"""
+const assert=require('node:assert/strict');
+state.itemBadgeMap={'101':[]};
+RESP={item_badges:{'101':['projected']},preview:[{rank:1,username:'Fixture',oldest_days:1,
+  trades:[{type:'Trade',offer:[{id:'101',name:'Flagged',qty:1,value:100,image:''}],
+  required:[],offering_robux:0,required_robux:0}]}]};
+(async()=>{
+  await loadUsersPreview(true);
+  assert.deepEqual(state.itemBadgeMap,{'101':['projected']});
+  assert.match($('usersView').innerHTML,/data-badge="projected"/);
+})().catch(e=>{console.error(e);process.exit(1)});
+"""
+        result = subprocess.run([NODE, "-e", driver], capture_output=True, text=True,
+                               timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_users_preview_flags_remain_item_specific_with_robux(self):
+        src = _script()
+        names = ("esc", "fmtNum", "displayValue", "qtyVal", "itemBadgesFor",
+                 "uitemsHtml", "renderUsersPreview")
+        funcs = "\n".join(_fn(src, name) for name in names)
+        module = os.path.abspath(os.path.join(HERE, "..", "webui", "static", "item-badges.js"))
+        driver = PREAMBLE + "\nconst ItemBadges=require(%r);\n" % module + funcs + r"""
+function setSendStatus(){}
+state.itemBadgeMap={"101":["projected"]};
+renderUsersPreview({preview:[{username:"Fixture",rank:1,oldest_days:2,trades:[{
+  type:"Trade",offer:[{id:"101",name:"Flagged",qty:1,value:100,image:""}],
+  required:[{id:"202",name:"Plain",qty:1,value:50,image:""}],offering_robux:25,required_robux:0}]}]});
+const html=$("usersView").innerHTML;
+if(!html.includes('data-badge="projected"') || !html.includes("25 R$")) throw Error(html);
+"""
+        result = subprocess.run([NODE, "-e", driver], capture_output=True, text=True,
+                               timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_real_helpers(self):
         src = _script()
         parts = [PREAMBLE]
+        parts.append("const ItemBadges=require(%r);" % os.path.abspath(
+            os.path.join(HERE, "..", "webui", "static", "item-badges.js")))
         for n in CONSTS:
             m = re.search(r"const %s = \{[^}]*\};" % re.escape(n), src)
             parts.append(m.group(0))
-        for n in FUNCTIONS:
+        for n in ["itemBadgesFor", "customHeldCount", *FUNCTIONS]:
             parts.append(_fn_async(src, n))
         driver = "\n".join(parts) + "\n(async()=>{\n" + ASSERTS + \
                  "\n})().catch(e=>{console.error(e);process.exit(1)});\n"

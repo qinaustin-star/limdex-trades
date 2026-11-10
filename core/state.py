@@ -17,6 +17,7 @@ import threading
 import time
 
 from .config import data_dir, unique_tmp
+from .naming import legacy_history_name, parse_trade_group, strip_source_suffix
 
 SENT_TRADES_FILE = "sent_trades.json"
 TRADE_GROUPS_FILE = "trade_groups.json"
@@ -36,6 +37,32 @@ def _log(msg):
 
 def store_path(filename):
     return os.path.join(data_dir(), filename)
+
+
+def history_view(entry):
+    """Interpret a stored history record without changing its raw shape."""
+    if isinstance(entry, dict):
+        return {"kind": "structured", "fingerprint": entry.get("f"),
+                "group": entry.get("g"), "legacy_name": None,
+                "is_skipped": entry.get("k") == "skipped", "is_excluded": False}
+    text = str(entry)
+    skipped = text.endswith(":SKIPPED")
+    without_skip = text[:-len(":SKIPPED")] if skipped else text
+    return {
+        "kind": "legacy_name" if isinstance(entry, str) else "opaque",
+        "fingerprint": None,
+        "group": parse_trade_group(without_skip)[0],
+        "legacy_name": legacy_history_name(text) if isinstance(entry, str) else None,
+        "is_skipped": skipped,
+        "is_excluded": isinstance(entry, str) and entry == "*",
+    }
+
+
+def history_matches(view, current_name, fingerprint):
+    if view["kind"] == "structured":
+        return view["fingerprint"] == fingerprint
+    return (view["kind"] == "legacy_name"
+            and view["legacy_name"] == strip_source_suffix(current_name))
 
 
 # ---------------------------------------------------------------------------
@@ -178,15 +205,50 @@ def save_trade_groups(groups, path=None):
 # ---------------------------------------------------------------------------
 
 _queue = []
+_queue_contributions = []
+_queue_revision = 0
+_queue_lock = threading.RLock()
 
 
 def load_queue():
-    return list(_queue)
+    with _queue_lock:
+        if _queue_contributions:
+            from .trade_recipes import visible_entries
+            return visible_entries(list(_queue_contributions))
+        return list(_queue)
 
 
 def save_queue(entries):
-    global _queue
-    _queue = list(entries)
+    global _queue, _queue_contributions, _queue_revision
+    with _queue_lock:
+        _queue = list(entries)
+        _queue_contributions = []
+        _queue_revision += 1
+
+
+def queue_snapshot():
+    with _queue_lock:
+        from .trade_recipes import visible_entries
+        contributions = list(_queue_contributions)
+        return {"queue": visible_entries(contributions) if contributions else list(_queue),
+                "contributions": contributions, "revision": _queue_revision}
+
+
+def replace_queue_contributions(entries, expected_revision=None):
+    global _queue, _queue_contributions, _queue_revision
+    from .trade_recipes import recipe_key, visible_entries
+    candidate = list(entries)
+    for entry in candidate:
+        recipe_key(entry)
+    visible = visible_entries(candidate)
+    with _queue_lock:
+        if expected_revision is not None and expected_revision != _queue_revision:
+            return None
+        _queue_contributions = candidate
+        _queue = visible
+        _queue_revision += 1
+        return {"queue": list(visible), "contributions": list(candidate),
+                "revision": _queue_revision}
 
 
 # ---------------------------------------------------------------------------

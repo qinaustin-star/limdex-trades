@@ -92,7 +92,10 @@ class TestUsersPreview(BaseTest):
         # so the test passed against a fixture the real app ignores.
         with open(os.path.join(_imgdir, "item_images_cache.json"), "w") as f:
             json.dump({"50": "img50"}, f)
-        j = self.c.get("/api/users/preview").get_json()
+        with mock.patch.object(srv, "_item_badge_snapshot", return_value={
+                "items": {"50": ["projected"], "51": []}}):
+            j = self.c.get("/api/users/preview").get_json()
+        self.assertEqual(j["item_badges"], {"50": ["projected"], "51": []})
         u = j["preview"][0]
         self.assertEqual(u["rank"], 1)
         self.assertEqual(u["avatar"], "a7")
@@ -106,7 +109,7 @@ class TestUsersPreview(BaseTest):
         self.assertEqual(t["required_value"], 505)
         self.assertEqual(t["profit"], 395)
 
-    def test_preview_effective_values_and_canonical_robux(self):
+    def test_preview_raw_values_and_canonical_robux(self):
         self.cli.fetch_rolimons_item_details.return_value = {
             "50": ["Silverthorn Antlers", "SA", 1, 100],
             "51": ["Dark Minion", "DM", 1, 250],
@@ -125,20 +128,15 @@ class TestUsersPreview(BaseTest):
         t = j["preview"][0]["trades"][0]
         rap_offered = next(i for i in t["offer"] if i["id"] == "60")
         self.assertEqual(rap_offered["value"], -1)
-        self.assertEqual(rap_offered["effective_value"], 500)
-        self.assertTrue(rap_offered["is_rap_only"])
         rap_required = next(i for i in t["required"] if i["id"] == "60")
         self.assertEqual(rap_required["value"], -1)
-        self.assertEqual(rap_required["effective_value"], 500)
-        self.assertTrue(rap_required["is_rap_only"])
         val_row = next(i for i in t["offer"] if i["id"] == "50")
-        self.assertEqual(val_row["effective_value"], 100)
-        self.assertFalse(val_row["is_rap_only"])
+        self.assertEqual(val_row["value"], 100)
         self.assertEqual(t["offering_robux"], 10)
         self.assertEqual(t["required_robux"], 5)
-        self.assertEqual(t["offer_value"], 1110)
-        self.assertEqual(t["required_value"], 1755)
-        self.assertEqual(t["profit"], 645)
+        self.assertEqual(t["offer_value"], 108)
+        self.assertEqual(t["required_value"], 252)
+        self.assertEqual(t["profit"], 144)
 
         st.load_trade_groups.return_value = [
             {"name": "growth",
@@ -148,7 +146,7 @@ class TestUsersPreview(BaseTest):
         j = self.c.get("/api/users/preview").get_json()
         t = j["preview"][0]["trades"][0]
         self.assertEqual(t["offering_robux"], 0)
-        self.assertEqual(t["offer_value"], 1100)
+        self.assertEqual(t["offer_value"], 98)
         self.assertEqual(t["required_value"], 255)
 
     def test_preview_legacy_robux_keys_still_read(self):
