@@ -40,7 +40,7 @@ PREAMBLE = r'''
 const STEPS = ["Downgrade","Upgrade","Review","Send"];
 const ICONS = {check:"c", rotate:"r", x:"x", gift:"g"};
 const iclockSVG = "";
-const BASIS_LABELS={rolimons_value:'Rolimons Value',routility_value:'Routility Value',routility_usd:'Routility USD'};
+const BASIS_LABELS={rolimons_value:'Rolimons Value',routility_value:'Routility Value',routility_usd:'USD'};
 const CSS = {escape: s => String(s).replace(/[^a-zA-Z0-9_-]/g, "\\$&")};
 function emptyState(){ return "<EMPTY>"; }
 function toast(){}
@@ -102,7 +102,9 @@ const window = {addEventListener(){}};
 '''
 
 FUNCTIONS = ["esc", "fmt", "displayValue", "itemBadgesFor", "renderSteps", "revealActiveStep", "renderInv",
-             "overrideSync", "toggleSel", "clearTargets", "closeTargets",
+             "overrideSync", "validComboTarget", "comboTargetsFor", "configuredComboBases",
+             "collectComboPlans", "providerIndicatorsHTML", "renderComboIndicators", "updateUsdExtraOptions",
+             "stashComboDraft", "toggleSel", "clearTargets", "closeTargets",
              "showTargets", "comboFor", "renderRobuxHint"]
 
 SCENARIOS = r'''
@@ -149,7 +151,7 @@ const scenarios = {
     const nm = "<b>Weird</b>";
     state.inv = [mkItem(0,"A",{name:nm,value:900,rap:250,selected:true}),
                  mkItem(1,"A",{name:nm,value:900,rap:250,selected:true})];
-    comboTargetsByItem["A"] = {2:"10",3:"",4:""};
+    PricingState.inputsFor(state.pricing,state.comboBasis).combo_targets_by_item["A"] = {2:"10",3:"",4:""};
     comboFor("A");
     return {open:$("targetModal").classList.contains("open"), title:$("targetTitle").textContent,
       ctx:$("targetContext").textContent, t2:$("t2").value, comboView};
@@ -200,7 +202,7 @@ class WizardJsTest(unittest.TestCase):
             module = os.path.abspath(os.path.join(HERE, "..", "webui", "static", "pricing-state.js"))
             badges = os.path.abspath(os.path.join(HERE, "..", "webui", "static", "item-badges.js"))
             fh.write("\nconst PricingState=require(%s); const PRICING_BASES=%s;\n" %
-                     (json.dumps(module), json.dumps(["rolimons_value", "routility_value", "routility_usd"])))
+             (json.dumps(module), json.dumps(["rolimons_value", "routility_value", "routility_usd"])))
             fh.write("const ItemBadges=require(%s);\n" % json.dumps(badges))
             fh.write("state.pricing=PricingState.create(); state.comboBasis='rolimons_value'; state.upgradeBasis='rolimons_value';\n")
             for n in FUNCTIONS:

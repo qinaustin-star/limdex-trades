@@ -6,6 +6,8 @@ from tests.test_wizard_ux import NODE, PREAMBLE, _fn, _script
 
 FUNCTIONS = (
     "esc", "fmt", "displayValue", "displayUsd", "itemBadgesFor", "toggleSel", "itemGroups", "cardHTML", "renderCards", "renderInv",
+    "validComboTarget", "comboTargetsFor", "configuredComboBases", "collectComboPlans", "stashComboDraft",
+    "providerIndicatorsHTML", "renderComboIndicators", "updateUsdExtraOptions", "generateComboProvider",
     "clearTargets", "closeTargets", "showTargets", "comboFor", "runCombo",
     "noteCombo", "countNames", "pctStr", "downgradeDetail", "autoGenerate", "setComboBasis", "syncComboSelection", "setUpgradeBasis",
 )
@@ -102,7 +104,7 @@ assert.equal(JSON.stringify({results:state.results,targets:comboTargetsByItem,
 assert.equal($('targetModal').classList.contains('open'),true);
 ''')
 
-    def test_blank_edit_preserves_existing_selection_results_and_targets(self):
+    def test_clearing_saved_combo_totals_and_generating_clears_combo_state(self):
         self.assert_js(r'''
 const card=setup(true);
 const old={path:'downgrade',base_id:50,group_name:'DownA1',detail:'old',payload:{}};
@@ -114,14 +116,11 @@ comboFor('50');
 clearTargets();
 await runCombo();
 assert.equal(requests.length,0);
-assert.equal(state.inv[0].selected,true);
-assert.deepEqual(state.results,[old]);
-assert.deepEqual(comboTargetsByItem['50'],{2:'100',3:'',4:''});
-assert.deepEqual(comboTargets,{2:'100',3:'',4:''});
-assert.equal($('comboNote').textContent,'Existing generated trades');
-closeTargets();
-assert.equal(state.inv[0].selected,true);
-assert.deepEqual(state.results,[old]);
+assert.equal(state.inv[0].selected,false);
+assert.deepEqual(state.results,[]);
+assert.equal(comboTargetsByItem['50'],undefined);
+assert.deepEqual(comboTargets,{2:'',3:'',4:''});
+assert.equal($('targetModal').classList.contains('open'),false);
 ''')
 
     def test_invalid_or_declined_targets_do_not_commit(self):
@@ -162,7 +161,7 @@ assert.equal($('targetModal').classList.contains('open'),false);
 assert.equal(state.results.length,1);
 ''')
 
-    def test_real_empty_result_reports_no_combos(self):
+    def test_real_empty_result_reports_zero_combos_for_provider(self):
         self.assert_js(r'''
 const card=setup();
 responseResults=[];
@@ -170,7 +169,7 @@ toggleSel('50',card);
 $('t2').value='100';
 await runCombo();
 assert.equal(requests.length,1);
-assert.match($('comboNote').textContent,/No combos/);
+assert.match($('comboNote').textContent,/0 combos/);
 ''')
 
     def test_deselect_removes_results_without_false_empty_message(self):
@@ -183,6 +182,30 @@ assert.equal(state.inv[0].selected,false);
 assert.equal(card.classList.contains('selected'),false);
 assert.equal(state.results.length,0);
 assert.equal($('comboNote').textContent,'');
+''')
+
+    def test_unchecking_clears_all_provider_combo_banks_and_cancels_tokens(self):
+        self.assert_js(r'''
+const card=setup(true);
+const tokens={};
+for(const basis of PRICING_BASES){
+  const inputs=PricingState.inputsFor(state.pricing,basis);
+  inputs.selected=['50'];inputs.combo_targets_by_item['50']={2:'100'};
+  tokens[basis]=PricingState.beginRun(state.pricing,`downgrade:50:${basis}`);
+  state.pricing.resultContributions.push({path:'downgrade',payload:{anchor_asset_id:'50',item_ids:[60]},generation:{basis},scope:`downgrade:50:${basis}`});
+}
+const upgrade={path:'upgrade',payload:{give_ids:[60],get_id:50,robux_added:0},generation:{basis:'rolimons_value'}};
+state.pricing.resultContributions.push(upgrade);
+state.pricing.queueContributions=[{path:'downgrade',payload:{anchor_asset_id:'50',item_ids:[60]}}];
+toggleSel('50',card);
+assert.equal(state.inv[0].selected,false);
+for(const basis of PRICING_BASES){
+  const inputs=PricingState.inputsFor(state.pricing,basis);
+  assert.deepEqual(inputs.selected,[]);assert.equal(inputs.combo_targets_by_item['50'],undefined);
+  assert.equal(PricingState.acceptsRun(state.pricing,`downgrade:50:${basis}`,tokens[basis]),false);
+}
+assert.deepEqual(state.pricing.resultContributions,[upgrade]);
+assert.equal(state.pricing.queueContributions.length,1);
 ''')
 
     def test_save_regeneration_skips_blank_targets_without_mutating_results(self):

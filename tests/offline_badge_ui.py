@@ -53,9 +53,9 @@ def gate():
 def pricing_catalog():
     return jsonify({"items": {
         "101":{"value":"800","usd":"1.25","usd_eligible":True},
-        "202":{"value":"500","usd":None,"usd_eligible":False},
-        "303":{"value":"200","usd":"0.50","usd_eligible":True},
-        "404":{"value":"100","usd":"1.25","usd_eligible":True}},
+        "202":{"priceBasis":"rap","value":"500","usd":"2.25","usd_available":True,"usd_eligible":False},
+        "303":{"priceBasis":"rap","value":None,"usd":"0.50","usd_available":True,"usd_eligible":False},
+        "404":{"priceBasis":"unknown","value":"100","usd":"1.25","usd_available":True,"usd_eligible":False}},
         "stale":False,"fetched_at":100,"item_badges": {
         "101": FULL, "202": ["rare"], "303": ["rare"], "404": []},
         "routility_at": 100, "routility_available": True})

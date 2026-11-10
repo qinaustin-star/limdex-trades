@@ -19,14 +19,41 @@ def money(raw, *, allow_zero=False):
     return amount
 
 
-def usd_eligible(row):
-    if not isinstance(row, dict) or row.get("priceBasis") != "usd":
+def usd_available(row):
+    if not isinstance(row, dict):
         return False
     try:
         money(row.get("usd"))
         return True
     except ValueError:
         return False
+
+
+def normalize_usd_options(raw=None):
+    raw = {} if raw is None else raw
+    keys = {"include_valued", "include_unvalued"}
+    if not isinstance(raw, dict) or set(raw) - keys:
+        raise ValueError("invalid USD options")
+    if any(type(value) is not bool for value in raw.values()):
+        raise ValueError("USD options must be booleans")
+    return {key: raw.get(key, False) for key in sorted(keys)}
+
+
+def usd_eligible(row, options=None):
+    options = normalize_usd_options(options)
+    if not usd_available(row):
+        return False
+    classification = row.get("priceBasis")
+    if classification == "usd":
+        return True
+    if classification != "rap":
+        return False
+    try:
+        money(row.get("value"))
+        valued = True
+    except ValueError:
+        valued = False
+    return options["include_valued" if valued else "include_unvalued"]
 
 
 def basis_amount(raw, basis):
@@ -49,6 +76,8 @@ def normalize_basis_inputs(cfg, basis):
         "selected": [], "combo_max_item_value": None, "upgrade": {},
         "ran_upgrades": False,
     }
+    if basis == "routility_usd":
+        defaults["usd_options"] = normalize_usd_options()
     if basis == "rolimons_value":
         upgrade_cfg = cfg.get("finders", {}).get("upgrade", {})
         defaults["upgrade"] = deepcopy(upgrade_cfg)
@@ -63,7 +92,7 @@ def normalize_basis_inputs(cfg, basis):
     return result
 
 
-def _price_map(basis, rolimons_pool, catalog):
+def _price_map(basis, rolimons_pool, catalog, usd_options=None):
     if basis == "rolimons_value":
         result = {}
         for item_id, value in (rolimons_pool or {}).items():
@@ -82,7 +111,7 @@ def _price_map(basis, rolimons_pool, catalog):
         field = "usd"
         eligible = {
             item_id: row for item_id, row in items.items()
-            if usd_eligible(row)
+            if usd_eligible(row, usd_options)
         }
     else:
         raise ValueError("unknown pricing basis")
@@ -98,11 +127,12 @@ def _price_map(basis, rolimons_pool, catalog):
     return result
 
 
-def make_snapshot(basis, rolimons_pool, catalog, conversion, *, now):
-    return {
+def make_snapshot(basis, rolimons_pool, catalog, conversion, *, now,
+                  usd_options=None):
+    snapshot = {
         "basis": basis,
         "unit": "usd" if basis == "routility_usd" else "value",
-        "prices": _price_map(basis, rolimons_pool, catalog),
+        "prices": _price_map(basis, rolimons_pool, catalog, usd_options),
         "classification_source": ("routility_public_items.priceBasis"
                                    if basis == "routility_usd" else None),
         "catalog_revision": (catalog or {}).get("revision"),
@@ -110,6 +140,9 @@ def make_snapshot(basis, rolimons_pool, catalog, conversion, *, now):
         "conversion": deepcopy(conversion or {}),
         "created_at": now,
     }
+    if basis == "routility_usd":
+        snapshot["usd_options"] = normalize_usd_options(usd_options)
+    return snapshot
 
 
 def robux_amount(amount, snapshot):

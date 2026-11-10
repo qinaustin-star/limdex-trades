@@ -41,10 +41,12 @@
     }
     return order.map(key => winners.get(key));
   }
-  function create() { return {inputs: Object.fromEntries(BASES.map(b => [b, {overrides:{}, combo_targets:{}, combo_targets_by_item:{}, selected:[], upgrade:{}, ran_upgrades:false}])), resultContributions:[], queueContributions:[], runTokens:{}, clearEpoch:0}; }
+  function defaults(basis) { return {overrides:{}, combo_targets:{}, combo_targets_by_item:{}, selected:[], upgrade:{}, ran_upgrades:false, ...(basis==='routility_usd'?{usd_options:{include_valued:false,include_unvalued:false}}:{})}; }
+  function create() { return {inputs: Object.fromEntries(BASES.map(b => [b, defaults(b)])), resultContributions:[], queueContributions:[], runTokens:{}, clearEpoch:0}; }
   function inputsFor(state, basis) {
     if (!BASES.includes(basis)) throw new TypeError('invalid pricing basis');
-    state.inputs[basis] ||= {overrides:{}, combo_targets:{}, combo_targets_by_item:{}, selected:[], upgrade:{}, ran_upgrades:false};
+    state.inputs[basis] ||= defaults(basis);
+    if(basis==='routility_usd') state.inputs[basis].usd_options={include_valued:false,include_unvalued:false,...(state.inputs[basis].usd_options||{})};
     return state.inputs[basis];
   }
   function setOverride(state, basis, id, raw) {
@@ -65,6 +67,19 @@
     for(const scope of Object.keys(state.runTokens)) if(scope.endsWith(':'+source)) delete state.runTokens[scope];
   }
   function invalidateRun(state, scope) { delete state.runTokens[scope]; }
+  function clearComboItem(state, assetId) {
+    const id=String(assetId);
+    for(const basis of BASES){
+      const inputs=inputsFor(state,basis),saved=inputs.combo_targets_by_item[id];
+      inputs.selected=(inputs.selected||[]).filter(value=>String(value)!==id);
+      delete inputs.combo_targets_by_item[id];
+      if(saved&&JSON.stringify(inputs.combo_targets)===JSON.stringify(saved)) inputs.combo_targets={};
+      invalidateRun(state,`downgrade:${id}:${basis}`);
+    }
+    state.resultContributions=(state.resultContributions||[]).filter(entry=>
+      !(entry.path==='downgrade'&&String((entry.payload||entry).anchor_asset_id)===id));
+    return state.resultContributions;
+  }
   function migrateSetup(data) {
     if (!data || typeof data !== 'object') throw new TypeError('invalid setup');
     const version=data.version==null?1:data.version;
@@ -130,7 +145,7 @@
     const whole=digits.slice(0,-total.scale),fraction=digits.slice(-total.scale).replace(/0+$/,'');
     return whole+'.'+fraction.padEnd(2,'0');
   }
-  const api = {create, inputsFor, setOverride, replaceRun, visible, clearType, recipeKey, migrateSetup, formatUsd, beginRun, acceptsRun, clearAll, invalidateSource, invalidateRun, usdQueueTotal};
+  const api = {create, inputsFor, setOverride, replaceRun, visible, clearType, recipeKey, migrateSetup, formatUsd, beginRun, acceptsRun, clearAll, invalidateSource, invalidateRun, clearComboItem, usdQueueTotal};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.PricingState = api;
 })(typeof window !== 'undefined' ? window : globalThis);

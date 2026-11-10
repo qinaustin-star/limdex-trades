@@ -68,15 +68,93 @@ class BackendCorrections(unittest.TestCase):
         with open(self.path, encoding="utf-8") as stream:
             return json.load(stream)
 
+    def test_published_rap_usd_is_available_but_generation_is_opt_in(self):
+        row = {"priceBasis": "rap", "value": 8000, "usd": "27.00"}
+        self.assertTrue(pricing.usd_available(row))
+        self.assertFalse(pricing.usd_eligible(row))
+        self.assertTrue(pricing.usd_eligible(row, {"include_valued": True}))
+        self.assertFalse(pricing.usd_eligible(row, {"include_unvalued": True}))
+
+    def test_unvalued_and_usd_classified_prices_follow_independent_policy(self):
+        unvalued = {"priceBasis": "rap", "value": None, "usd": "1.25"}
+        usd = {"priceBasis": "usd", "value": None, "usd": "2.00"}
+        self.assertFalse(pricing.usd_eligible(unvalued, {"include_valued": True}))
+        self.assertTrue(pricing.usd_eligible(unvalued, {"include_unvalued": True}))
+        self.assertTrue(pricing.usd_eligible(usd))
+        self.assertFalse(pricing.usd_available({"priceBasis": "usd", "usd": 0}))
+        self.assertFalse(pricing.usd_available({"priceBasis": "usd", "usd": True}))
+        self.assertFalse(pricing.usd_eligible({"priceBasis": "unknown", "value": 10, "usd": "3"},
+                                              {"include_valued": True, "include_unvalued": True}))
+
+    def test_usd_options_are_validated_saved_and_default_strict(self):
+        clean = server._setup_data({"version": 6, "pricing_inputs": {
+            "routility_usd": {"usd_options": {"include_valued": True}}}})
+        self.assertEqual(clean["pricing_inputs"]["routility_usd"]["usd_options"],
+                         {"include_valued": True})
+        self.assertEqual(pricing.normalize_basis_inputs({}, "routility_usd")["usd_options"],
+                         {"include_valued": False, "include_unvalued": False})
+        for value in (None, [], {"include_valued": "true"}, {"unknown": True}):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                server._setup_data({"version": 6, "pricing_inputs": {
+                    "routility_usd": {"usd_options": value}}})
+        with self.assertRaises(ValueError):
+            server._setup_data({"version": 6, "pricing_inputs": {
+                "routility_value": {"usd_options": {"include_unvalued": True}}}})
+
+    def test_usd_snapshot_prices_include_only_selected_valid_classifications(self):
+        catalog = {"items": {
+            "1": {"priceBasis": "usd", "usd": Decimal("2.50")},
+            "2": {"priceBasis": "rap", "value": Decimal("8000"), "usd": Decimal("27.00")},
+            "3": {"priceBasis": "rap", "value": None, "usd": Decimal("1.25")},
+            "4": {"priceBasis": "unknown", "value": 1, "usd": Decimal("3.00")},
+        }}
+        default = pricing.make_snapshot("routility_usd", {}, catalog, {}, now=1)
+        self.assertEqual(default["prices"], {"1": Decimal("2.50")})
+        enabled = pricing.make_snapshot("routility_usd", {}, catalog, {}, now=1,
+                                        usd_options={"include_valued": True,
+                                                     "include_unvalued": True})
+        self.assertEqual(enabled["prices"], {"1": Decimal("2.50"), "2": Decimal("27.00"),
+                                              "3": Decimal("1.25")})
+
+    def test_combo_and_upgrade_routes_pass_independent_usd_options_into_snapshots(self):
+        self.catalog["items"]["2"].update(priceBasis="rap", value=Decimal("100"))
+        self.catalog["items"]["3"].update(priceBasis="rap", value=None)
+        captured=[]
+        def combos(items, targets, **kwargs):
+            captured.append({int(item["id"]) for item in items})
+            return []
+        with patch.object(server.combo_finder, "generate_combos", combos):
+            for options,want in (
+                    ({}, {5}),
+                    ({"include_valued": True}, {2, 5}),
+                    ({"include_unvalued": True}, {3, 5})):
+                response=self.combo(usd_options=options)
+                self.assertEqual(response.status_code,200,response.get_json())
+                self.assertEqual(captured[-1],want)
+                self.assertEqual(response.get_json()["generation"]["pricing"]["usd_options"],
+                                 {"include_valued":options.get("include_valued",False),
+                                  "include_unvalued":options.get("include_unvalued",False)})
+        with patch.object(server.upgrade_finder,"generate_upgrades",return_value=[]) as generate:
+            response=self.upgrade(settings={"usd_options":{"include_unvalued":True}})
+        self.assertEqual(response.status_code,200)
+        snapshot=generate.call_args.kwargs["pricing_snapshot"]
+        self.assertNotIn("2",snapshot["prices"])
+        self.assertIn("3",snapshot["prices"])
+        self.assertEqual(response.get_json()["generation"]["pricing"]["usd_options"],
+                         {"include_valued":False,"include_unvalued":True})
+
     def test_partial_save_preserves_latest_disk_credentials_and_nested_siblings(self):
         latest = deepcopy(self.cfg)
         latest["credentials"]["roblox_cookie"] = "fake-synced-cookie"
         latest["finders"]["upgrade"]["robux"] = 70
         latest["finders"]["combo"]["blacklisted_ids"] = [88]
+        latest["pricing"]["basis_inputs"] = {"routility_usd": {
+            "usd_options": {"include_valued": True, "include_unvalued": True}}}
         self.write_config(latest)
         response = self.app.post("/api/config", json={
             "finders": {"combo": {"exclude_bundles": False}},
             "pricing": {"display_value_basis": "routility_usd",
+                        "basis_inputs": {"routility_usd": {"usd_options": {"include_unvalued": False}}},
                         "robux_conversion": {"usd_per_1000": "2.50"}},
             "routility_drop_detection": {"enabled": True}})
         self.assertEqual(response.status_code, 200)
@@ -88,6 +166,8 @@ class BackendCorrections(unittest.TestCase):
         self.assertEqual(saved["pricing"]["display_value_basis"], "routility_usd")
         self.assertEqual(saved["pricing"]["robux_conversion"],
                          {"enabled": True, "usd_per_1000": "2.50"})
+        self.assertEqual(saved["pricing"]["basis_inputs"]["routility_usd"]["usd_options"],
+                         {"include_valued": True, "include_unvalued": False})
         self.assertTrue(saved["routility_drop_detection"]["enabled"])
         self.assertFalse(saved["drop_detection"]["enabled"])
 

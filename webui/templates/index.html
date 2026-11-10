@@ -201,6 +201,11 @@
     .cimg { position:relative; aspect-ratio:1/1; background:var(--avatar); display:flex; align-items:center; justify-content:center; }
     .cimg img { width:80%; height:80%; object-fit:contain; display:none; }
     .cimg img.on { display:block; }
+    .provider-indicators { position:absolute; left:6px; bottom:6px; z-index:3; display:flex; align-items:center; gap:3px; padding:3px 4px; border:1px solid var(--border); border-radius:999px; background:var(--panel); pointer-events:none; }
+    .provider-indicators img { display:block!important; width:15px!important; height:15px!important; object-fit:contain; margin:0; }
+    .combo-provider-indicators { min-height:20px; display:flex; gap:5px; align-items:center; }
+    .usd-extra-options { display:none; gap:14px; margin:4px 0 10px; }
+    .usd-extra-options.visible { display:flex; }
     .ph { font-size:34px; color:var(--muted); }
     .cbadge { position:absolute; top:6px; left:6px; font-size:12px; line-height:1; font-family:inherit; filter:none; background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:var(--radius-xs); padding:1px 5px; pointer-events:none; }
     .cbadge.hold { left:auto; right:6px; }
@@ -447,7 +452,7 @@ tr.row-excluded td { opacity:.4; }
       <button class="btn btn-primary" onclick="show(2)" style="margin-left:auto">Next</button>
     </div>
     <div class="hint" id="comboNote"></div>
-    <div class="hint" id="pricingStatus" role="status" aria-live="polite"></div>
+    <div class="hint" id="pricingStatus" role="status" aria-live="polite" hidden></div>
     <button class="btn btn-ghost" id="pricingRetry" hidden onclick="loadPricingCatalog().then(()=>{renderCards();renderInv()})">Retry Routility</button>
   </section>
 
@@ -463,7 +468,7 @@ tr.row-excluded td { opacity:.4; }
         <input id="upRobuxGroup" type="number" min="1" style="width:80px;margin-left:6px" oninput="renderRobuxHint()" onchange="pushUpgradeCfg()"></label>
     </div>
     <div class="hint" id="upRobuxHint" role="status"></div>
-    <div class="hint" id="upgradePricingStatus" role="status" aria-live="polite"></div>
+    <div class="hint" id="upgradePricingStatus" role="status" aria-live="polite" hidden></div>
     <button class="btn btn-ghost" id="upgradePricingRetry" hidden onclick="loadPricingCatalog().then(()=>{renderCards();renderInv()})">Retry Routility</button>
     <div style="overflow-x:auto">
     <table class="inv"><thead><tr><th>Item</th><th>Serial</th><th>RAP</th><th id="upgradeValueHeading">Rolimons Value</th><th id="overrideHeading">Override Rolimons Value</th><th></th></tr></thead>
@@ -493,7 +498,7 @@ tr.row-excluded td { opacity:.4; }
         <div class="clear-menu-options" role="group" aria-label="Clear review trades by source">
           <button onclick="clearReviewSource('rolimons_value')"><img class="source-icon" src="{{ url_for('static', filename='rolimons.svg') }}" alt="">Rolimons Value</button>
           <button onclick="clearReviewSource('routility_value')"><img class="source-icon" src="{{ url_for('static', filename='routility.png') }}" alt="">Routility Value</button>
-          <button onclick="clearReviewSource('routility_usd')"><img class="source-icon" src="{{ url_for('static', filename='usd.svg') }}" alt="">Routility USD</button>
+          <button onclick="clearReviewSource('routility_usd')"><img class="source-icon" src="{{ url_for('static', filename='usd.svg') }}" alt="">USD</button>
           <button onclick="clearReviewSource('custom')">Custom</button>
           <button onclick="clearReviewSource('all')">All</button>
         </div>
@@ -511,7 +516,7 @@ tr.row-excluded td { opacity:.4; }
         <div class="clear-menu-options" role="group" aria-label="Clear queued trades by source">
           <button onclick="clearQueueSource('rolimons_value')"><img class="source-icon" src="{{ url_for('static', filename='rolimons.svg') }}" alt="">Rolimons Value</button>
           <button onclick="clearQueueSource('routility_value')"><img class="source-icon" src="{{ url_for('static', filename='routility.png') }}" alt="">Routility Value</button>
-          <button onclick="clearQueueSource('routility_usd')"><img class="source-icon" src="{{ url_for('static', filename='usd.svg') }}" alt="">Routility USD</button>
+          <button onclick="clearQueueSource('routility_usd')"><img class="source-icon" src="{{ url_for('static', filename='usd.svg') }}" alt="">USD</button>
           <button onclick="clearQueueSource('custom')">Custom</button>
           <button onclick="clearQueueSource('all')">All</button>
         </div>
@@ -599,10 +604,15 @@ tr.row-excluded td { opacity:.4; }
 <div class="modal-back" id="targetModal">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="targetTitle">
     <h3 id="targetTitle">Combo totals</h3>
-    <div class="row"><button class="btn btn-ghost source-button" id="comboBasis" onclick="rotateGenerationBasis('combo')">Rolimons Value</button></div>
-    <div class="field"><label for="t2">2-item combo total</label><input type="text" id="t2" onkeydown="return numOnly(event)" /></div>
-    <div class="field"><label for="t3">3-item combo total</label><input type="text" id="t3" onkeydown="return numOnly(event)" /></div>
-    <div class="field"><label for="t4">4-item combo total</label><input type="text" id="t4" onkeydown="return numOnly(event)" /></div>
+    <div class="row"><button class="btn btn-ghost source-button" id="comboBasis" onclick="rotateGenerationBasis('combo')">Rolimons Value</button><div id="comboProviderIndicators" class="combo-provider-indicators" role="status" aria-live="polite"></div></div>
+    <div id="usdExtraOptions" class="usd-extra-options">
+      <span class="hint" style="margin:0">Additional USD prices</span>
+      <label><input type="checkbox" id="usdIncludeValued" onchange="stashComboDraft();renderComboIndicators()"> Include valued items</label>
+      <label><input type="checkbox" id="usdIncludeUnvalued" onchange="stashComboDraft();renderComboIndicators()"> Include unvalued items</label>
+    </div>
+    <div class="field"><label for="t2">2-item combo total</label><input type="text" id="t2" oninput="stashComboDraft();renderComboIndicators()" onkeydown="return numOnly(event)" /></div>
+    <div class="field"><label for="t3">3-item combo total</label><input type="text" id="t3" oninput="stashComboDraft();renderComboIndicators()" onkeydown="return numOnly(event)" /></div>
+    <div class="field"><label for="t4">4-item combo total</label><input type="text" id="t4" oninput="stashComboDraft();renderComboIndicators()" onkeydown="return numOnly(event)" /></div>
     <div class="row" style="justify-content:flex-end;margin:0">
       <button class="btn btn-ghost" onclick="closeTargets()">Cancel</button>
       <button class="btn btn-primary" id="comboGenBtn" onclick="runCombo()">Generate combos</button>
@@ -714,9 +724,64 @@ function itemBadgesFor(item){
     ? state.itemBadgeMap[id] : (Array.isArray(item?.badges)?item.badges:[]);
 }
 const PRICING_BASES = ["rolimons_value","routility_value","routility_usd"];
-const BASIS_LABELS = {rolimons_value:"Rolimons Value",routility_value:"Routility Value",routility_usd:"Routility USD"};
+const BASIS_LABELS = {rolimons_value:"Rolimons Value",routility_value:"Routility Value",routility_usd:"USD"};
 let contributionSeq=0;
 let comboDrafts={};
+function validComboTarget(basis,raw){
+  const text=String(raw??"").trim();
+  if(basis==="routility_usd") return /^\d+(?:\.\d+)?$/.test(text)&&/[1-9]/.test(text);
+  return /^\d+$/.test(text)&&Number.isSafeInteger(Number(text))&&Number(text)>0;
+}
+function comboTargetsFor(anchor,basis,drafts=comboDrafts){
+  const draft=drafts[basis];
+  if(draft?.targets) return {...draft.targets};
+  if(draft) return {...draft};
+  const saved=PricingState.inputsFor(state.pricing,basis).combo_targets_by_item[String(anchor)]||{};
+  return {2:saved[2]??saved["2"]??"",3:saved[3]??saved["3"]??"",4:saved[4]??saved["4"]??""};
+}
+function configuredComboBases(anchor,drafts=comboDrafts){
+  return PRICING_BASES.filter(basis=>Object.values(comboTargetsFor(anchor,basis,drafts)).some(raw=>validComboTarget(basis,raw)));
+}
+function providerIndicatorsHTML(bases){
+  const names={rolimons_value:"Rolimons Value",routility_value:"Routility Value",routility_usd:"USD"};
+  const assets={rolimons_value:"rolimons.svg",routility_value:"routility.png",routility_usd:"usd.svg"};
+  if(!bases.length)return "";
+  return `<span class="provider-indicators" role="img" aria-label="Combo totals configured for ${bases.map(b=>names[b]).join(", ")}">${bases.map(b=>`<img src="/static/${assets[b]}" alt="" title="${names[b]}">`).join("")}</span>`;
+}
+function renderComboIndicators(){
+  const bases=pendingAsset===null?[]:configuredComboBases(pendingAsset);
+  $("comboProviderIndicators").innerHTML=providerIndicatorsHTML(bases).replace('class="provider-indicators"','class="combo-provider-indicators"');
+}
+function updateUsdExtraOptions(){
+  $("usdExtraOptions").classList.toggle("visible",state.comboBasis==="routility_usd");
+  const options=comboDrafts.routility_usd?.usd_options||PricingState.inputsFor(state.pricing,"routility_usd").usd_options;
+  $("usdIncludeValued").checked=!!options.include_valued;
+  $("usdIncludeUnvalued").checked=!!options.include_unvalued;
+}
+function collectComboPlans(anchor,drafts=comboDrafts){
+  const plans=[];
+  for(const basis of PRICING_BASES){
+    const targets=comboTargetsFor(anchor,basis,drafts),clean={};let configured=false;
+    for(const size of [2,3,4]){
+      const raw=String(targets[size]??targets[String(size)]??"").trim();
+      if(raw&&!validComboTarget(basis,raw)) throw new Error(`${BASIS_LABELS[basis]} ${size}-item total is invalid`);
+      clean[String(size)]=raw;
+      configured ||= validComboTarget(basis,raw);
+    }
+    if(!configured) continue;
+    const generationSettings=JSON.parse(JSON.stringify(PricingState.inputsFor(state.pricing,basis)));
+    if(basis==="routility_usd"&&drafts[basis]?.usd_options)generationSettings.usd_options={...drafts[basis].usd_options};
+    plans.push({anchor:String(anchor),basis,targets:clean,generationSettings});
+  }
+  return plans;
+}
+function stashComboDraft(){
+  if(pendingAsset===null)return;
+  const basis=state.comboBasis,prior=comboDrafts[basis]||{};
+  comboDrafts[basis]={...prior,targets:{2:$('t2').value,3:$('t3').value,4:$('t4').value}};
+  if(basis==="routility_usd") comboDrafts[basis].usd_options={include_valued:$('usdIncludeValued').checked,include_unvalued:$('usdIncludeUnvalued').checked};
+  renderComboIndicators();
+}
 function setupPricingControls(){
   updateBasisIcons();
 }
@@ -724,7 +789,8 @@ function updateBasisIcons(){
   for(const [id,basis] of [["displayBasis",state.displayValueBasis],["comboBasis",state.comboBasis],["upgradeBasis",state.upgradeBasis]]){
     const button=$(id); if(!button) continue;
     const label=BASIS_LABELS[basis]||BASIS_LABELS.rolimons_value;
-    button.innerHTML=`<img class="source-icon" src="/static/${basis==="rolimons_value"?"rolimons.svg":"routility.png"}" alt=""><span>${label}</span>`;
+    const icon=basis==="rolimons_value"?"rolimons.svg":basis==="routility_usd"?"usd.svg":"routility.png";
+    button.innerHTML=`<img class="source-icon" src="/static/${icon}" alt=""><span>${label}</span>`;
     button.setAttribute("aria-label",`${id==="displayBasis"?"Displayed prices":"Generate using"}: ${label}. Activate to change source.`);
     button.value=basis;
   }
@@ -746,15 +812,16 @@ function spinSource(id){const icon=$(id)?.querySelector("img");if(icon){icon.cla
 function rotateGenerationBasis(kind){
   const field=kind==="combo"?"comboBasis":"upgradeBasis",next=PRICING_BASES[(PRICING_BASES.indexOf(state[field])+1)%PRICING_BASES.length];
   if(kind==="combo"){
-    comboDrafts[state.comboBasis]={2:$("t2").value,3:$("t3").value,4:$("t4").value};
+    stashComboDraft();
     setComboBasis(next);
-    const t=comboDrafts[next]||PricingState.inputsFor(state.pricing,next).combo_targets_by_item[String(pendingAsset)]||{};
+    const t=comboTargetsFor(pendingAsset,next);
     for(const n of [2,3,4]) $("t"+n).value=t[n]||"";
+    updateUsdExtraOptions();renderComboIndicators();
   }else setUpgradeBasis(next);
   spinSource(field);
 }
 function syncComboSelection(){
-  const selected=new Set(PricingState.inputsFor(state.pricing,state.comboBasis).selected||[]);
+  const selected=new Set(PRICING_BASES.flatMap(basis=>PricingState.inputsFor(state.pricing,basis).selected||[]).map(String));
   for(const i of state.inv) i.selected=selected.has(String(i.asset_id));
 }
 function setComboBasis(basis){state.comboBasis=basis;const inputs=PricingState.inputsFor(state.pricing,basis);comboTargetsByItem=inputs.combo_targets_by_item;comboTargets=inputs.combo_targets;syncComboSelection();updateBasisIcons();renderCards();}
@@ -923,7 +990,7 @@ function cardHTML(i, onclickExpr, extraClass=""){
         <div class="crow"><span>Serial</span><b>${i.serial_number ?? "-"}</b></div>
         <div class="crow"><span>RAP</span><b>${fmt(i.rap)}</b></div>
         <div class="crow"><span>Value</span><b>${fmt(displayValue(i))}</b></div>
-        <div class="crow"><span><img class="source-icon" src="{{ url_for('static', filename='usd.svg') }}" alt="">Routility USD</span><b>${esc(displayUsd(i))}</b></div>
+        <div class="crow"><span><img class="source-icon" src="{{ url_for('static', filename='usd.svg') }}" alt="">USD</span><b>${esc(displayUsd(i))}</b></div>
       </div>
     </div>`;
 }
@@ -960,20 +1027,20 @@ function renderGrid(elId, list=state.gate){
 
 /* ---- inventory: state.inv holds EVERY physical copy ---- */
 async function loadPricingCatalog(){
-  for(const id of ["pricingStatus","upgradePricingStatus"]) $(id).textContent="Loading Routility…";
+  for(const id of ["pricingStatus","upgradePricingStatus"]) {$(id).textContent="";$(id).hidden=true;}
   try{
     const r=await fetch("/api/pricing/catalog"),catalog=await r.json();
     if(!r.ok) throw new Error(catalog.error||`HTTP ${r.status}`);
     state.pricingCatalog=catalog.items||{};state.itemBadgeMap=catalog.item_badges||{};
     state.catalogStatus={available:true,stale:!!catalog.stale,fetchedAt:catalog.fetched_at};
     const count=Object.keys(state.pricingCatalog).length;
-    const message=!count?"Routility returned no items. Retry to refresh.":catalog.stale?"Routility: cached prices; fresh generation requires a successful refresh.":`Routility: ${count.toLocaleString()} items${catalog.fetched_at?" · "+new Date(catalog.fetched_at*1000).toLocaleTimeString():""}`;
-    for(const id of ["pricingStatus","upgradePricingStatus"]) $(id).textContent=message;
+    const warning=!count?"Routility returned no items.":catalog.stale?"Routility prices may be stale; generation requires a successful refresh.":"";
+    for(const id of ["pricingStatus","upgradePricingStatus"]) {$(id).textContent=warning;$(id).hidden=!warning;}
     for(const id of ["pricingRetry","upgradePricingRetry"]) $(id).hidden=count>0&&!catalog.stale;
     return true;
   }catch(e){
     state.pricingCatalog={};state.catalogStatus={available:false,stale:false};
-    for(const id of ["pricingStatus","upgradePricingStatus"]) $(id).textContent="Routility unavailable. Check your connection and retry.";
+    for(const id of ["pricingStatus","upgradePricingStatus"]) {$(id).textContent="Routility unavailable. Check your connection and retry.";$(id).hidden=false;}
     for(const id of ["pricingRetry","upgradePricingRetry"]) $(id).hidden=false;
     return false;
   }
@@ -1025,12 +1092,13 @@ function renderCards(){
     const held = copies.filter(c=>c.is_on_hold).length;
     const badge = `${copies.length>1?`<div class="cbadge">${copies.length}x</div>`:""}${held?`<div class="cbadge hold" aria-label="${held} on hold">${held}x${holdIcon}</div>`:""}`;
     return `
-    <div class="card ${sel?'selected':''} ${held===copies.length?'allheld':''}" data-asset="${esc(asset)}" role="button" tabindex="0" onclick="toggleSel('${esc(asset)}',this)" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();toggleSel('${esc(asset)}',this)}" oncontextmenu="comboFor('${esc(asset)}');return false;">
+    <div class="card ${sel?'selected':''} ${held===copies.length?'allheld':''}" data-asset="${esc(asset)}" role="button" tabindex="0" onclick="toggleSel('${esc(asset)}',this)" onkeydown="if(event.target===this&&(event.key==='ContextMenu'||(event.shiftKey&&event.key==='F10'))){event.preventDefault();event.stopPropagation();comboFor('${esc(asset)}')}else if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();toggleSel('${esc(asset)}',this)}" oncontextmenu="comboFor('${esc(asset)}');return false;">
       <div class="cimg">
         ${first.image_url?`<img alt="" decoding="async" src="${esc(img(first.image_url))}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';" onerror="this.remove();">`:''}
         <div class="ph">${ICONS.gift}</div>
         ${badge}
         <div class="ckmark"><svg viewBox="0 0 12 12"><path d="M1.5 6l3 3 6-6" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        ${providerIndicatorsHTML(configuredComboBases(asset,{}))}
       </div>
       <div class="cbody">
         <div class="cname">${esc(first.name)}</div>
@@ -1038,8 +1106,7 @@ function renderCards(){
         <div class="crow"><span>Serial</span><b>${first.serial_number ?? "-"}</b></div>
         <div class="crow"><span>RAP</span><b>${fmt(first.rap)}</b></div>
         <div class="crow"><span>${state.displayValueBasis==="routility_value"?"Routility Value":"Rolimons Value"}</span><b>${fmt(displayValue(first))}</b></div>
-        <div class="crow"><span>Routility USD</span><b>${esc(displayUsd(first))}</b></div>
-        ${sel?`<button class="btn btn-ghost" onclick="event.stopPropagation();comboFor('${esc(asset)}')">Edit totals</button>`:""}
+        <div class="crow"><span>USD</span><b>${esc(displayUsd(first))}</b></div>
       </div>
     </div>`;
   }).join("") || emptyState("Nothing to trade yet", "Refresh your inventory to pull in your tradable items.", '<button class="btn" onclick="loadInventory({force:true}).then(renderCards)">Refresh inventory</button>');
@@ -1050,19 +1117,25 @@ function toggleSel(asset, el){
   if(!copies.some(c=>c.selected)){
     pendingAsset = asset;
     comboView = false;
-    clearTargets();
+    comboDrafts={};
+    for(const basis of PRICING_BASES){
+      const saved=PricingState.inputsFor(state.pricing,basis).combo_targets_by_item[String(asset)]||{};
+      comboDrafts[basis]={targets:{2:saved[2]??saved["2"]??"",3:saved[3]??saved["3"]??"",4:saved[4]??saved["4"]??""}};
+    }
+    const targets=comboTargetsFor(asset,state.comboBasis);
+    for(const n of [2,3,4])$("t"+n).value=targets[n];
     showTargets();
     return;
   }
   for(const c of copies) c.selected = false;
-  const inputs=PricingState.inputsFor(state.pricing,state.comboBasis);
-  inputs.selected=inputs.selected.filter(id=>String(id)!==asset);
-  const scope=`downgrade:${asset}:${state.comboBasis}`;
-  state.pricing.resultContributions=state.pricing.resultContributions.filter(r=>r.scope!==scope);
-  PricingState.invalidateRun(state.pricing,scope);
+  PricingState.clearComboItem(state.pricing,asset);
+  if(String(pendingAsset)===asset){pendingAsset=null;comboView=false;comboDrafts={};comboTargets={2:"",3:"",4:""};comboTargetsByItem=PricingState.inputsFor(state.pricing,state.comboBasis).combo_targets_by_item;clearTargets();$("targetModal").classList.remove("open");}
+  syncComboSelection();
   state.results=PricingState.visible(state.pricing.resultContributions);
   noteCombo(state.results.filter(r=>r.path==="downgrade").length);
-  el.classList.remove("selected");
+  el.classList.toggle("selected",copies.some(c=>c.selected));
+  renderCards();
+  if($("v3").classList.contains("active"))renderReview();
 }
 function clearTargets(){
   $("t2").value = ""; $("t3").value = ""; $("t4").value = "";
@@ -1076,7 +1149,7 @@ function closeTargets(){
   $("targetModal").classList.remove("open");
 }
 function showTargets(){
-  comboDrafts={};
+  updateUsdExtraOptions();renderComboIndicators();
   $("targetModal").classList.add("open");
 }
 function renderInv(){
@@ -1130,71 +1203,111 @@ function comboFor(asset){
   if(!copies.some(c=>c.selected)) return;
   comboView = true;
   pendingAsset = asset;
-  const inputs=PricingState.inputsFor(state.pricing,state.comboBasis);
-  const t = (inputs.combo_targets_by_item||{})[String(asset)] || comboTargetsByItem[String(asset)] || {2:"",3:"",4:""};
+  comboDrafts={};
+  for(const basis of PRICING_BASES){
+    const inputs=PricingState.inputsFor(state.pricing,basis);
+    const saved=inputs.combo_targets_by_item[String(asset)]||{};
+    comboDrafts[basis]={targets:{2:saved[2]??saved["2"]??"",3:saved[3]??saved["3"]??"",4:saved[4]??saved["4"]??""}};
+  }
+  const t = comboTargetsFor(asset,state.comboBasis);
   $("t2").value = t[2] ?? "";
   $("t3").value = t[3] ?? "";
   $("t4").value = t[4] ?? "";
   showTargets();
 }
-async function runCombo(){
-  if(pendingAsset === null){ toast("Click an item first"); return; }
-  if(genBusy) return;
-  const anchor = pendingAsset;
-  const anchorName = (state.inv.find(i=>String(i.asset_id)===String(anchor))||{}).name || "item";
-  const targets = {2:$("t2").value,3:$("t3").value,4:$("t4").value};
-  if(Object.values(targets).every(v=>v.trim()==="")){
-    toast("Enter at least one combo total");
-    return;
-  }
-  const basis=state.comboBasis;
-  const validTarget = basis==="routility_usd" ? /^\d+(?:\.\d+)?$/ : /^\d+$/;
-  for(const v of Object.values(targets)){
-    if(v.trim()!=="" && !validTarget.test(v.trim())){ toast("Combo totals must be valid for the selected source"); return; }
-  }
-  const num = k => { const v = targets[k].trim(); return v === "" ? null : (basis==="routility_usd"?v:Number(v)); };
-  const n2 = num(2), n3 = num(3), n4 = num(4);
-  const cmp=(a,b)=>basis==="routility_usd"?compareDecimalStrings(a,b):a-b;
-  const odd = [];
-  if(n2 !== null && n3 !== null && cmp(n2,n3)>0) odd.push(`2-item total (${n2}) > 3-item total (${n3})`);
-  if(n2 !== null && n4 !== null && cmp(n2,n4)>0) odd.push(`2-item total (${n2}) > 4-item total (${n4})`);
-  if(n3 !== null && n4 !== null && cmp(n3,n4)>0) odd.push(`3-item total (${n3}) > 4-item total (${n4})`);
-  if(odd.length && !(await askOk("Odd combo targets:\n" + odd.join("\n") + "\n\nGenerate anyway?", "Generate"))) return;
-  $("targetModal").classList.remove("open");  // close instantly; generation runs below
-  const scope=`downgrade:${anchor}:${basis}`;
-  const runToken=PricingState.beginRun(state.pricing,scope);
-  genBusy = true; setGenBusy(true);
-  $("comboNote").textContent = `Generating combos for ${anchorName}...`;
+async function generateComboProvider(plan,scope,runToken){
+  const {anchor,basis,targets,generationSettings}=plan;
+  if(!PricingState.acceptsRun(state.pricing,scope,runToken)) return {basis,cancelled:true};
+  const made=[];
   try{
     const r = await fetch("/api/combo/generate",{method:"POST",
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({anchor_asset_id:anchor, targets, basis,
-        generation_settings:PricingState.inputsFor(state.pricing,basis)})});
-    if(!r.ok){ $("comboNote").textContent = "Generation failed: "+((await r.json()).error||"unknown error"); $("targetModal").classList.add("open"); return; }
+        generation_settings:generationSettings})});
+    if(!r.ok) return {basis,error:(await r.json()).error||`HTTP ${r.status}`};
     const cdata = await r.json();
-    if(!PricingState.acceptsRun(state.pricing,scope,runToken)) return;
+    if(!PricingState.acceptsRun(state.pricing,scope,runToken)) return {basis,cancelled:true};
     maybeDropWarn(cdata.generation && cdata.generation.drop_detection);
-    const made = cdata.results.map(x=>({path:"downgrade", base_id:x.base_id, group_name:x.group_name, generation:x.generation,
+    made.push(...cdata.results.map(x=>({path:"downgrade", base_id:x.base_id, group_name:x.group_name, generation:x.generation,
       payload:{anchor_asset_id:x.base_id, item_ids:x.item_ids, size:x.size, total_value:x.total_value}, detail:
-      downgradeDetail(x)}));
-    const inputs=PricingState.inputsFor(state.pricing,basis);
-    inputs.combo_targets={...targets}; inputs.combo_targets_by_item[String(anchor)]={...targets};
-    if(!inputs.selected.includes(String(anchor))) inputs.selected.push(String(anchor));
-    if(state.comboBasis===basis){comboTargets={...targets};comboTargetsByItem=inputs.combo_targets_by_item;syncComboSelection();}
-    renderCards(); pendingAsset=null; comboView=false; clearTargets();
+      downgradeDetail(x)})));
     state.pricing.resultContributions=state.pricing.resultContributions.filter(x=>x.scope!==scope);
     state.pricing.resultContributions.push(...made.map(x=>({...x,scope,contributionId:`c${++contributionSeq}`})));
     state.results=PricingState.visible(state.pricing.resultContributions);
-    const n = state.results.filter(x=>x.path==="downgrade").length;
-    const s = made.length>1?"s":"";
-    const cSum = generationSummary(cdata.generation);
-    $("comboNote").textContent = (!made.length ? "No combos for these values."
-      : n>made.length ? `✓ ${made.length} new combo trade${s} — ${n} total.`
-      : `✓ ${made.length} combo trade${s} ready.`) + (cSum ? "  " + cSum : "");
-    
     if($("v3").classList.contains("active")) renderReview();
-  } catch(e){ $("comboNote").textContent="Generation failed. Check your connection and retry.";$("targetModal").classList.add("open"); }
-  finally { genBusy = false; setGenBusy(false); }
+    return {basis,ok:true,count:made.length,generation:cdata.generation};
+  }catch(e){return {basis,error:"Check your connection and retry."};}
+}
+async function runCombo(){
+  if(pendingAsset===null){toast("Click an item first");return;}
+  if(genBusy)return;
+  stashComboDraft();
+  let plans;
+  try{plans=collectComboPlans(pendingAsset,comboDrafts);}catch(e){toast(e.message);return;}
+  if(!plans.length){
+    const anchor=String(pendingAsset),hadInputs=PRICING_BASES.some(basis=>
+      Object.values(PricingState.inputsFor(state.pricing,basis).combo_targets_by_item[anchor]||{}).some(value=>String(value).trim()!==""));
+    if(!hadInputs){toast("Enter at least one combo total");return;}
+    const options=comboDrafts.routility_usd?.usd_options;
+    if(options)PricingState.inputsFor(state.pricing,"routility_usd").usd_options={...options};
+    PricingState.clearComboItem(state.pricing,anchor);syncComboSelection();
+    comboTargets={2:"",3:"",4:""};comboTargetsByItem=PricingState.inputsFor(state.pricing,state.comboBasis).combo_targets_by_item;
+    state.results=PricingState.visible(state.pricing.resultContributions);noteCombo(state.results.filter(x=>x.path==="downgrade").length);
+    pendingAsset=null;comboView=false;comboDrafts={};clearTargets();$("targetModal").classList.remove("open");renderCards();
+    if($("v3").classList.contains("active"))renderReview();
+    return;
+  }
+  const odd=[];
+  for(const plan of plans){
+    const [n2,n3,n4]=[2,3,4].map(k=>plan.targets[String(k)]===""?null:(plan.basis==="routility_usd"?plan.targets[String(k)]:Number(plan.targets[String(k)])));
+    const cmp=(a,b)=>plan.basis==="routility_usd"?compareDecimalStrings(a,b):a-b;
+    if(n2!==null&&n3!==null&&cmp(n2,n3)>0)odd.push(`${BASIS_LABELS[plan.basis]}: 2-item total > 3-item total`);
+    if(n2!==null&&n4!==null&&cmp(n2,n4)>0)odd.push(`${BASIS_LABELS[plan.basis]}: 2-item total > 4-item total`);
+    if(n3!==null&&n4!==null&&cmp(n3,n4)>0)odd.push(`${BASIS_LABELS[plan.basis]}: 3-item total > 4-item total`);
+  }
+  genBusy=true;setGenBusy(true);
+  const outcomes=[];
+  const anchor=String(pendingAsset),work=plans.map(plan=>({plan,scope:`downgrade:${anchor}:${plan.basis}`}));
+  for(const item of work)item.token=PricingState.beginRun(state.pricing,item.scope);
+  try{
+    if(odd.length&&!(await askOk("Odd combo targets:\n"+odd.join("\n")+"\n\nGenerate anyway?","Generate"))){
+      for(const item of work)PricingState.invalidateRun(state.pricing,item.scope);
+      return;
+    }
+    if(work.some(item=>!PricingState.acceptsRun(state.pricing,item.scope,item.token)))return;
+    for(const basis of PRICING_BASES){
+      const inputs=PricingState.inputsFor(state.pricing,basis);
+      if(basis==="routility_usd"&&comboDrafts[basis]?.usd_options) inputs.usd_options={...comboDrafts[basis].usd_options};
+      const plan=plans.find(item=>item.basis===basis);
+      if(plan){
+        inputs.combo_targets={...plan.targets};inputs.combo_targets_by_item[anchor]={...plan.targets};
+        if(!inputs.selected.includes(anchor))inputs.selected.push(anchor);
+        const scope=`downgrade:${anchor}:${basis}`;
+        state.pricing.resultContributions=state.pricing.resultContributions.filter(entry=>entry.scope!==scope);
+      }else{
+        delete inputs.combo_targets_by_item[anchor];
+        inputs.selected=inputs.selected.filter(id=>String(id)!==anchor);
+        const scope=`downgrade:${anchor}:${basis}`;PricingState.invalidateRun(state.pricing,scope);
+        state.pricing.resultContributions=state.pricing.resultContributions.filter(entry=>entry.scope!==scope);
+      }
+    }
+    syncComboSelection();
+    state.results=PricingState.visible(state.pricing.resultContributions);
+    renderCards();
+    $("comboNote").textContent=`Generating ${plans.length} provider${plans.length===1?"":"s"}...`;
+    for(const {plan,scope,token} of work){
+      if(!PricingState.acceptsRun(state.pricing,scope,token))break;
+      state.results=PricingState.visible(state.pricing.resultContributions);
+      outcomes.push(await generateComboProvider(plan,scope,token));
+    }
+  }finally{genBusy=false;setGenBusy(false);}
+  const failed=outcomes.filter(x=>x.error);
+  const successes=outcomes.filter(x=>x.ok);
+  const summary=[...successes.map(x=>`${BASIS_LABELS[x.basis]}: ${x.count} combo${x.count===1?"":"s"}`),
+    ...failed.map(x=>`${BASIS_LABELS[x.basis]} failed: ${x.error}`)];
+  $("comboNote").textContent=summary.join(" · ")||"Generation cancelled.";
+  if(!failed.length&&successes.length===plans.length){pendingAsset=null;comboView=false;comboDrafts={};clearTargets();$("targetModal").classList.remove("open");}
+  renderCards();if($("v3").classList.contains("active"))renderReview();
 }
 function generationSummary(gen){
   if(!gen) return "";
@@ -1276,7 +1389,7 @@ function sourceIcon(t){
   const basis=t.generation&&t.generation.basis;
   const icon={rolimons_value:"rolimons.svg",routility_value:"routility.png",routility_usd:"usd.svg"}[basis];
   if(!icon) return "";
-  const name={rolimons_value:"Rolimons Value",routility_value:"Routility Value",routility_usd:"Routility USD"}[basis];
+  const name={rolimons_value:"Rolimons Value",routility_value:"Routility Value",routility_usd:"USD"}[basis];
   return `<img class="source-icon" src="/static/${icon}" alt="" aria-label="${name}">`;
 }
 function countNames(names){
@@ -1564,7 +1677,7 @@ async function clearReviewSource(source){
   const current=state.pricing.resultContributions;
   const remaining=PricingState.clearType(current,source), removed=current.length-remaining.length;
   const label={rolimons_value:"Rolimons Value",routility_value:"Routility Value",
-    routility_usd:"Routility USD",custom:"Custom"}[source];
+    routility_usd:"USD",custom:"Custom"}[source];
   if(removed&&!await askOk(`Discard ${removed} ${label} review trade${removed===1?"":"s"}?`,"Clear")) return;
   state.pricing.resultContributions=remaining;
   PricingState.invalidateSource(state.pricing,source);
@@ -1581,7 +1694,7 @@ async function clearQueueSource(source){
   const removed=current.length-remaining.length;
   if(!removed) return;
   const label=source==="all"?"all":({rolimons_value:"Rolimons Value",routility_value:"Routility Value",
-    routility_usd:"Routility USD",custom:"Custom"}[source]);
+    routility_usd:"USD",custom:"Custom"}[source]);
   if(!await askOk(`Discard ${removed} ${label} queued trade${removed===1?"":"s"}?`,"Clear")) return;
   try{
     const r=await fetch("/api/queue",{method:"POST",headers:{"Content-Type":"application/json"},
@@ -1766,7 +1879,7 @@ function queueOfferSummary(entries){
   }
   const lines=[...totals].map(([basis,amount])=>`${BASIS_LABELS[basis]}: ${amount==null?"unavailable":amount.toLocaleString()}`);
   if(entries.some(t=>t.generation?.basis==="routility_usd")){
-    const usd=PricingState.usdQueueTotal(entries);lines.push(`Routility USD: ${usd==null?"unavailable":PricingState.formatUsd(usd)}`);
+    const usd=PricingState.usdQueueTotal(entries);lines.push(`USD: ${usd==null?"unavailable":PricingState.formatUsd(usd)}`);
   }
   return lines.join("\n");
 }
@@ -2027,7 +2140,7 @@ function displayValue(i,basis){
 }
 function displayUsd(i){
   const row=state.pricingCatalog&&state.pricingCatalog[String(i.asset_id??i.id)];
-  return row&&row.usd_eligible?PricingState.formatUsd(row.usd).replace(/^\$/u,""):"-";
+  return row&&row.usd_available?PricingState.formatUsd(row.usd).replace(/^\$/u,""):"-";
 }
 function applyTheme(){
   var p = document.documentElement.dataset.themePref || "dark";
@@ -2146,6 +2259,7 @@ async function confirmSaveModal(){
       }
       const pricing_inputs=Object.fromEntries(PRICING_BASES.map(b=>{
         const inputs=PricingState.inputsFor(state.pricing,b);
+        if(b==="routility_usd"&&comboDrafts[b]?.usd_options) inputs.usd_options={...comboDrafts[b].usd_options};
         return [b,JSON.parse(JSON.stringify(inputs))];
       }));
       r = await fetch("/api/saves",{method:"POST",headers:{"Content-Type":"application/json"},
@@ -2307,9 +2421,12 @@ async function autoGenerate(){
     setComboBasis(basis);
     for(const asset of selected){
       const t=targetsByItem[String(asset)]; if(!t) continue;
-      pendingAsset=String(asset);
-      $("t2").value=t[2]??t["2"]??""; $("t3").value=t[3]??t["3"]??""; $("t4").value=t[4]??t["4"]??"";
-      await runCombo();
+      const targets={2:String(t[2]??t["2"]??""),3:String(t[3]??t["3"]??""),4:String(t[4]??t["4"]??"")};
+      if(!Object.values(targets).some(v=>validComboTarget(basis,v)))continue;
+      const plan={anchor:String(asset),basis,targets:Object.fromEntries(Object.entries(targets).map(([k,v])=>[k,v.trim()])),
+        generationSettings:JSON.parse(JSON.stringify(inputs))};
+      const scope=`downgrade:${asset}:${basis}`,token=PricingState.beginRun(state.pricing,scope);
+      await generateComboProvider(plan,scope,token);
     }
     if(inputs.ran_upgrades){setUpgradeBasis(basis);await runUpgrade(true);}
   }

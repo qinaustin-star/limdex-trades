@@ -24,7 +24,8 @@ from core.naming import down_name, source_name
 from core.trade_recipes import SOURCE_PRIORITY
 from core import imgcache
 from core.routility import RoutilityData, RoutilityUnavailable
-from core.pricing import BASES, basis_amount, make_snapshot, money, usd_eligible, wire
+from core.pricing import (BASES, basis_amount, make_snapshot, money,
+                          normalize_usd_options, usd_available, usd_eligible, wire)
 from core.item_badges import build_badge_map
 from executor.trade_bot import TradeBotService
 
@@ -330,13 +331,25 @@ def _setup_data(data):
     if not isinstance(raw_inputs, dict) or set(raw_inputs) - set(BASES):
         raise ValueError("invalid pricing inputs")
     allowed = {"selected", "overrides", "combo_targets", "combo_targets_by_item",
-               "combo_max_item_value", "max_target_value", "target_aims", "upgrade", "ran_upgrades"}
+               "combo_max_item_value", "max_target_value", "target_aims", "upgrade", "ran_upgrades",
+               "usd_options"}
     clean_inputs = {}
     for basis, values in raw_inputs.items():
         if not isinstance(values, dict):
             raise ValueError("invalid basis input fields")
+        if "usd_options" in values:
+            if basis != "routility_usd":
+                raise ValueError("USD options are only valid for the USD basis")
+            if not isinstance(values["usd_options"], dict):
+                raise ValueError("invalid USD options")
+            normalize_usd_options(values["usd_options"])
+            clean_usd_options = dict(values["usd_options"])
+        else:
+            clean_usd_options = None
         values = {key:value for key,value in values.items() if key in allowed}
         clean = {}
+        if clean_usd_options is not None:
+            clean["usd_options"] = clean_usd_options
         if "selected" in values:
             clean["selected"] = ids(values["selected"])
         if "overrides" in values:
@@ -752,6 +765,7 @@ def create_app(*, warm_context=False):
             for item_id, row in catalog["items"].items():
                 rows[item_id] = {
                     **row,
+                    "usd_available": usd_available(row),
                     "usd_eligible": usd_eligible(row),
                 }
             return jsonify(wire({"items": rows, "fetched_at": catalog["fetched_at"],
@@ -810,10 +824,12 @@ def create_app(*, warm_context=False):
             try:
                 service = _routility_service()
                 catalog = service.catalog(for_generation=True)
+                usd_options = (normalize_usd_options(generation_settings.get("usd_options"))
+                               if basis == "routility_usd" else None)
                 snapshot = make_snapshot(
                     basis, {}, catalog,
                     ctx["cfg"].get("pricing", {}).get("robux_conversion", {}),
-                    now=time.time())
+                    now=time.time(), usd_options=usd_options)
             except RoutilityUnavailable as exc:
                 return jsonify({"error": str(exc)}), 503
             generation["pricing"] = {
@@ -823,6 +839,7 @@ def create_app(*, warm_context=False):
                 "catalog_revision": snapshot["catalog_revision"],
                 "catalog_at": snapshot["catalog_at"],
                 "conversion": snapshot["conversion"],
+                **({"usd_options": snapshot["usd_options"]} if basis == "routility_usd" else {}),
                 "input_overrides": dict(generation_settings.get("overrides", {}) or {}),
                 "targets": dict(body.get("targets") or {}),
                 "combo_max_item_value": generation_settings.get("combo_max_item_value"),
@@ -1125,7 +1142,9 @@ def create_app(*, warm_context=False):
                         and int(ucfg.get("robux") or 0) > 0:
                     return jsonify({"error": "Robux conversion is disabled"}), 400
                 snapshot = make_snapshot(
-                    basis, {}, catalog, conversion, now=time.time())
+                    basis, {}, catalog, conversion, now=time.time(),
+                    usd_options=(normalize_usd_options(settings.get("usd_options"))
+                                 if basis == "routility_usd" else None))
                 for raw_id, raw_price in overrides.items():
                     price = basis_amount(raw_price, basis)
                     item_id = str(int(raw_id))
@@ -1154,6 +1173,7 @@ def create_app(*, warm_context=False):
                 "catalog_revision": snapshot["catalog_revision"],
                 "catalog_at": snapshot["catalog_at"],
                 "conversion": snapshot["conversion"],
+                **({"usd_options": snapshot["usd_options"]} if basis == "routility_usd" else {}),
                 "input_overrides": dict(overrides),
                 "target_aims": dict(settings.get("target_aims", {})),
                 "upgrade_settings": dict(settings.get("upgrade", {})),
@@ -1440,7 +1460,7 @@ def create_app(*, warm_context=False):
                                      if item_id in rows and rows[item_id].get("value") is not None}
                 usd_prices = {item_id: str(rows[item_id]["usd"])
                               for item_id in item_ids
-                              if item_id in rows and usd_eligible(rows[item_id])}
+                              if item_id in rows and usd_available(rows[item_id])}
             except RoutilityUnavailable:
                 pass
             badge_snapshot = _item_badge_snapshot(ctx, catalog)

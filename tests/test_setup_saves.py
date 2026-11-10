@@ -270,6 +270,7 @@ class TestSetupSaves(unittest.TestCase):
               (json.dumps(module), json.dumps(["rolimons_value", "routility_value", "routility_usd"]))
               + "state.pricing=PricingState.create(); state.comboBasis='rolimons_value'; "
                 "state.upgradeBasis='rolimons_value'; state.displayValueBasis='rolimons_value';\n"
+              + "let comboDrafts={};\n"
               + _fn_source(src, "async function confirmSaveModal()") + "\n"
               + _fn_source(src, "async function applySave()") + "\n"
               + _JS_DRIVER)
@@ -296,6 +297,8 @@ class TestSetupSaves(unittest.TestCase):
             self.assertEqual(inputs["combo_targets"], {"2":"a","3":"b","4":"c"})
             self.assertEqual(inputs["combo_targets_by_item"], {"50":{"2":"x"}})
             self.assertTrue(inputs["ran_upgrades"])
+            self.assertEqual(body["data"]["pricing_inputs"]["routility_usd"]["usd_options"],
+                             {"include_valued":False,"include_unvalued":False})
             self.assertNotIn("cc-", json.dumps(body))
 
         with self.subTest(case="legacy apply"):

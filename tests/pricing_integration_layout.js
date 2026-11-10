@@ -17,6 +17,7 @@ async page => {
     assert(await page.locator('#v1 #comboBasis').count()===0,label+': generation source outside overlay');
     const card=page.locator('.card[data-asset="101"]');
     assert((await card.innerText()).includes('1.25'),label+': USD missing');
+    assert((await page.locator('.card[data-asset="202"]').innerText()).includes('2.25'),label+': RAP USD quote hidden');
     assert(!await card.locator('img[src$="usd.svg"]').count(),label+': decorative USD field icon');
     assert(await card.locator('.cbadge.hold svg.iclock').count()===1,label+': original clock absent');
     await page.locator('#displayBasis').click();
@@ -24,7 +25,8 @@ async page => {
     await card.click();
     await page.locator('#targetModal.open').waitFor();
     await page.locator('#comboBasis').click();await page.locator('#comboBasis').click();
-    assert((await page.locator('#comboBasis').innerText()).includes('Routility USD'),label+': source did not rotate');
+    assert((await page.locator('#comboBasis').innerText()).includes('USD'),label+': source did not rotate');
+    assert(await page.locator('#usdExtraOptions.visible').count()===1,label+': USD eligibility options missing');
     await page.locator('#t2').focus();await page.keyboard.type('12.50');
     assert(await page.locator('#t2').inputValue()==='12.50',label+': typed decimal changed');
     await page.locator('#comboBasis').click();await page.locator('#comboBasis').click();await page.locator('#comboBasis').click();
@@ -35,7 +37,7 @@ async page => {
     const first=page.locator('#invBody input.val:not([readonly]):not([disabled])').first();
     await first.fill('100');await page.locator('#upgradeBasis').click();
     await first.fill('80');await page.locator('#upgradeBasis').click();await first.fill('1.25');
-    assert((await page.locator('#overrideHeading').innerText()).includes('Routility USD'),label+': override source unclear');
+    assert((await page.locator('#overrideHeading').innerText()).includes('USD'),label+': override source unclear');
     assert((await page.locator('#invBody tr').first().locator('td').nth(3).innerText())==='1.25',label+': USD value column uses points');
     await page.screenshot({path:`${out}/${label}-upgrade.png`,animations:'disabled'});
     await page.locator('#upgradeBasis').click();
