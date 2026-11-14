@@ -11,14 +11,14 @@ User-facing changes vs Trade Maker\Downgrade Maker\rolimons_combo_finder.py:
   highest-value member of the offer (ties -> lowest id), never a received
   piece. Ranks are 1-based WITHIN each base item's generated set.
 
-Matching core is VERBATIM from the source (find_combinations, lines 293-344):
-items sorted by (value, id), eligible = value <= target,
-itertools.combinations_with_replacement, keep total_value == target.
+Matching preserves source order and replacement semantics using a pair-sum
+index instead of exhaustively scanning every four-item combination.
 Filtering order also matches the source: whitelist wins over blacklist,
 then max_item_value, then value > max(target) pre-filter.
 '''
 
 from itertools import combinations_with_replacement
+from bisect import bisect_left
 
 from core.naming import down_name
 
@@ -81,9 +81,21 @@ def generate_combos(items, targets, blacklisted_ids=None, whitelisted_ids=None,
         if target is None:
             continue  # blank size target generates NOTHING
         eligible = [it for it in sorted_items if it["value_typed"] <= target]
-        for combo in combinations_with_replacement(eligible, combo_size):
-            total_value = sum(it["value_typed"] for it in combo)
-            if total_value == target:
+        if not eligible or not (combo_size * eligible[0]["value_typed"] <= target
+                                <= combo_size * eligible[-1]["value_typed"]):
+            continue
+        pairs = {}
+        for i, first in enumerate(eligible):
+            for j in range(i, len(eligible)):
+                amount = first["value_typed"] + eligible[j]["value_typed"]
+                pairs.setdefault(amount, []).append((i, j))
+        for prefix in combinations_with_replacement(range(len(eligible)), combo_size - 2):
+            remainder = target - sum(eligible[i]["value_typed"] for i in prefix)
+            matches = pairs.get(remainder, [])
+            start = bisect_left(matches, (prefix[-1] if prefix else 0, -1))
+            for index in range(start, len(matches)):
+                combo = tuple(eligible[i] for i in (*prefix, *matches[index]))
+                total_value = sum(it["value_typed"] for it in combo)
                 item_ids = sorted(it["id"] for it in combo)
                 raw.append((combo_size, item_ids, _base_of(combo), total_value))
 

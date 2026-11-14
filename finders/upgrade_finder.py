@@ -542,7 +542,7 @@ def build_rolimons_pool(details, exclude_bundles=True, bundle_ids=None):
         raw_bundles = details.get("bundles", {})
     else:
         raw_assets = details
-        raw_bundles = {k: details[k] for k in set(bundle_ids or ()) if k in details}
+        raw_bundles = {k: details[k] for k in {str(i) for i in (bundle_ids or ())} if k in details}
     all_items = {}
     all_items.update(raw_assets)
     all_items.update(raw_bundles)
@@ -634,15 +634,22 @@ def build_source_pool(legacy_pool, snapshot, catalog_items, *, exclude_bundles=T
         item_id = int(raw_id)
         row = catalog_items.get(str(item_id), {})
         legacy = legacy_pool.get(item_id, {})
-        is_bundle = str(item_id) in bundles or bool(legacy.get("is_bundle"))
+        is_bundle = (str(item_id) in bundles or bool(legacy.get("is_bundle"))
+                     or row.get("bundleId") == str(item_id))
         if exclude_bundles and is_bundle:
             continue
+        is_valued = True
+        if snapshot["basis"] == "routility_value":
+            try:
+                basis_amount(row.get("value"), snapshot["basis"])
+            except ValueError:
+                is_valued = False
         pool[item_id] = {
             "id": item_id, "name": legacy.get("name") or row.get("name") or f"ID:{item_id}",
             "acronym": legacy.get("acronym") or row.get("acr") or "",
             "value": basis_amount(price, snapshot["basis"]),
             "rap": legacy.get("rap", int(row.get("rap") or 0)),
-            "demand": legacy.get("demand", -1), "is_valued": True,
+            "demand": legacy.get("demand", -1), "is_valued": is_valued,
             "is_projected": legacy.get("is_projected", False), "is_bundle": is_bundle,
         }
     return pool

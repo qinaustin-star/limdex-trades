@@ -63,8 +63,20 @@ class RoutilityData:
                 item_id = str(row.get("id", ""))
                 if not self._valid_id(item_id):
                     continue
+                source_id = item_id
+                bundle_id = row.get("bundleId")
+                if bundle_id is not None:
+                    bundle_id = str(bundle_id)
+                    if not self._valid_id(bundle_id):
+                        continue
+                    item_id = bundle_id
+                previous = items.get(item_id)
+                if previous and (previous["source_id"], previous["bundleId"]) != (source_id, bundle_id):
+                    raise ValueError("Routility item identity collision")
                 items[item_id] = {
                     "id": item_id,
+                    "source_id": source_id,
+                    "bundleId": bundle_id,
                     "name": row.get("name") if isinstance(row.get("name"), str) else "",
                     "acr": row.get("acr") if isinstance(row.get("acr"), str) else "",
                     "value": self._positive_money(row.get("value")),

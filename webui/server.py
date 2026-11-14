@@ -761,10 +761,12 @@ def create_app(*, warm_context=False):
             service = _routility_service()
             catalog = service.catalog()
             badge_snapshot = _item_badge_snapshot(_build_context(), catalog)
+            bundles = {str(item_id) for item_id in getattr(_build_context()["client"], "bundle_ids", set())}
             rows = {}
             for item_id, row in catalog["items"].items():
                 rows[item_id] = {
                     **row,
+                    "is_bundle": str(item_id) in bundles or row.get("bundleId") == str(item_id),
                     "usd_available": usd_available(row),
                     "usd_eligible": usd_eligible(row),
                 }
@@ -936,8 +938,7 @@ def create_app(*, warm_context=False):
         except ValueError as exc:
             return jsonify({"error": str(exc)}), 400
         raw_results = combo_finder.generate_combos(
-            items,
-            targets,
+            items, targets,
             blacklisted_ids=cfg_combo.get("blacklisted_ids"),
             whitelisted_ids=cfg_combo.get("whitelisted_ids"),
             exclude_bundles=exclude_bundles,
@@ -1010,12 +1011,16 @@ def create_app(*, warm_context=False):
         return upgrade_finder.build_rolimons_pool(values, exclude_bundles=False,
                                                  bundle_ids=getattr(client, 'bundle_ids', set()))
 
-    def _catalog_row(pool, images, item_id, item_badges=None):
+    def _catalog_row(pool, images, item_id, item_badges=None, routility_items=None):
         info = pool.get(item_id) or {}
+        routility = {} if info.get("is_bundle") else (routility_items or {}).get(str(item_id), {})
+        aliases = [routility["acr"].strip().casefold()] if isinstance(routility.get("acr"), str) and routility["acr"].strip() else []
         return {
             "id": item_id,
             "name": info.get("name") or ("ID:" + str(item_id)),
             "acronym": info.get("acronym") or "",
+            "search_aliases": aliases,
+            "is_bundle": bool(info.get("is_bundle")),
             "value": info.get("value") or 0,
             "rap": info.get("rap") or 0,
             "image_url": ccid_gate.image_url(images.get(str(item_id))),
@@ -1060,16 +1065,31 @@ def create_app(*, warm_context=False):
         except Exception as e:
             return jsonify({"error": f"catalog unavailable ({e})"}), 502
         images = ccid_gate._load_images_cache()
-        badge_snapshot = _item_badge_snapshot(_build_context())
-        rows = []
+        ctx = _build_context()
+        try:
+            routility_catalog = _routility_service().catalog()
+        except RoutilityUnavailable:
+            routility_catalog = {}
+        routility_items = routility_catalog.get("items", {})
+        badge_snapshot = _item_badge_snapshot(ctx, catalog=routility_catalog)
+        ranked = [[], [], [], []]
         for item_id, info in pool.items():
-            name = str(info.get("name") or "")
-            acr = str(info.get("acronym") or "")
-            if q and q not in name.lower() and q not in acr.lower() and q not in str(item_id):
+            row = _catalog_row(pool, images, item_id, badge_snapshot["items"], routility_items)
+            acronyms = [row["acronym"].strip().casefold(), *row["search_aliases"]]
+            if not q:
+                rank = 3
+            elif q == str(item_id):
+                rank = 0
+            elif q in acronyms:
+                rank = 1
+            elif any(q in alias for alias in acronyms):
+                rank = 2
+            elif q in row["name"].casefold() or q in str(item_id):
+                rank = 3
+            else:
                 continue
-            rows.append(_catalog_row(pool, images, item_id, badge_snapshot["items"]))
-            if len(rows) >= limit:
-                break
+            ranked[rank].append(row)
+        rows = [row for group in ranked for row in group][:limit]
         _catalog_fill_images(rows, images)
         return jsonify({"rows": rows, "item_badges": badge_snapshot["items"]})
 
@@ -1081,14 +1101,26 @@ def create_app(*, warm_context=False):
         except Exception as e:
             return jsonify({"error": f"catalog unavailable ({e})"}), 502
         images = ccid_gate._load_images_cache()
-        badge_snapshot = _item_badge_snapshot(_build_context())
+        ctx = _build_context()
+        try:
+            routility_catalog = _routility_service().catalog()
+        except RoutilityUnavailable:
+            routility_catalog = {}
+        routility_items = routility_catalog.get("items", {})
+        badge_snapshot = _item_badge_snapshot(ctx, catalog=routility_catalog)
         rows = []
+        seen = set()
         for raw in body.get("ids") or []:
+            if isinstance(raw, (bool, float)):
+                continue
             try:
                 iid = int(raw)
             except (TypeError, ValueError):
                 continue
-            rows.append(_catalog_row(pool, images, iid, badge_snapshot["items"]))
+            if iid not in pool or iid in seen:
+                continue
+            seen.add(iid)
+            rows.append(_catalog_row(pool, images, iid, badge_snapshot["items"], routility_items))
         _catalog_fill_images(rows, images)
         return jsonify({"rows": rows})
 

@@ -29,6 +29,7 @@ BASELINE = os.path.join(HERE, "css_baseline.txt")
 # Selector -> why it is intentionally gone. A removal with no reason here is a
 # bug, not a decision.
 ALLOWED_REMOVED = {
+    ".uitem img": "Use .uitem > img for thumbnails only; descendant badge/currency images must not inherit a background or border.",
     "#customModal .slot img": "Limit thumbnail sizing to the clipped slot-art frame so status/badge art keeps its own dimensions.",
     "#customModal .slot img.imgfail": "Thumbnail failure styling is scoped to the slot-art frame; badge images are not thumbnails.",
 }

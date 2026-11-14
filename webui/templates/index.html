@@ -347,7 +347,7 @@ tr.row-excluded td { opacity:.4; }
                    white-space:nowrap; flex:1; min-width:0; }
     .cell .tdet  { color:var(--muted); font-size:11px; }
     .uitem { display:inline-flex; align-items:center; gap:4px; margin:1px 6px 1px 0; }
-    .uitem img { width:22px; height:22px; border-radius:5px; object-fit:cover; vertical-align:middle; background:var(--card); border:1px solid var(--border); }
+    .uitem > img { width:22px; height:22px; border-radius:5px; object-fit:cover; vertical-align:middle; background:var(--card); border:1px solid var(--border); }
     .uitem .muted { font-size:11px; }
     .nav { display:flex; justify-content:space-between; gap:10px; align-items:center; margin-top:14px }
 #settingsOverlay .modal { width:min(900px,92vw); max-height:86vh; overflow-y:auto; text-align:left; background:var(--bg); }
@@ -471,7 +471,7 @@ tr.row-excluded td { opacity:.4; }
     <div class="hint" id="upgradePricingStatus" role="status" aria-live="polite" hidden></div>
     <button class="btn btn-ghost" id="upgradePricingRetry" hidden onclick="loadPricingCatalog().then(()=>{renderCards();renderInv()})">Retry Routility</button>
     <div style="overflow-x:auto">
-    <table class="inv"><thead><tr><th>Item</th><th>Serial</th><th>RAP</th><th id="upgradeValueHeading">Rolimons Value</th><th id="overrideHeading">Override Rolimons Value</th><th></th></tr></thead>
+    <table class="inv"><thead><tr><th>Item</th><th>Serial</th><th>RAP</th><th id="upgradeValueHeading">Rolimons Value</th><th id="overrideHeading">Override Value</th><th></th></tr></thead>
       <tbody id="invBody"></tbody></table>
     </div>
 
@@ -605,11 +605,6 @@ tr.row-excluded td { opacity:.4; }
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="targetTitle">
     <h3 id="targetTitle">Combo totals</h3>
     <div class="row"><button class="btn btn-ghost source-button" id="comboBasis" onclick="rotateGenerationBasis('combo')">Rolimons Value</button><div id="comboProviderIndicators" class="combo-provider-indicators" role="status" aria-live="polite"></div></div>
-    <div id="usdExtraOptions" class="usd-extra-options">
-      <span class="hint" style="margin:0">Additional USD prices</span>
-      <label><input type="checkbox" id="usdIncludeValued" onchange="stashComboDraft();renderComboIndicators()"> Include valued items</label>
-      <label><input type="checkbox" id="usdIncludeUnvalued" onchange="stashComboDraft();renderComboIndicators()"> Include unvalued items</label>
-    </div>
     <div class="field"><label for="t2">2-item combo total</label><input type="text" id="t2" oninput="stashComboDraft();renderComboIndicators()" onkeydown="return numOnly(event)" /></div>
     <div class="field"><label for="t3">3-item combo total</label><input type="text" id="t3" oninput="stashComboDraft();renderComboIndicators()" onkeydown="return numOnly(event)" /></div>
     <div class="field"><label for="t4">4-item combo total</label><input type="text" id="t4" oninput="stashComboDraft();renderComboIndicators()" onkeydown="return numOnly(event)" /></div>
@@ -642,7 +637,7 @@ tr.row-excluded td { opacity:.4; }
       </div>
     </div>
     <div id="cPicker" style="display:none">
-      <input type="text" id="cSearch" placeholder="Search the Rolimons catalog… (name, acronym or ID)" autocomplete="off" style="width:100%">
+      <input type="text" id="cSearch" placeholder="Search the Rolimons catalog… (name, Rolimons/Routility acronym or ID)" autocomplete="off" aria-label="Search the Rolimons catalog by name, Rolimons or Routility acronym, or ID" style="width:100%">
       <div id="cSearchGrid" class="catgrid" style="margin-top:8px"></div>
     </div>
     <div class="row" style="justify-content:space-between;margin-top:10px">
@@ -729,7 +724,7 @@ let contributionSeq=0;
 let comboDrafts={};
 function validComboTarget(basis,raw){
   const text=String(raw??"").trim();
-  if(basis==="routility_usd") return /^\d+(?:\.\d+)?$/.test(text)&&/[1-9]/.test(text);
+  if(basis==="routility_usd") return text.length<=64&&/^\d+(?:\.\d+)?$/.test(text)&&/[1-9]/.test(text);
   return /^\d+$/.test(text)&&Number.isSafeInteger(Number(text))&&Number(text)>0;
 }
 function comboTargetsFor(anchor,basis,drafts=comboDrafts){
@@ -752,12 +747,6 @@ function renderComboIndicators(){
   const bases=pendingAsset===null?[]:configuredComboBases(pendingAsset);
   $("comboProviderIndicators").innerHTML=providerIndicatorsHTML(bases).replace('class="provider-indicators"','class="combo-provider-indicators"');
 }
-function updateUsdExtraOptions(){
-  $("usdExtraOptions").classList.toggle("visible",state.comboBasis==="routility_usd");
-  const options=comboDrafts.routility_usd?.usd_options||PricingState.inputsFor(state.pricing,"routility_usd").usd_options;
-  $("usdIncludeValued").checked=!!options.include_valued;
-  $("usdIncludeUnvalued").checked=!!options.include_unvalued;
-}
 function collectComboPlans(anchor,drafts=comboDrafts){
   const plans=[];
   for(const basis of PRICING_BASES){
@@ -770,7 +759,6 @@ function collectComboPlans(anchor,drafts=comboDrafts){
     }
     if(!configured) continue;
     const generationSettings=JSON.parse(JSON.stringify(PricingState.inputsFor(state.pricing,basis)));
-    if(basis==="routility_usd"&&drafts[basis]?.usd_options)generationSettings.usd_options={...drafts[basis].usd_options};
     plans.push({anchor:String(anchor),basis,targets:clean,generationSettings});
   }
   return plans;
@@ -779,7 +767,6 @@ function stashComboDraft(){
   if(pendingAsset===null)return;
   const basis=state.comboBasis,prior=comboDrafts[basis]||{};
   comboDrafts[basis]={...prior,targets:{2:$('t2').value,3:$('t3').value,4:$('t4').value}};
-  if(basis==="routility_usd") comboDrafts[basis].usd_options={include_valued:$('usdIncludeValued').checked,include_unvalued:$('usdIncludeUnvalued').checked};
   renderComboIndicators();
 }
 function setupPricingControls(){
@@ -795,7 +782,6 @@ function updateBasisIcons(){
     button.value=basis;
   }
   $("upgradeValueHeading").textContent=BASIS_LABELS[state.upgradeBasis];
-  $("overrideHeading").textContent="Override "+BASIS_LABELS[state.upgradeBasis];
   for(const n of [2,3,4]){
     const input=$("t"+n); input.inputMode=state.comboBasis==="routility_usd"?"decimal":"numeric";
     const label=document.querySelector(`label[for="t${n}"]`);
@@ -816,7 +802,7 @@ function rotateGenerationBasis(kind){
     setComboBasis(next);
     const t=comboTargetsFor(pendingAsset,next);
     for(const n of [2,3,4]) $("t"+n).value=t[n]||"";
-    updateUsdExtraOptions();renderComboIndicators();
+    renderComboIndicators();
   }else setUpgradeBasis(next);
   spinSource(field);
 }
@@ -865,10 +851,12 @@ function numOnly(e){
   return /^[0-9]$/.test(e.key) || (e.key==="." && state.comboBasis==="routility_usd") || ["Backspace","Delete","ArrowLeft","ArrowRight","Tab","Home","End","Enter"].includes(e.key);
 }
 function compareDecimalStrings(a,b){
-  const parts=x=>{const [w,f=""]=String(x).split(".");return [BigInt(w||"0"),f];};
-  const [aw,af]=parts(a),[bw,bf]=parts(b),scale=Math.max(af.length,bf.length),m=10n**BigInt(scale);
-  const av=aw*m+BigInt((af+"0".repeat(scale)).slice(0,scale)||"0"),bv=bw*m+BigInt((bf+"0".repeat(scale)).slice(0,scale)||"0");
-  return av<bv?-1:av>bv?1:0;
+  const parts=x=>{let [w,f=""]=String(x).split(".");w=w.replace(/^0+(?=\d)/,"");f=f.replace(/0+$/,"");return [w||"0",f];};
+  const [aw,af]=parts(a),[bw,bf]=parts(b);
+  if(aw.length!==bw.length)return aw.length<bw.length?-1:1;
+  if(aw!==bw)return aw<bw?-1:1;
+  const scale=Math.max(af.length,bf.length),left=af.padEnd(scale,"0"),right=bf.padEnd(scale,"0");
+  return left<right?-1:left>right?1:0;
 }
 
 const STEPS = ["Downgrade","Upgrade","Review","Send"];
@@ -899,8 +887,10 @@ function show(n){
 let quickCfg = null;
 async function syncQuickSettings(){
   try{
-    const cfg = await (await fetch("/api/config")).json();
+    const cfg = await generationRequest("/api/config",undefined,60000);
     quickCfg = cfg;
+    const usdOptions=cfg.pricing?.basis_inputs?.routility_usd?.usd_options;
+    if(usdOptions)PricingState.inputsFor(state.pricing,"routility_usd").usd_options={...usdOptions};
     if(cfg.finders && cfg.finders.upgrade){
       const saved=PricingState.inputsFor(state.pricing,state.upgradeBasis).upgrade||{};
       $("upRobux").value = saved.robux ?? cfg.finders.upgrade.robux ?? 0;
@@ -914,20 +904,17 @@ async function syncQuickSettings(){
   }catch(e){}
 }
 async function pushUpgradeCfg(){
-  if(!quickCfg || !quickCfg.finders || !quickCfg.finders.upgrade) await syncQuickSettings();
-  if(!quickCfg || !quickCfg.finders || !quickCfg.finders.upgrade) return;
+  const basis=state.upgradeBasis;
   const robux=Number($("upRobux").value),group=Number($("upRobuxGroup").value);
   if(!Number.isSafeInteger(robux)||robux<0||!Number.isSafeInteger(group)||group<1) throw new Error("Robux amounts must be whole numbers; group size must be positive.");
   const up={robux,robux_group_amount:group};
-  const inputs=PricingState.inputsFor(state.pricing,state.upgradeBasis);
+  const inputs=PricingState.inputsFor(state.pricing,basis);
   inputs.upgrade={...inputs.upgrade,...up};
   renderRobuxHint();
   try{
-    if(state.upgradeBasis!=="rolimons_value") return;
-    const r=await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({finders:{upgrade:up}})});
-    if(!r.ok) throw new Error("Could not save upgrade settings");
-    Object.assign(quickCfg.finders.upgrade,up);
+    if(basis!=="rolimons_value") return;
+    await generationRequest("/api/config",{finders:{upgrade:up}},60000);
+    if(quickCfg?.finders?.upgrade)Object.assign(quickCfg.finders.upgrade,up);
   }catch(e){throw e;}
 }
 function renderRobuxHint(){
@@ -1149,7 +1136,7 @@ function closeTargets(){
   $("targetModal").classList.remove("open");
 }
 function showTargets(){
-  updateUsdExtraOptions();renderComboIndicators();
+  renderComboIndicators();
   $("targetModal").classList.add("open");
 }
 function renderInv(){
@@ -1193,9 +1180,23 @@ async function exclItem(idx){
 
 let genBusy = false; // one generation at a time (double-click guard, not a rate-limit need)
 function setGenBusy(b){
-  for(const id of ["comboGenBtn","upgradeBtn","comboBasis","upgradeBasis"]){
+  for(const id of ["comboGenBtn","upgradeBtn"]){
     const el = $(id); if(el) el.disabled = b;
   }
+}
+async function generationRequest(url,body,timeoutMs){
+  const controller=new AbortController();
+  const timer=timeoutMs?setTimeout(()=>controller.abort(),timeoutMs):null;
+  try{
+    const options={signal:controller.signal};
+    if(body!==undefined)Object.assign(options,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const response=await fetch(url,options),data=await response.json();
+    if(!response.ok)throw new Error(data.error||`HTTP ${response.status}`);
+    return data;
+  }catch(error){
+    if(controller.signal.aborted)throw new Error("Request timed out. Check your connection and retry.");
+    throw error;
+  }finally{clearTimeout(timer);}
 }
 /* Right-click a selected card to edit saved targets without changing selection. */
 function comboFor(asset){
@@ -1221,25 +1222,20 @@ async function generateComboProvider(plan,scope,runToken){
   state.pricing.resultContributions=state.pricing.resultContributions.filter(x=>x.scope!==scope);
   state.results=PricingState.visible(state.pricing.resultContributions);
   if($("v3").classList.contains("active"))renderReview();
-  const made=[];
   try{
-    const r = await fetch("/api/combo/generate",{method:"POST",
-      headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({anchor_asset_id:anchor, targets, basis,
-        generation_settings:generationSettings})});
-    if(!r.ok) return {basis,error:(await r.json()).error||`HTTP ${r.status}`};
-    const cdata = await r.json();
+    const cdata = await generationRequest("/api/combo/generate",{
+      anchor_asset_id:anchor, targets, basis, generation_settings:generationSettings});
     if(!PricingState.acceptsRun(state.pricing,scope,runToken)) return {basis,cancelled:true};
     maybeDropWarn(cdata.generation && cdata.generation.drop_detection);
-    made.push(...cdata.results.map(x=>({path:"downgrade", base_id:x.base_id, group_name:x.group_name, generation:x.generation,
+    const made=cdata.results.map(x=>({path:"downgrade", base_id:x.base_id, group_name:x.group_name, generation:x.generation,
       payload:{anchor_asset_id:x.base_id, item_ids:x.item_ids, size:x.size, total_value:x.total_value}, detail:
-      downgradeDetail(x)})));
+      downgradeDetail(x)}));
     state.pricing.resultContributions=state.pricing.resultContributions.filter(x=>x.scope!==scope);
-    state.pricing.resultContributions.push(...made.map(x=>({...x,scope,contributionId:`c${++contributionSeq}`})));
+    state.pricing.resultContributions=state.pricing.resultContributions.concat(made.map(x=>({...x,scope,contributionId:`c${++contributionSeq}`})));
     state.results=PricingState.visible(state.pricing.resultContributions);
     if($("v3").classList.contains("active")) renderReview();
     return {basis,ok:true,count:made.length,generation:cdata.generation};
-  }catch(e){return {basis,error:"Check your connection and retry."};}
+  }catch(e){return {basis,error:e.message||"Check your connection and retry."};}
 }
 async function runCombo(){
   if(pendingAsset===null){toast("Click an item first");return;}
@@ -1251,8 +1247,6 @@ async function runCombo(){
     const anchor=String(pendingAsset),hadInputs=PRICING_BASES.some(basis=>
       Object.values(PricingState.inputsFor(state.pricing,basis).combo_targets_by_item[anchor]||{}).some(value=>String(value).trim()!==""));
     if(!hadInputs){toast("Enter at least one combo total");return;}
-    const options=comboDrafts.routility_usd?.usd_options;
-    if(options)PricingState.inputsFor(state.pricing,"routility_usd").usd_options={...options};
     PricingState.clearComboItem(state.pricing,anchor);syncComboSelection();
     comboTargets={2:"",3:"",4:""};comboTargetsByItem=PricingState.inputsFor(state.pricing,state.comboBasis).combo_targets_by_item;
     state.results=PricingState.visible(state.pricing.resultContributions);noteCombo(state.results.filter(x=>x.path==="downgrade").length);
@@ -1281,7 +1275,6 @@ async function runCombo(){
     if(work.some(item=>!PricingState.acceptsRun(state.pricing,item.scope,item.token)))return;
     for(const basis of PRICING_BASES){
       const inputs=PricingState.inputsFor(state.pricing,basis);
-      if(basis==="routility_usd"&&comboDrafts[basis]?.usd_options) inputs.usd_options={...comboDrafts[basis].usd_options};
       const plan=plans.find(item=>item.basis===basis);
       if(plan){
         inputs.combo_targets={...plan.targets};inputs.combo_targets_by_item[anchor]={...plan.targets};
@@ -1340,16 +1333,16 @@ function maybeDropWarn(dd){
     ". Some low-value items may not have been filtered out. Review the drop-detection settings and data\\Values.txt value tiers. Generating again does not refresh session-cached prices.";
   $("ddWarnModal").classList.add("open");
 }
-async function runUpgrade(fromLoad=false){
+async function runUpgrade(fromLoad=false,basis=state.upgradeBasis){
   if(genBusy) return;
   const uid = state.userId;
   if(!uid){ $("upgradeNote").textContent = "User id unknown - let the extension sync once, then try again."; return; }
-  const basis=state.upgradeBasis;
+  const savedInputs=fromLoad?JSON.parse(JSON.stringify(PricingState.inputsFor(state.pricing,basis))):null;
   const scope=`upgrade:${basis}`;
   const runToken=PricingState.beginRun(state.pricing,scope);
   const overrides = {};
   for(const i of state.inv){
-    const v = String(i.value_typed).trim();
+    const v = String(fromLoad?(savedInputs.overrides[String(i.asset_id)]??""):i.value_typed).trim();
     if(v === "" || i.upgrade_excluded) continue;
     if(!/^\d+(?:\.\d+)?$/.test(v)){ $("upgradeNote").textContent = `Override "${v}" for ${i.name||i.asset_id} is not a number.`; return; }
     overrides[String(i.asset_id)] = basis==="routility_usd"?v:Number(v);
@@ -1357,13 +1350,12 @@ async function runUpgrade(fromLoad=false){
   genBusy = true; setGenBusy(true);
   $("upgradeNote").textContent = "Generating upgrades...";
   try{
-    await pushUpgradeCfg();
-    const r = await fetch("/api/upgrade/generate",{method:"POST",
-      headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({user_id:Number(uid), value_overrides:overrides, basis,
-        generation_settings:PricingState.inputsFor(state.pricing,basis)})});
-    if(!r.ok){ $("upgradeNote").textContent = "Generation failed: "+((await r.json()).error||"unknown error"); return; }
-    const udata = await r.json();
+    const saving=fromLoad?null:pushUpgradeCfg();
+    const generationSettings=savedInputs||JSON.parse(JSON.stringify(PricingState.inputsFor(state.pricing,basis)));
+    await saving;
+    const udata = await generationRequest("/api/upgrade/generate",{
+      user_id:Number(uid), value_overrides:overrides, basis,
+      generation_settings:generationSettings});
     if(!PricingState.acceptsRun(state.pricing,scope,runToken)) return;
     maybeDropWarn(udata.generation && udata.generation.drop_detection);
     if(!fromLoad) state.wantUpgrades=true;
@@ -1372,14 +1364,14 @@ async function runUpgrade(fromLoad=false){
       payload:{get_id:x.get_id, give_ids:x.give_ids, robux_added:x.robux_added|0}, detail:
       upgradeDetail(x)}));
     state.pricing.resultContributions=state.pricing.resultContributions.filter(x=>x.scope!==scope);
-    state.pricing.resultContributions.push(...made.map(x=>({...x,scope,contributionId:`c${++contributionSeq}`})));
+    state.pricing.resultContributions=state.pricing.resultContributions.concat(made.map(x=>({...x,scope,contributionId:`c${++contributionSeq}`})));
     state.results=PricingState.visible(state.pricing.resultContributions);
     noteUpgrade(made.length);
     const uSum = generationSummary(udata.generation);
     if(uSum) $("upgradeNote").textContent += "  " + uSum;
     
     if($("v3").classList.contains("active")) renderReview();
-  } catch(e){ $("upgradeNote").textContent="Generation failed. Check your connection and retry."; }
+  } catch(e){ $("upgradeNote").textContent="Generation failed: "+(e.message||"Check your connection and retry."); }
   finally { genBusy = false; setGenBusy(false); }
 }
 
@@ -1428,12 +1420,20 @@ function renderReview(){
   filterReview();
 }
 function filterReview(){
-  const q = $("reviewSearch").value.toLowerCase();
-  let shown = 0;
+  const q = $("reviewSearch").value.trim().toLowerCase();
+  let shown = 0,index=0;
   for(const row of $("reviewList").children){
     if(row.id === "reviewNoMatch") continue;
     const inp = row.querySelector("input.rn");
-    const text = (row.textContent + " " + (inp ? inp.value : "")).toLowerCase();
+    const trade=state.results[index++],p=trade?.payload||{};
+    const ids=trade?.path==="downgrade"?[p.anchor_asset_id,...(p.item_ids||[])]:trade?.path==="upgrade"?[...(p.give_ids||[]),p.get_id]:[...Object.keys(p.offer||{}),...Object.keys(p.require||{})];
+    const aliases=ids.flatMap(id=>{
+      const item=state.inv.find(item=>String(item.asset_id)===String(id))||customCache[String(id)];
+      const source=state.pricingCatalog?.[String(id)];
+      return [String(id),item?.acronym,...(item?.search_aliases||[]),
+        ...(!item?.is_bundle&&!source?.is_bundle?[source?.acr]:[])];
+    });
+    const text = (row.textContent + " " + (inp ? inp.value : "")+" "+aliases.filter(Boolean).join(" ")).toLowerCase();
     const vis = (!q || text.includes(q));
     row.style.display = vis ? "" : "none";
     if(vis) shown++;
@@ -2139,7 +2139,10 @@ function displayValue(i,basis){
   basis=basis||(typeof state!=="undefined"?state.displayValueBasis:"rolimons_value");
   if(basis==="routility_value"){
     const row=state.pricingCatalog&&state.pricingCatalog[String(i.asset_id??i.id)];
-    return row&&row.value!=null?row.value:null;
+    for(const value of [row?.value,row?.rap]){
+      if(typeof value!=="boolean"&&value!=null&&Number.isFinite(Number(value))&&Number(value)>0)return value;
+    }
+    return null;
   }
   const value=i.effective_value??i.value;
   return value===-1||value==="-1"?i.rap??null:value;
@@ -2210,6 +2213,8 @@ applyTheme();
     try {
       const c = await (await fetch("/api/config")).json();
       state.userId = String((c.app && c.app.user_id) || "");
+      const usdOptions=c.pricing?.basis_inputs?.routility_usd?.usd_options;
+      if(usdOptions)PricingState.inputsFor(state.pricing,"routility_usd").usd_options={...usdOptions};
       if(["rolimons_value","routility_value"].includes(c.pricing?.display_value_basis)) state.displayValueBasis=c.pricing.display_value_basis;
       updateBasisIcons();
     } catch(e) {}
@@ -2265,7 +2270,6 @@ async function confirmSaveModal(){
       }
       const pricing_inputs=Object.fromEntries(PRICING_BASES.map(b=>{
         const inputs=PricingState.inputsFor(state.pricing,b);
-        if(b==="routility_usd"&&comboDrafts[b]?.usd_options) inputs.usd_options={...comboDrafts[b].usd_options};
         return [b,JSON.parse(JSON.stringify(inputs))];
       }));
       r = await fetch("/api/saves",{method:"POST",headers:{"Content-Type":"application/json"},
@@ -2421,7 +2425,6 @@ async function applySave(){
 /* input-only saves: regenerate trades from the restored setup (nothing cached) */
 async function autoGenerate(){
   if(genBusy)return;
-  const originalCombo=state.comboBasis,originalUpgrade=state.upgradeBasis;
   const bases=state.regenerateBases||PRICING_BASES;
   const failures=[];
   for(const basis of bases){
@@ -2442,10 +2445,9 @@ async function autoGenerate(){
       }
       finally{genBusy=false;setGenBusy(false);}
     }
-    if(inputs.ran_upgrades){setUpgradeBasis(basis);await runUpgrade(true);}
+    if(inputs.ran_upgrades)await runUpgrade(true,basis);
   }
   state.regenerateBases=null;
-  setComboBasis(originalCombo);setUpgradeBasis(originalUpgrade);
   renderReview();
   show(3);
   if(failures.length){$("comboNote").textContent=failures.join(" · ");toast(failures.join(" · "));}
@@ -2464,12 +2466,11 @@ async function clearUpgrades(){
 
 /* ---- settings editor ---- */
 const SET_GROUPS = [
-  ["Roblox", ["app.user_id"]],
-  ["Credentials", ["credentials.roblox_cookie","credentials.opt_secret","credentials.roblox_cloud_api_key","rolimons.roli_data","rolimons.roli_verification"]],
+  ["Credentials", ["app.user_id","credentials.roblox_cookie","credentials.opt_secret","credentials.roblox_cloud_api_key","rolimons.roli_data","rolimons.roli_verification"]],
   ["Discord", ["discord.bot_token", "discord.channel_id"]],
   ["Rolimons Drop Detection", ["drop_detection.enabled","drop_detection.drop_whitelist","drop_detection.max_value_threshold","drop_detection.price_ranges"]],
   ["Routility Drop Detection", ["routility_drop_detection.enabled","routility_drop_detection.drop_whitelist","routility_drop_detection.max_value_threshold","routility_drop_detection.price_ranges"]],
-  ["Pricing", ["pricing.robux_conversion.enabled","pricing.robux_conversion.usd_per_1000"]],
+  ["Pricing", ["pricing.robux_conversion.enabled","pricing.robux_conversion.usd_per_1000","pricing.basis_inputs.routility_usd.usd_options"]],
   ["Downgrade", ["finders.combo.blacklisted_ids","finders.combo.whitelisted_ids","finders.combo.max_item_value","finders.combo.exclude_bundles","finders.combo.include_unassigned_demand"]],
   ["Upgrade", ["finders.upgrade.robux_tolerance_pct","finders.upgrade.upgrade_targets","finders.upgrade.blacklisted_ids","finders.upgrade.whitelisted_ids","finders.upgrade.include_unassigned_demand","finders.upgrade.exclude_bundles","finders.upgrade.max_target_value","finders.upgrade.prioritize_rap_over_demand","finders.upgrade.max_item_percentage"]],
   ["Sender", ["trading_limits.only_one_trade_per_tradegroup","delays.start_time_delay_minutes","delays.between_trade_types_seconds","delays.between_users_seconds","delays.disable_startup_warnings","filters.owned_since_min_days","filters.owned_since_max_days","filters.last_online_max_days"]]
@@ -2494,8 +2495,8 @@ const SET_LABELS = {
   "pricing.robux_conversion.enabled":"Convert Robux to USD",
   "pricing.robux_conversion.usd_per_1000":"USD per 1,000 Robux",
   "finders.combo.blacklisted_ids":"Blacklisted Item IDs",
-  "finders.combo.whitelisted_ids":"Only Make Combos With These Item IDs",
-  "finders.combo.max_item_value":"Max Single Received Item Value",
+  "finders.combo.whitelisted_ids":"Whitelisted Downgrades",
+  "finders.combo.max_item_value":"Max Item Value",
   "finders.combo.exclude_bundles":"Exclude Bundles",
   "finders.combo.include_unassigned_demand":"Include RAP Items",
   "finders.upgrade.robux_tolerance_pct":"Robux Tolerance %",
@@ -2503,16 +2504,19 @@ const SET_LABELS = {
   "finders.upgrade.upgrade_targets.3_items":"3 Item OP Range",
   "finders.upgrade.upgrade_targets.4_items":"4 Item OP Range",
   "finders.upgrade.blacklisted_ids":"Blacklisted Item IDs",
-  "finders.upgrade.whitelisted_ids":"Only Upgrade To These Item IDs",
+  "finders.upgrade.whitelisted_ids":"Whitelisted Upgrades",
   "finders.upgrade.include_unassigned_demand":"Include RAP Items",
   "finders.upgrade.exclude_bundles":"Exclude Bundles",
   "finders.upgrade.max_target_value":"Max Target Value",
   "finders.upgrade.prioritize_rap_over_demand":"Prioritize RAP Over Demand",
   "finders.upgrade.max_item_percentage":"Max Single Item % of Trade",
   "trading_limits.only_one_trade_per_tradegroup":"One Trade Per Group",
-  "delays.start_time_delay_minutes":"Start Delay (Minutes, or Auto)",
-  "delays.between_trade_types_seconds":"Delay Between Trade Types (s)",
-  "delays.between_users_seconds":"Delay Between Users (s)",
+  "delays.start_time_delay_minutes":"Start Delay (Minutes/Auto)",
+  "delays.between_trade_types_seconds":"Trade Types Delay (s)",
+  "delays.between_users_seconds":"User Delay (s)",
+  "usd_options":"USD Eligibility",
+  "include_valued":"Include valued items",
+  "include_unvalued":"Include unvalued items",
   "delays.disable_startup_warnings":"Disable Startup Warnings",
   "filters.owned_since_min_days":"Owned at Least (Days)",
   "filters.owned_since_max_days":"Owned at Most (Days)",
@@ -2534,6 +2538,7 @@ function rangeRow(range, buf, owner="drop_detection"){
 function openSettings(){
   fetch("/api/config?full=1").then(r=>r.json()).then(cfg=>{
     state.settingsCfg = cfg;
+    PricingState.inputsFor(state.pricing,"routility_usd").usd_options={...cfg.pricing.basis_inputs.routility_usd.usd_options};
     $("settingsBody").innerHTML = SettingsLayout.groups(SET_GROUPS).map(([title, sections])=>
       `<details${title==="Credentials"||title==="Connections"?" open":""}><summary>${esc(title)}</summary>${sections.map(([heading,paths])=>(heading?`<h4>${esc(heading)}</h4>`:"")+paths.map(p=>{
         if(p==="drop_detection.price_ranges"||p==="routility_drop_detection.price_ranges"){
@@ -2601,7 +2606,15 @@ function editor(path, val){
   }
   const secret = /cookie|secret|key|token|verification|webhook|roli_data/i.test(path);
   const type = secret ? "password" : "text";
-  return `<div class="setrow"><label for="${fid}">${label}</label><input type="${type}" id="${fid}"${secret?' autocomplete="off" spellcheck="false"':""} data-path="${dp}" data-kind="scalar" data-wasnum="${typeof val==="number"?1:0}" data-wasnull="${val===null?1:0}" value="${esc(String(val ?? ""))}"></div>`;
+  const reveal=secret?`<button type="button" class="btn btn-ghost secret-eye" aria-label="Show ${label}" aria-pressed="false" onclick="toggleSettingsSecret('${fid}',this)">Show</button>`:"";
+  return `<div class="setrow"><label for="${fid}">${label}</label><div class="row" style="margin:0;flex:1"><input type="${type}" id="${fid}"${secret?' autocomplete="off" spellcheck="false"':""} data-path="${dp}" data-kind="scalar" data-wasnum="${typeof val==="number"?1:0}" data-wasnull="${val===null?1:0}" value="${esc(String(val ?? ""))}">${reveal}</div></div>`;
+}
+function toggleSettingsSecret(id,button){
+  const field=$(id),show=button.getAttribute("aria-pressed")!=="true";
+  field.type=show?"text":"password";
+  button.setAttribute("aria-pressed",String(show));
+  button.textContent=show?"Hide":"Show";
+  button.setAttribute("aria-label",`${show?"Hide":"Show"} ${SET_LABELS[field.dataset.path]||"secret"}`);
 }
 function settingsChanges(before,after){
   const changed={};
@@ -2671,7 +2684,10 @@ async function saveSettings(){
     if(!Object.keys(changes).length){$("settingsStatus").textContent="No changes to save.";return;}
     const r = await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(changes)});
     $("settingsStatus").textContent = r.ok ? "Saved." : `Save failed (HTTP ${r.status}).`;
-    if(r.ok) state.settingsCfg=root;
+    if(r.ok){
+      state.settingsCfg=root;
+      PricingState.inputsFor(state.pricing,"routility_usd").usd_options={...root.pricing.basis_inputs.routility_usd.usd_options};
+    }
     quickCfg = null; syncQuickSettings();
   }catch(e){ $("settingsStatus").textContent = "Save failed: "+e; }
 }

@@ -7,6 +7,7 @@ from unittest.mock import Mock
 import requests
 
 from core import config
+from core import pricing
 from core.routility import RoutilityData
 
 
@@ -56,6 +57,38 @@ class RoutilityCatalogTests(RoutilityTestCase):
         self.assertEqual(first["items"]["13793909"]["usd"], Decimal("7.8"))
         self.assertEqual(first["revision"], second["revision"])
         self.assertEqual(self.session.get.call_count, 1)
+
+    def test_bundle_quotes_use_explicit_bundle_id_not_legacy_face_id(self):
+        self.session.get.return_value = self.response(json.dumps({"items": [
+            {"id": "440739518", "bundleId": "6386515563933", "name": "Blue Galaxy Gaze",
+             "value": 60000, "rap": 72954, "usd": 200, "priceBasis": "usd"},
+            {"id": "162200666", "bundleId": "504989506044", "name": "Orange Starface",
+             "value": 0, "rap": 2848, "usd": 6.84, "priceBasis": "rap"},
+        ]}))
+        catalog = self.service().catalog(for_generation=True)
+        self.assertEqual(set(catalog["items"]), {"6386515563933", "504989506044"})
+        self.assertEqual(catalog["items"]["6386515563933"]["source_id"], "440739518")
+        self.assertEqual(catalog["items"]["6386515563933"]["bundleId"], "6386515563933")
+        points = pricing.make_snapshot("routility_value", {}, catalog, {}, now=1)
+        self.assertEqual(points["prices"], {"6386515563933": Decimal("60000"),
+                                          "504989506044": Decimal("2848")})
+        usd = pricing.make_snapshot("routility_usd", {}, catalog, {}, now=1)
+        self.assertEqual(usd["prices"], {"6386515563933": Decimal("200")})
+
+    def test_invalid_bundle_ids_are_not_reinterpreted_as_asset_quotes(self):
+        for bundle_id in (True, 1.5, "0", "-1", "wrong", ""):
+            with self.subTest(bundle_id=bundle_id):
+                self.session.get.return_value = self.response(json.dumps({"items": [
+                    {"id": "123", "bundleId": bundle_id, "value": 100}]}))
+                self.assertEqual(self.service().catalog()["items"], {})
+
+    def test_conflicting_asset_and_bundle_quotes_are_not_silently_merged(self):
+        self.session.get.return_value = self.response(json.dumps({"items": [
+            {"id": "100", "bundleId": "200", "value": 10},
+            {"id": "200", "value": 20},
+        ]}))
+        with self.assertRaisesRegex(RuntimeError, "identity collision"):
+            self.service().catalog(for_generation=True)
 
     def test_legacy_allowlist_artifacts_are_never_read_or_modified(self):
         seed_bytes = b"legacy-seed\n"

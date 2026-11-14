@@ -1,3 +1,6 @@
+import base64
+import importlib.util
+import re
 import unittest
 from pathlib import Path
 
@@ -34,6 +37,56 @@ class ItemBadgeAssetsTests(unittest.TestCase):
     def test_static_directory_is_packaged_by_existing_build_config(self):
         self.assertIn("webui\\static", (ROOT / "build.bat").read_text(encoding="utf-8"))
         self.assertIn("static", (ROOT / "UnifiedApp.spec").read_text(encoding="utf-8"))
+
+    def test_projected_preserves_routility_exclamation_cutouts(self):
+        with Image.open(ASSET_DIR / "projected.png") as image:
+            alpha = image.getchannel("A")
+            self.assertEqual(alpha.getpixel((32, 34)), 0)
+            self.assertEqual(alpha.getpixel((32, 42)), 0)
+            self.assertEqual(alpha.getpixel((25, 42)), 255)
+
+
+@unittest.skipUnless(importlib.util.find_spec("playwright"), "Optional Playwright not installed")
+class ItemBadgeBrowserTests(unittest.TestCase):
+    def test_queue_badges_and_currency_do_not_inherit_thumbnail_backgrounds(self):
+        from playwright.sync_api import sync_playwright
+
+        template = (ROOT / "webui/templates/index.html").read_text(encoding="utf-8")
+        css = re.search(r"<style>(.*?)</style>", template, re.S).group(1)
+        renderer = (ROOT / "webui/static/item-badges.js").read_text(encoding="utf-8")
+
+        def image(name):
+            return "data:image/png;base64," + base64.b64encode(
+                (ASSET_DIR / f"{name}.png").read_bytes()).decode("ascii")
+
+        with sync_playwright() as p:
+            try:
+                browser = p.chromium.launch(headless=True)
+            except Exception as exc:
+                raise unittest.SkipTest(f"Optional Chromium unavailable: {exc}")
+            try:
+                page = browser.new_page()
+                page.route("**/*", lambda route: route.abort())
+                page.set_content(f'<style>{css}</style><span class="uitem"><img id="thumb" src="{image("rare")}">'
+                                 '<span>Fixture item</span><span class="item-badges" id="flags"></span></span>'
+                                 f'<span class="uitem"><b><img class="robux-icon" src="{image("robux")}"> 100 R$</b></span>')
+                page.add_script_tag(content=renderer)
+                page.evaluate("document.querySelector('#flags').innerHTML=ItemBadges.render(['projected','hyped','hoarded','ultra-rare'])")
+                page.evaluate("images=>document.querySelectorAll('.item-badge img').forEach(x=>x.src=images[x.parentElement.dataset.badge])",
+                              {name: image(name) for name in NAMES})
+                page.wait_for_function("[...document.images].every(x=>x.complete && x.naturalWidth>0)")
+                for width in (1440, 375):
+                    page.set_viewport_size({"width": width, "height": 400})
+                    for theme in ("dark", "light"):
+                        with self.subTest(width=width, theme=theme):
+                            page.evaluate("theme=>document.documentElement.dataset.theme=theme", theme)
+                            styles = page.locator('.item-badge img,.robux-icon').evaluate_all(
+                                "xs=>xs.map(x=>{const s=getComputedStyle(x);return [s.backgroundColor,s.borderTopWidth]})")
+                            self.assertEqual(styles, [["rgba(0, 0, 0, 0)", "0px"]] * 5)
+                            self.assertNotEqual(page.locator('#thumb').evaluate(
+                                "x=>getComputedStyle(x).backgroundColor"), "rgba(0, 0, 0, 0)")
+            finally:
+                browser.close()
 
 
 if __name__ == "__main__":

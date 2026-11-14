@@ -77,7 +77,8 @@ def normalize_basis_inputs(cfg, basis):
         "ran_upgrades": False,
     }
     if basis == "routility_usd":
-        defaults["usd_options"] = normalize_usd_options()
+        defaults["usd_options"] = normalize_usd_options(
+            pricing.get("basis_inputs", {}).get(basis, {}).get("usd_options"))
     if basis == "rolimons_value":
         upgrade_cfg = cfg.get("finders", {}).get("upgrade", {})
         defaults["upgrade"] = deepcopy(upgrade_cfg)
@@ -118,7 +119,12 @@ def _price_map(basis, rolimons_pool, catalog, usd_options=None):
     result = {}
     for item_id, row in eligible.items():
         try:
-            amount = money(row.get(field))
+            try:
+                amount = money(row.get(field))
+            except ValueError:
+                if basis != "routility_value":
+                    raise
+                amount = money(row.get("rap"))
             if basis == "routility_value" and amount != amount.to_integral_value():
                 continue
             result[str(item_id)] = amount

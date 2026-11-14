@@ -1,7 +1,11 @@
 r'''Tests for finders.combo_finder (typed-value rework, plan todo 5).'''
 
 import unittest
+import subprocess
+import sys
 from decimal import Decimal
+from itertools import combinations_with_replacement
+from math import comb
 
 from finders.combo_finder import generate_combos
 
@@ -91,6 +95,41 @@ class TestGenerateCombos(unittest.TestCase):
 
     def test_empty_items_returns_empty(self):
         self.assertEqual(generate_combos([], {2: 30}), [])
+
+    def test_large_usd_pool_does_not_scan_every_four_item_combination(self):
+        code = '''
+from decimal import Decimal
+from finders.combo_finder import generate_combos
+items = [dict(id=i, name=str(i), value_typed=Decimal(1000 + 2*i)/100)
+         for i in range(200)]
+assert generate_combos(items, {4: Decimal('50.01')}) == []
+'''
+        for count, timeout in [(200, 3), (1420, 15)]:
+            with self.subTest(items=count):
+                try:
+                    result = subprocess.run([sys.executable, '-B', '-c', code.replace('range(200)', f'range({count})')],
+                                            capture_output=True, text=True, timeout=timeout)
+                except subprocess.TimeoutExpired:
+                    self.fail(f'USD search exhausted a {timeout}-second budget on {count} items')
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_optimized_search_preserves_exact_results_order_copies_and_ranks(self):
+        items = [item(i, str(i), Decimal(v)) for i, v in
+                 [(4, '0.4'), (2, '0.2'), (1, '0.1'), (3, '0.2')]]
+        ordered = sorted(items, key=lambda it: (it['value_typed'], it['id']))
+        for size in (2, 3, 4):
+            target = Decimal('0.8')
+            expected = [sorted(it['id'] for it in combo)
+                        for combo in combinations_with_replacement(ordered, size)
+                        if sum(it['value_typed'] for it in combo) == target]
+            rows = generate_combos(items, {size: target})
+            self.assertEqual([row['item_ids'] for row in rows], expected)
+
+    def test_valid_large_result_set_is_not_rejected_or_truncated(self):
+        items = [item(i, str(i), Decimal('0.10')) for i in range(25)]
+        rows = generate_combos(items, {4: Decimal('0.40')})
+        self.assertEqual(len(rows), comb(28, 4))
+        self.assertEqual(len({tuple(row['item_ids']) for row in rows}), len(rows))
 
 
 if __name__ == "__main__":

@@ -13,12 +13,13 @@ ROOT = Path(__file__).resolve().parents[1]
 class PricingUiCorrections(unittest.TestCase):
     def js(self, names, checks, extra=""):
         src = _script()
-        functions = "\n".join(_fn_async(src, name) for name in names)
+        functions = "\n".join(_fn_async(src, name) for name in dict.fromkeys(["generationRequest", *names]))
         driver = PREAMBLE + "\nconst assert=require('node:assert/strict');\n"
         driver += "const PricingState=require(%s);\n" % json.dumps(str(ROOT / "webui/static/pricing-state.js"))
         driver += "const PRICING_BASES=['rolimons_value','routility_value','routility_usd'];\n"
         driver += "const BASIS_LABELS={rolimons_value:'Rolimons Value',routility_value:'Routility Value',routility_usd:'USD'};\n"
         driver += "state.pricing=PricingState.create();state.comboBasis='rolimons_value';state.upgradeBasis='rolimons_value';\n"
+        driver += "$('comboBasis').disabled=false;$('upgradeBasis').disabled=false;\n"
         driver += extra + "\n" + functions + "\n" + checks
         result = subprocess.run([NODE, "-e", driver], capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -40,8 +41,9 @@ assert.deepEqual(configuredComboBases('101'),['rolimons_value']);
         self.assertNotIn("Edit totals",template)
         self.assertIn("event.key==='ContextMenu'",template)
         self.assertIn("event.shiftKey&&event.key==='F10'",template)
-        self.assertIn('id="usdIncludeValued"',template)
-        self.assertIn('id="usdIncludeUnvalued"',template)
+        self.assertNotIn('id="usdIncludeValued"',template)
+        self.assertNotIn('id="usdIncludeUnvalued"',template)
+        self.assertIn("pricing.basis_inputs.routility_usd.usd_options",template)
         self.assertIn("routility_usd:\"USD\"",template)
 
     def test_preview_values_use_ids_effective_values_and_provider(self):
@@ -60,6 +62,23 @@ assert.equal(qtyVal([{id:'missing',value:100}],0),null);
 const html=searchCard({id:'101',name:'Fixture'},'customAdd(101)',false,1);
 assert.match(html,/role="button"/);assert.match(html,/tabindex="0"/);assert.match(html,/onkeydown=/);
 """, "const ItemBadges=require('./webui/static/item-badges.js');function valRap(){return '';}")
+
+    def test_routility_unvalued_display_uses_own_rap_not_rolimons_or_usd(self):
+        self.js(["displayValue", "displayUsd", "qtyVal"], r"""
+state.displayValueBasis='routility_value';
+const item={id:'101',value:999,rap:888,qty:2};
+for(const value of [null,0,-1,'0','-1']){
+ state.pricingCatalog={'101':{value,rap:'75',usd:null,usd_available:false}};
+ assert.equal(Number(displayValue(item)),75);
+ assert.equal(qtyVal([item],0),150);
+ assert.equal(displayUsd(item),'-');
+}
+state.pricingCatalog['101'].value='100';
+assert.equal(Number(displayValue(item)),100);
+state.pricingCatalog={'101':{value:null,rap:null}};
+assert.equal(displayValue(item),null);
+state.pricingCatalog={};assert.equal(displayValue(item),null);
+""")
 
     def test_usd_fields_have_plain_numbers_and_consistent_missing_value(self):
         self.js(["displayUsd", "fmt"], r"""
@@ -98,6 +117,7 @@ for(const [basis,value] of [['rolimons_value','0'],['rolimons_value','1.5'],['ro
 }
 assert.equal(validComboTarget('routility_usd','12.50'),true);
 assert.equal(validComboTarget('rolimons_value','1.5'),false);
+assert.equal(validComboTarget('routility_usd','1'.repeat(5000)),false);
 """, "let comboDrafts={};")
 
     def test_one_generate_click_posts_each_configured_provider_once(self):
@@ -122,6 +142,19 @@ pendingAsset='101';$('t2').value='2000';RESP={results:[],generation:{}};
   assert.equal(genBusy,false);
 })().catch(e=>{console.error(e);process.exitCode=1});
 """, "let comboDrafts={},pendingAsset='101',genBusy=false,comboView=false;function setGenBusy(){}function renderCards(){}function renderReview(){}function maybeDropWarn(){}function downgradeDetail(){}function clearTargets(){}")
+
+    def test_upgrade_generate_click_uses_one_provider_and_repeated_clicks_accumulate(self):
+        self.js(["runUpgrade"], r"""
+state.userId='7';state.inv=[];state.pricing=PricingState.create();state.results=[];
+state.upgradeBasis='rolimons_value';
+fetch=async(url,opts)=>{fetchCalls.push([url,JSON.parse(opts.body)]);return {ok:true,json:async()=>({results:[{group_name:'G',get_id:101,give_ids:[202],generation:{basis:fetchCalls.at(-1)[1].basis}}],generation:{}})};};
+(async()=>{
+ await runUpgrade();assert.equal(fetchCalls.length,1);assert.equal(fetchCalls[0][1].basis,'rolimons_value');
+ state.upgradeBasis='routility_usd';await runUpgrade();
+ assert.equal(fetchCalls.length,2);assert.equal(fetchCalls[1][1].basis,'routility_usd');
+ assert.deepEqual(state.pricing.resultContributions.map(x=>x.scope),['upgrade:rolimons_value','upgrade:routility_usd']);
+})().catch(e=>{console.error(e);process.exitCode=1});
+""", "let genBusy=false,contributionSeq=0;function setGenBusy(){}function pushUpgradeCfg(){}function maybeDropWarn(){}function upgradeDetail(){return 'detail'}function noteUpgrade(){}function generationSummary(){return ''}function renderReview(){}")
 
     def test_partial_provider_failure_keeps_batch_going_and_releases_busy_guard(self):
         self.js(["validComboTarget", "comboTargetsFor", "configuredComboBases", "collectComboPlans", "stashComboDraft",
@@ -179,6 +212,143 @@ state.comboBasis='routility_value';assert.equal(numOnly({key:'.'}),false);
 assert.equal(numOnly({key:'5'}),true);assert.equal(numOnly({key:'x'}),false);
 """)
 
+    def test_pending_combo_does_not_lock_providers_or_overwrite_new_drafts(self):
+        self.js(["setGenBusy", "rotateGenerationBasis", "setComboBasis", "setUpgradeBasis",
+                 "validComboTarget", "comboTargetsFor", "configuredComboBases", "collectComboPlans",
+                 "stashComboDraft", "providerIndicatorsHTML", "renderComboIndicators",
+                 "generateComboProvider", "syncComboSelection", "runCombo"], r"""
+state.comboBasis='routility_usd';pendingAsset='101';$('t2').value='12.50';
+comboDrafts={routility_usd:{targets:{2:'12.50',3:'',4:''}}};
+let finish;fetch=(url,options)=>{fetchCalls.push([url,JSON.parse(options.body)]);return new Promise(resolve=>finish=resolve);};
+(async()=>{
+ const running=runCombo();await Promise.resolve();
+ assert.equal(genBusy,true);assert.equal($('comboGenBtn').disabled,true);
+ assert.equal($('comboBasis').disabled,false);assert.equal($('upgradeBasis').disabled,false);
+ rotateGenerationBasis('combo');assert.equal(state.comboBasis,'rolimons_value');
+ $('t2').value='2000';stashComboDraft();
+ rotateGenerationBasis('combo');rotateGenerationBasis('combo');
+ assert.equal($('t2').value,'12.50');$('t2').value='13.25';stashComboDraft();
+ finish({ok:true,json:async()=>({results:[],generation:{basis:'routility_usd'}})});await running;
+ assert.equal(pendingAsset,'101');assert.equal($('t2').value,'13.25');
+ assert.equal(comboDrafts.rolimons_value.targets[2],'2000');
+ assert.equal(state.pricing.inputs.routility_usd.combo_targets_by_item['101'][2],'12.50');
+ assert.equal(fetchCalls[0][1].basis,'routility_usd');assert.equal(fetchCalls[0][1].targets[2],'12.50');
+})().catch(e=>{console.error(e);process.exitCode=1});
+""", r"""
+let comboDrafts={},pendingAsset=null,genBusy=false,comboView=false,comboTargets={},comboTargetsByItem={};
+quickCfg={finders:{upgrade:{robux:0,robux_group_amount:100}}};
+const nativeTimer=setTimeout;global.setTimeout=(fn,ms)=>nativeTimer(fn,ms).unref();
+function renderCards(){}function renderReview(){}function maybeDropWarn(){}function downgradeDetail(){}
+function clearTargets(){}function updateBasisIcons(){}function spinSource(){}
+function updateUsdRobuxControl(){}function renderInv(){}
+""")
+
+    def test_pending_upgrade_freezes_its_input_bank_without_locking_another_provider(self):
+        self.js(["setGenBusy", "setUpgradeBasis", "pushUpgradeCfg", "runUpgrade"], r"""
+state.userId='7';state.inv=[{asset_id:'101',name:'Fixture',value_typed:'100'}];
+state.upgradeBasis='rolimons_value';$('upRobux').value='10';$('upRobuxGroup').value='100';
+let finishConfig,finishGeneration;
+fetch=(url,options)=>{fetchCalls.push([url,JSON.parse(options.body)]);return new Promise(resolve=>{
+ if(url==='/api/config')finishConfig=resolve;else finishGeneration=resolve;
+});};
+(async()=>{
+ const running=runUpgrade();await Promise.resolve();
+ assert.equal($('upgradeBasis').disabled,false);assert.equal($('comboBasis').disabled,false);
+ setUpgradeBasis('routility_usd');assert.equal(state.upgradeBasis,'routility_usd');
+ PricingState.setOverride(state.pricing,'routility_usd','101','1.25');state.inv[0].value_typed='1.25';
+ state.pricing.inputs.rolimons_value.upgrade.robux=20;
+ finishConfig({ok:true,json:async()=>({ok:true})});
+ for(let i=0;i<10&&!finishGeneration;i++)await Promise.resolve();
+ const sent=fetchCalls.find(([url])=>url==='/api/upgrade/generate')[1];
+ assert.equal(sent.basis,'rolimons_value');assert.equal(sent.value_overrides['101'],100);
+ assert.equal(sent.generation_settings.upgrade.robux,10);
+ finishGeneration({ok:true,json:async()=>({results:[],generation:{basis:'rolimons_value'}})});await running;
+ assert.equal(state.upgradeBasis,'routility_usd');assert.equal(state.inv[0].value_typed,'1.25');
+ assert.equal(state.pricing.inputs.rolimons_value.upgrade.robux,20);
+})().catch(e=>{console.error(e);process.exitCode=1});
+""", r"""
+let genBusy=false,contributionSeq=0;quickCfg={finders:{upgrade:{robux:0,robux_group_amount:100}}};
+const nativeTimer=setTimeout;global.setTimeout=(fn,ms)=>nativeTimer(fn,ms).unref();
+function updateBasisIcons(){}function updateUsdRobuxControl(){}function renderInv(){}
+function renderRobuxHint(){}function renderReview(){}function maybeDropWarn(){}
+function noteUpgrade(){}function generationSummary(){return ''}function upgradeDetail(){}
+""")
+
+    def test_review_search_finds_item_aliases_by_payload_id_for_each_trade_shape(self):
+        self.js(["filterReview"], r"""
+state.pricingCatalog={'202':{acr:'XYZ'}};
+state.results=[
+ {path:'downgrade',payload:{anchor_asset_id:101,item_ids:[202,202]}},
+ {path:'upgrade',payload:{get_id:202,give_ids:[101]}},
+ {path:'custom',payload:{offer:{101:1},require:{202:2}}}
+];
+$('reviewSearch').value='xyz';
+$('reviewNoMatch').remove=()=>{};
+const rows=state.results.map(()=>({textContent:'Canonical item names',style:{},querySelector:()=>null}));
+$('reviewList').children=rows;filterReview();
+assert.deepEqual(rows.map(row=>row.style.display),['','','']);
+assert.deepEqual(state.results[0].payload.item_ids,[202,202]);
+""")
+
+    def test_quick_settings_capture_the_provider_and_values_without_waiting_for_config(self):
+        self.js(["pushUpgradeCfg"], r"""
+state.upgradeBasis='routility_usd';quickCfg=null;
+$('upRobux').value='17';$('upRobuxGroup').value='100';
+(async()=>{
+ const saving=pushUpgradeCfg();
+ assert.equal(state.pricing.inputs.routility_usd.upgrade.robux,17);
+ state.upgradeBasis='rolimons_value';$('upRobux').value='99';
+ await saving;
+ assert.equal(state.pricing.inputs.routility_usd.upgrade.robux,17);
+ assert.equal(fetchCalls.length,0);
+})().catch(e=>{console.error(e);process.exitCode=1});
+""", "function renderRobuxHint(){} async function syncQuickSettings(){return new Promise(()=>{});}")
+
+    def test_large_successful_response_is_not_lost_to_javascript_argument_limits(self):
+        self.js(["generateComboProvider"], r"""
+const scope='downgrade:101:routility_usd',token=PricingState.beginRun(state.pricing,scope);
+const rows=Array.from({length:130000},(_,i)=>({base_id:101,item_ids:[i+202,i+202],size:2,total_value:'0.20',group_name:'G'+i,generation:{basis:'routility_usd'}}));
+fetch=async()=>({ok:true,json:async()=>({results:rows,generation:{basis:'routility_usd'}})});
+(async()=>{
+ const result=await generateComboProvider({anchor:'101',basis:'routility_usd',targets:{2:'0.20'},generationSettings:{}},scope,token);
+ assert.equal(result.ok,true,result.error);
+ assert.equal(state.pricing.resultContributions.length,130000);
+ assert.equal(state.results.length,130000);
+})().catch(e=>{console.error(e);process.exitCode=1});
+""", "let contributionSeq=0;function renderReview(){}function maybeDropWarn(){}function downgradeDetail(){return ''}")
+
+    def test_explicit_transport_timeout_preserves_drafts_without_locking_providers(self):
+        self.js(["validComboTarget", "comboTargetsFor", "configuredComboBases", "collectComboPlans", "stashComboDraft",
+                 "providerIndicatorsHTML", "renderComboIndicators", "generateComboProvider", "syncComboSelection",
+                 "runCombo", "setGenBusy"], r"""
+state.comboBasis='routility_usd';pendingAsset='101';$('t2').value='12.50';
+let expire;const timers=new Set();
+globalThis.setTimeout=callback=>{expire=callback;timers.add(1);return 1;};
+globalThis.clearTimeout=id=>timers.delete(id);
+fetch=(url,options)=>new Promise((resolve,reject)=>{
+  options.signal?.addEventListener('abort',()=>reject(new DOMException('aborted','AbortError')));
+});
+const request=generationRequest;generationRequest=(url,body)=>request(url,body,60000);
+(async()=>{
+ const running=runCombo();
+ assert.equal($('comboBasis').disabled,false);
+ assert.equal(typeof expire,'function','Generation must have a deadline');
+ expire();await running;
+ assert.equal(genBusy,false);assert.equal($('comboBasis').disabled,false);
+ assert.equal($('upgradeBasis').disabled,false);assert.equal($('comboGenBtn').disabled,false);
+ assert.match($('comboNote').textContent,/timed out/i);
+ assert.equal($('t2').value,'12.50');assert.equal(pendingAsset,'101');assert.equal(timers.size,0);
+ assert.equal(state.pricing.resultContributions.length,0);
+})().catch(e=>{console.error(e);process.exitCode=1});
+""", "let comboDrafts={},pendingAsset=null,genBusy=false,comboView=false;function renderCards(){}function renderReview(){}function maybeDropWarn(){}function downgradeDetail(){}function clearTargets(){}")
+
+    def test_usd_decimal_comparison_handles_long_pasted_numbers_without_bigint_limits(self):
+        self.js(["compareDecimalStrings"], r"""
+assert.equal(compareDecimalStrings('9'.repeat(5000),'1'),1);
+assert.equal(compareDecimalStrings('1.20','1.2'),0);
+assert.equal(compareDecimalStrings('10000000000000000000000000000000000000000','9'),1);
+""")
+
     def test_setup_regeneration_blocks_manual_and_duplicate_generation_until_finished(self):
         self.js(["autoGenerate", "generateComboProvider", "validComboTarget", "runCombo", "runUpgrade", "setGenBusy"], r"""
 state.regenerateBases=['routility_usd'];
@@ -208,6 +378,31 @@ $('saveSel').value='fixture';
 fetch=(url)=>{fetchCalls.push([url]);return new Promise(()=>{});};
 applySave();assert.equal(fetchCalls.length,0);
 """, "let genBusy=true;")
+
+    def test_saved_setup_background_upgrade_does_not_take_over_provider_or_edit_bank(self):
+        self.js(["autoGenerate", "runUpgrade", "pushUpgradeCfg", "setGenBusy", "setUpgradeBasis"], r"""
+state.userId='7';state.inv=[{asset_id:'101',name:'Fixture',value_typed:'100'}];
+state.regenerateBases=['routility_usd'];
+Object.assign(state.pricing.inputs.routility_usd,{ran_upgrades:true,overrides:{'101':'1.25'},upgrade:{robux:0,robux_group_amount:100}});
+state.pricing.inputs.rolimons_value.overrides={'101':'100'};
+state.pricing.inputs.routility_value.overrides={'101':'80'};
+let finish;fetch=(url,options)=>{fetchCalls.push([url,JSON.parse(options.body)]);return new Promise(resolve=>finish=resolve);};
+(async()=>{
+ const loading=autoGenerate();
+ assert.equal(state.upgradeBasis,'rolimons_value');
+ for(let i=0;i<10&&!finish;i++)await Promise.resolve();
+ assert.equal(fetchCalls.length,1);assert.equal(fetchCalls[0][1].basis,'routility_usd');
+ assert.equal(fetchCalls[0][1].value_overrides['101'],'1.25');
+ setUpgradeBasis('routility_value');assert.equal(state.inv[0].value_typed,'80');
+ finish({ok:true,json:async()=>({results:[],generation:{basis:'routility_usd'}})});await loading;
+ assert.equal(state.upgradeBasis,'routility_value');assert.equal(state.inv[0].value_typed,'80');
+})().catch(e=>{console.error(e);process.exitCode=1});
+""", r"""
+let genBusy=false,contributionSeq=0;const nativeTimer=setTimeout;global.setTimeout=(fn,ms)=>nativeTimer(fn,ms).unref();
+function renderReview(){}function show(){}function renderRobuxHint(){}function maybeDropWarn(){}
+function updateBasisIcons(){}function updateUsdRobuxControl(){}function renderInv(){}
+function noteUpgrade(){}function generationSummary(){return ''}function upgradeDetail(){}
+""")
 
     def test_failed_setup_rerun_clears_only_its_old_results_and_reports_failure(self):
         self.js(["autoGenerate", "generateComboProvider", "validComboTarget", "setGenBusy"], r"""
@@ -290,7 +485,7 @@ assert.equal(state.comboBasis,'routility_value');assert.equal(state.upgradeBasis
 let comboTargets={},comboTargetsByItem={},pendingAsset=null,genBusy=false;const regenerated=[];
 function updateBasisIcons(){} function updateUsdRobuxControl(){} function renderInv(){} function renderCards(){}
 function renderReview(){} function show(){} async function runCombo(){throw Error('unexpected combo');}
-async function runUpgrade(){regenerated.push([state.upgradeBasis,state.inv[0].value_typed]);}
+async function runUpgrade(fromLoad,basis){regenerated.push([basis,state.pricing.inputs[basis].overrides['101']]);}
 """)
 
     def test_clear_source_cancels_inflight_empty_results_and_only_its_selection(self):

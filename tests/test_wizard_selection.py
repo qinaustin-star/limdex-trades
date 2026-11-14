@@ -7,7 +7,7 @@ from tests.test_wizard_ux import NODE, PREAMBLE, _fn, _script
 FUNCTIONS = (
     "esc", "fmt", "displayValue", "displayUsd", "itemBadgesFor", "toggleSel", "itemGroups", "cardHTML", "renderCards", "renderInv",
     "validComboTarget", "comboTargetsFor", "configuredComboBases", "collectComboPlans", "stashComboDraft",
-    "providerIndicatorsHTML", "renderComboIndicators", "updateUsdExtraOptions", "generateComboProvider",
+    "providerIndicatorsHTML", "renderComboIndicators", "generationRequest", "generateComboProvider",
     "clearTargets", "closeTargets", "showTargets", "comboFor", "runCombo",
     "noteCombo", "countNames", "pctStr", "downgradeDetail", "autoGenerate", "setComboBasis", "syncComboSelection", "setUpgradeBasis",
 )

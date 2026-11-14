@@ -103,7 +103,7 @@ const window = {addEventListener(){}};
 
 FUNCTIONS = ["esc", "fmt", "displayValue", "itemBadgesFor", "renderSteps", "revealActiveStep", "renderInv",
              "overrideSync", "validComboTarget", "comboTargetsFor", "configuredComboBases",
-             "collectComboPlans", "providerIndicatorsHTML", "renderComboIndicators", "updateUsdExtraOptions",
+             "collectComboPlans", "providerIndicatorsHTML", "renderComboIndicators",
              "stashComboDraft", "toggleSel", "clearTargets", "closeTargets",
              "showTargets", "comboFor", "renderRobuxHint"]
 

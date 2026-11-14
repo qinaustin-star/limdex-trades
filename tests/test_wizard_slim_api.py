@@ -132,6 +132,58 @@ class TestPricingCatalogRoutes(unittest.TestCase):
         self.assertEqual(fallback.status_code, 200)
         self.assertEqual(fallback.get_json()["rows"][0]["badges"], ["projected"])
 
+    def test_catalog_search_matches_routility_acronym_without_duplicate_rows(self):
+        details = {"1": ["Canonical Name", "CAN", 1, 2, 2, 2, 1, 1, 0]}
+        ctx = _stub_ctx(details)
+        ctx["client"].rolimons_item_values = details
+        ctx["client"].bundle_ids = set()
+        ctx["client"].fetch_thumbnails = mock.Mock(return_value={})
+        service = mock.Mock()
+        service.catalog.return_value = {"items": {"1": {"acr": "XYZ"}},
+                                        "fetched_at": 10, "stale": False}
+        with mock.patch.object(srv, "_build_context", return_value=ctx), \
+                mock.patch.object(srv.ccid_gate, "_load_images_cache", return_value={}), \
+                mock.patch.object(srv.ccid_gate, "images_fresh", return_value=False), \
+                mock.patch.object(srv, "_routility_service", return_value=service):
+            search = self.client.get("/api/catalog/search?q=xyz")
+            lookup = self.client.post("/api/catalog/lookup", json={"ids": [1]})
+        self.assertEqual([row["id"] for row in search.get_json()["rows"]], [1])
+        self.assertEqual(search.get_json()["rows"][0]["search_aliases"], ["xyz"])
+        self.assertEqual(lookup.get_json()["rows"][0]["search_aliases"], ["xyz"])
+
+    def test_bundle_id_collision_does_not_attach_asset_alias(self):
+        details = {"1": ["Bundle", "BUN", 1, 2, 2, 2, 1, 1, 0],
+                   "2": ["Asset", "AST", 1, 2, 2, 2, 1, 1, 0]}
+        ctx = _stub_ctx(details)
+        ctx["client"].rolimons_item_values = details
+        ctx["client"].bundle_ids = {1}
+        ctx["client"].fetch_thumbnails = mock.Mock(return_value={})
+        service = mock.Mock()
+        service.catalog.return_value = {"items": {"1": {"acr": "XYZ"}, "2": {"acr": "XYZ"}}}
+        with mock.patch.object(srv, "_build_context", return_value=ctx), \
+                mock.patch.object(srv.ccid_gate, "_load_images_cache", return_value={}), \
+                mock.patch.object(srv, "_routility_service", return_value=service):
+            rows = self.client.get("/api/catalog/search?q=xyz").get_json()["rows"]
+            lookup = self.client.post("/api/catalog/lookup", json={"ids": [1, 1, 999]}).get_json()["rows"]
+        self.assertEqual([row["id"] for row in rows], [2])
+        self.assertEqual([row["id"] for row in lookup], [1])
+        self.assertEqual(lookup[0]["search_aliases"], [])
+
+    def test_exact_acronym_is_ranked_before_name_match_before_limit(self):
+        details = {"1": ["XYZ decoration", "DEC", 1, 2, 2, 2, 1, 1, 0],
+                   "2": ["Canonical Hat", "HAT", 1, 2, 2, 2, 1, 1, 0]}
+        ctx = _stub_ctx(details)
+        ctx["client"].rolimons_item_values = details
+        ctx["client"].bundle_ids = set()
+        ctx["client"].fetch_thumbnails = mock.Mock(return_value={})
+        service = mock.Mock()
+        service.catalog.return_value = {"items": {"2": {"acr": "XYZ"}}}
+        with mock.patch.object(srv, "_build_context", return_value=ctx), \
+                mock.patch.object(srv.ccid_gate, "_load_images_cache", return_value={}), \
+                mock.patch.object(srv, "_routility_service", return_value=service):
+            rows = self.client.get("/api/catalog/search?q=xyz&limit=1").get_json()["rows"]
+        self.assertEqual([row["id"] for row in rows], [2])
+
     def test_legacy_index_routes_are_gone(self):
         for path, method in (("/api/pricing/usd-index", "get"),
                              ("/api/pricing/usd-index/refresh", "post"),

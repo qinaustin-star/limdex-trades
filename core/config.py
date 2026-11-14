@@ -78,7 +78,8 @@ _DEFAULTS = {
     "pricing": {
         "display_value_basis": "rolimons_value",
         "robux_conversion": {"enabled": True, "usd_per_1000": "3"},
-        "basis_inputs": {},
+        "basis_inputs": {"routility_usd": {"usd_options": {
+            "include_valued": False, "include_unvalued": False}}},
     },
     "finders": {
         "combo": {

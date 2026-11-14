@@ -93,6 +93,12 @@ class BackendCorrections(unittest.TestCase):
                          {"include_valued": True})
         self.assertEqual(pricing.normalize_basis_inputs({}, "routility_usd")["usd_options"],
                          {"include_valued": False, "include_unvalued": False})
+        self.assertEqual(config._upgrade_loaded({})["pricing"]["basis_inputs"]["routility_usd"]["usd_options"],
+                         {"include_valued": False, "include_unvalued": False})
+        saved = config._upgrade_loaded({"pricing": {"basis_inputs": {"routility_usd": {
+            "usd_options": {"include_valued": True, "include_unvalued": True}}}}})
+        self.assertEqual(pricing.normalize_basis_inputs(saved, "routility_usd")["usd_options"],
+                         {"include_valued": True, "include_unvalued": True})
         for value in (None, [], {"include_valued": "true"}, {"unknown": True}):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 server._setup_data({"version": 6, "pricing_inputs": {
@@ -115,6 +121,45 @@ class BackendCorrections(unittest.TestCase):
                                                      "include_unvalued": True})
         self.assertEqual(enabled["prices"], {"1": Decimal("2.50"), "2": Decimal("27.00"),
                                               "3": Decimal("1.25")})
+
+    def test_routility_snapshot_falls_back_to_own_rap_without_changing_usd_policy(self):
+        catalog = {"items": {
+            "1": {"value": Decimal("100"), "rap": Decimal("75")},
+            "2": {"value": None, "rap": Decimal("75"), "priceBasis": "rap", "usd": "2.50"},
+            "3": {"value": 0, "rap": Decimal("80")},
+            "4": {"value": -1, "rap": Decimal("85")},
+            "5": {"value": None, "rap": None},
+        }}
+        snapshot = pricing.make_snapshot("routility_value", {"5": 999}, catalog, {}, now=1)
+        self.assertEqual(snapshot["prices"], {
+            "1": Decimal("100"), "2": Decimal("75"), "3": Decimal("80"), "4": Decimal("85")})
+        self.assertEqual(pricing.side_estimate({"2": 2}, 0, snapshot)["amount"], "150")
+        self.assertFalse(pricing.usd_eligible(catalog["items"]["2"]))
+        self.assertTrue(pricing.usd_eligible(catalog["items"]["2"], {"include_unvalued": True}))
+
+    def test_routility_rap_fallback_reaches_real_combo_and_upgrade_generators(self):
+        self.catalog["items"]["2"].update(value=None, rap=Decimal("100"))
+        response = self.combo("routility_value")
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertIn([2, 2], [row["item_ids"] for row in response.get_json()["results"]])
+        self.catalog["items"]["2"]["rap"] = Decimal("300")
+        response = self.upgrade("routility_value")
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual([row["get_id"] for row in response.get_json()["results"]], [2])
+        self.assertTrue(response.get_json()["results"][0]["get_is_rap_only"])
+
+    def test_explicit_routility_bundle_identity_survives_missing_rolimons_metadata(self):
+        self.catalog["items"] = {"10": {"id": "10", "bundleId": "10", "source_id": "123",
+                                         "name": "Bundle", "value": Decimal("100"), "rap": Decimal("80")}}
+        self.catalog["stale"] = False
+        self.fake.bundle_ids = set()
+        snapshot = pricing.make_snapshot("routility_value", {}, self.catalog, {}, now=1)
+        self.assertEqual(upgrade_finder.build_source_pool({}, snapshot, self.catalog["items"]), {})
+        pool = upgrade_finder.build_source_pool({}, snapshot, self.catalog["items"], exclude_bundles=False)
+        self.assertTrue(pool[10]["is_bundle"])
+        response = self.app.get("/api/pricing/catalog")
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertTrue(response.get_json()["items"]["10"]["is_bundle"])
 
     def test_combo_and_upgrade_routes_pass_independent_usd_options_into_snapshots(self):
         self.catalog["items"]["2"].update(priceBasis="rap", value=Decimal("100"))
