@@ -334,9 +334,9 @@ class WizardUxStaticTest(unittest.TestCase):
 
     def test_badges_use_theme_tokens(self):
         cbadge = re.search(r"^    \.cbadge \{([^}]*)\}", self.css, re.M).group(1)
-        for token in ("filter:none", "background:var(--panel)", "color:var(--text)",
-                      "border:1px solid var(--border)", "border-radius:var(--radius-xs)",
-                      "padding:1px 5px"):
+        for token in ("filter:none", "background:transparent", "color:var(--text)",
+                      "border:0", "border-radius:var(--radius-xs)",
+                      "padding:1px 5px", "pointer-events:auto"):
             self.assertIn(token, cbadge)
         self.assertNotIn("drop-shadow", self.css)
         self.assertIn("filter:none",

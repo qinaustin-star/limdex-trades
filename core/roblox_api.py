@@ -286,24 +286,37 @@ class RobloxClient:
                 time.sleep(0.3)
         return urls
 
-    def fetch_bc_copies_data(self, item_id, log_fn=None, should_abort=None):
+    def fetch_bc_copies_data(self, item_id, log_fn=None, should_abort=None, *,
+                             is_bundle=False):
         '''Fetch and parse bc_copies_data directly from a Rolimons item page.
 
         Every failed attempt is reported through log_fn (defaults to print) so
         a hanging fetch is visible instead of silent; should_abort (callable)
         cancels the retry ladder within ~0s between attempts.'''
         log_fn = log_fn or self._log
-        item_url = f"https://www.rolimons.com/item/{item_id}"
+        item_url = f"https://www.rolimons.com/{'bundle' if is_bundle else 'item'}/{item_id}"
         last_error = None
 
         for attempt in range(20):
             if should_abort and should_abort():
                 raise RuntimeError("owner fetch aborted by stop request")
+            response = None
             try:
                 response = self.rolimons_session.get(item_url, timeout=20)
                 if response.status_code == 200:
                     body = response.text or ""
-                    return self._parse_bc_copies_data_from_html(body)
+                    data = self._parse_bc_copies_data_from_html(body)
+                    count = data.get("num_bc_copies") if isinstance(data, dict) else None
+                    valid = (
+                        isinstance(count, int) and not isinstance(count, bool)
+                        and count >= 0
+                        and all(isinstance(data.get(key), list)
+                                and len(data[key]) >= count
+                                for key in ("owner_ids", "bc_uaids"))
+                    )
+                    if not valid:
+                        raise RuntimeError("owner page parse failed: bc_copies_data missing or malformed")
+                    return data
                 # Terminal client errors (e.g. 404 for a UAID stored as an
                 # item id) will NEVER succeed - fail fast with a diagnosis,
                 # don't burn 20x10s retrying.
@@ -318,7 +331,7 @@ class RobloxClient:
                     else:
                         why = f"item page returned HTTP {response.status_code}"
                     log_fn(f"[owners] {why}")
-                    return []
+                    raise RuntimeError(why)
                 if response.status_code == 429 and attempt < 19:
                     log_fn(f"[owners] item {item_id}: rate limited 429 "
                            f"(attempt {attempt + 1}/20) - waiting 10s before retry")
@@ -329,6 +342,13 @@ class RobloxClient:
                 last_error = e
                 if should_abort and should_abort():
                     raise RuntimeError("owner fetch aborted by stop request") from e
+                if (response is not None
+                        and ((400 <= response.status_code < 500
+                              and response.status_code != 429)
+                             or (response.status_code == 200
+                                 and isinstance(e, RuntimeError)
+                                 and "owner page parse failed" in str(e)))):
+                    raise
                 if attempt < 19:
                     log_fn(f"[owners] item {item_id}: attempt {attempt + 1}/20 "
                            f"failed ({e}) - retrying in 10s")
@@ -390,8 +410,15 @@ class RobloxClient:
             # v2 nests per-copy records inside items[].instances[] - flatten so
             # every yielded dict IS one tradable instance (parity with Main.py).
             for item in data.get('items', []):
+                parent = {
+                    key: value for key, value in item.items()
+                    if key not in {
+                        'instances', 'collectibleItemInstanceId', 'instanceId',
+                        'isOnHold', 'serialNumber', 'uaid', 'ccid',
+                    }
+                }
                 for instance in item.get('instances') or []:
-                    yield instance
+                    yield {**parent, **instance}
             cursor = data.get('nextPageCursor')
             if not cursor:
                 return

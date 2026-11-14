@@ -1013,7 +1013,15 @@ def create_app(*, warm_context=False):
 
     def _catalog_row(pool, images, item_id, item_badges=None, routility_items=None):
         info = pool.get(item_id) or {}
-        routility = {} if info.get("is_bundle") else (routility_items or {}).get(str(item_id), {})
+        routility = (routility_items or {}).get(str(item_id), {})
+        explicit_bundle = (
+            info.get("is_bundle")
+            and isinstance(routility, dict)
+            and str(routility.get("id")) == str(item_id)
+            and str(routility.get("bundleId")) == str(item_id)
+        )
+        if info.get("is_bundle") and not explicit_bundle:
+            routility = {}
         aliases = [routility["acr"].strip().casefold()] if isinstance(routility.get("acr"), str) and routility["acr"].strip() else []
         return {
             "id": item_id,

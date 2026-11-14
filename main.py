@@ -1,12 +1,10 @@
 """Unified App entry point.
 
-Starts the Flask server on a free port (5000 preferred, scans upward on
-conflict), then opens the pywebview window pointing at it.
+Starts the Flask server on port 5000, then opens the pywebview window.
 """
 import ctypes
 import logging
 import os
-import socket
 import sys
 import threading
 import time
@@ -51,14 +49,6 @@ def _redirect_output_to_log():
         print(f"=== Run started {time.strftime('%Y-%m-%d %H:%M:%S')} ===")
     except Exception:
         pass  # never block startup over logging
-
-
-def _free_port(start=5000):
-    for port in range(start, start + 50):
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            if s.connect_ex(("127.0.0.1", port)) != 0:
-                return port
-    raise RuntimeError("no free port found")
 
 
 _HT = {"left": 10, "right": 11, "top": 12, "topleft": 13, "topright": 14,
@@ -195,65 +185,37 @@ class WindowApi:
         _native_loop(self._window, _HT.get(edge, 15))
 
 
-def _port_owner_pids(port):
-    """PIDs holding a TCP listener on `port` (netstat -ano parse)."""
-    import subprocess
-    try:
-        out = subprocess.check_output(["netstat", "-ano", "-p", "TCP"],
-                                      text=True, timeout=15)
-    except Exception:
-        return []
-    pids = set()
-    for line in out.splitlines():
-        f = line.split()
-        if len(f) >= 5 and f[0] == "TCP" and f[1].endswith(f":{port}") \
-                and f[3].startswith("LISTEN"):
-            try:
-                pids.add(int(f[-1]))
-            except ValueError:
-                pass
-    return sorted(pids)
-
-
-def _offer_kill_port_owner(port, title):
-    """A stale copy can keep the port after its window is gone (tray ghost,
-    zombie webview). Offer to close it instead of just failing. Returns True
-    if the user agreed and the kill was issued."""
-    pids = [p for p in _port_owner_pids(port) if p != os.getpid()]
-    if not pids:
-        return False
-    choice = ctypes.windll.user32.MessageBoxW(
-        0,
-        "Another copy of the app may still be running in the background "
-        f"(PID {', '.join(map(str, pids))} is holding port {port}).\n\n"
-        "Close it and continue?",
-        title, 0x24)  # MB_YESNO | question icon
-    if choice != 6:  # IDYES
-        return False
-    import subprocess
-    for pid in pids:
-        subprocess.run(["taskkill", "/PID", str(pid), "/F", "/T"],
-                       capture_output=True)
-    time.sleep(0.5)
-    return True
-
-
 def main():
+    global _single_instance_handle
+    from core.single_instance import acquire
+    recovery = "--recovery-wait" in sys.argv
+    try:
+        _single_instance_handle = acquire(
+            r"Local\UnifiedApps.TradeBot", wait_seconds=15 if recovery else 0)
+    except Exception as e:
+        print(f"could not establish single-instance guard: {e}")
+        return
+    if _single_instance_handle is None:
+        message = "Trade Bot is already running."
+        try:
+            ctypes.windll.user32.MessageBoxW(0, message, "Trade Bot", 0x40)
+        except Exception:
+            print(message)
+        return
     _redirect_output_to_log()
     logging.getLogger('werkzeug').setLevel(logging.ERROR)  # silence /api poll spam
     from core import config as core_config
     cfg = core_config.ensure_ready()
 
-    port = _free_port(5000)
-    if port != 5000 and _offer_kill_port_owner(
-            5000, "Trade Bot - already running?"):
-        port = 5000  # stale copy freed the preferred port - take it back
+    port = 5000
     app = create_app(warm_context=True)
-    server = threading.Thread(
-        target=lambda: app.run(host="127.0.0.1", port=port,
-                               debug=False, use_reloader=False, threaded=True),
-        daemon=True)
-    server.start()
+    from werkzeug.serving import make_server
+    try:
+        server = make_server("127.0.0.1", port, app, threaded=True)
+    except Exception as e:
+        print(f"could not start the local server on port {port}: {e}")
+        return
+    threading.Thread(target=server.serve_forever, daemon=True).start()
     time.sleep(1)  # give Flask a moment before the window opens
 
     try:
@@ -322,9 +284,10 @@ def main():
                 os.environ["APP_AUTORECOVERED"] = "1"
                 import subprocess
                 if getattr(sys, "frozen", False):
-                    subprocess.Popen([sys.executable])
+                    subprocess.Popen([sys.executable, "--recovery-wait"])
                 else:
-                    subprocess.Popen([sys.executable, os.path.abspath(__file__)])
+                    subprocess.Popen([sys.executable, os.path.abspath(__file__),
+                                      "--recovery-wait"])
                 os._exit(0)  # release the port so the child can rebind it
             except Exception as e:
                 print("auto-restart failed:", e)

@@ -28,6 +28,10 @@ class BackendCorrections(unittest.TestCase):
             max_target_value=None, max_item_percentage=100,
             include_unassigned_demand=True, upgrade_targets={"3_items": "0%"})
         self.cfg["finders"]["combo"]["include_unassigned_demand"] = True
+        # These tests exercise the bundle-exclusion path explicitly; the
+        # application's new/missing-setting default now includes bundles.
+        self.cfg["finders"]["combo"]["exclude_bundles"] = True
+        self.cfg["finders"]["upgrade"]["exclude_bundles"] = True
         self.cfg["drop_detection"]["enabled"] = False
         self.rows = {str(i): details_row(f"Item{i}") for i in (1, 2, 3, 4)}
         self.inventory = [1, 1, 1]

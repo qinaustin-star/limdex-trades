@@ -725,7 +725,11 @@ class TradeBotService:
                 with open(cache_file, "r") as fh:
                     cache_data = json.load(fh)
                     cache_time = cache_data.get("timestamp", 0)
-                    if current_time - cache_time < 3600:
+                    is_bundle = str(item_id) in {
+                        str(value) for value in getattr(self.client, "bundle_ids", set())
+                    }
+                    if (current_time - cache_time < 3600
+                            and (not is_bundle or cache_data.get("item_kind") == "bundle")):
                         all_owners = cache_data.get("owners", [])
                         self.owners_memory_cache[item_id] = (cache_time, all_owners)
                         self._log_hit_once(item_id, len(all_owners), "disk", cache_time)
@@ -742,7 +746,11 @@ class TradeBotService:
         try:
             os.makedirs(os.path.dirname(cache_file), exist_ok=True)
             with open(cache_file, "w") as fh:
-                json.dump({"timestamp": current_time, "owners": owners}, fh, indent=2)
+                is_bundle = str(item_id) in {
+                    str(value) for value in getattr(self.client, "bundle_ids", set())
+                }
+                json.dump({"timestamp": current_time, "owners": owners,
+                           "item_kind": "bundle" if is_bundle else "asset"}, fh, indent=2)
         except Exception as e:
             self.print(f"Failed to save disk cache for item {item_id}: {e}")
         return owners
@@ -754,6 +762,9 @@ class TradeBotService:
             item_id,
             log_fn=self.print,
             should_abort=lambda: self._stop_event.is_set(),
+            is_bundle=str(item_id) in {
+                str(value) for value in getattr(self.client, "bundle_ids", set())
+            },
         )
         if not bc:
             self.print(f"No BC copies data available for item {item_id}")

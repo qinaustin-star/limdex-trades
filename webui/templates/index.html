@@ -158,12 +158,14 @@
     #customModal .invimg { width:72px; height:72px; margin:0 auto 6px; position:relative; background:transparent; border-radius:6px; overflow:hidden; display:flex; align-items:center; justify-content:center; }
     #customModal .invimg img { width:95%; height:95%; object-fit:contain; display:none; }
     #customModal .invimg img.on { display:block; }
+    #customModal .invimg .item-badge img { display:block; width:18px; height:18px; }
     #customModal #cPicker { margin-top:14px; }
-    #customModal .invcard .qbadge { position:absolute; top:4px; right:4px; font-size:11px; color:var(--on-fill); background:rgba(0,0,0,.55); border-radius:4px; padding:0 4px; z-index:2; }
+    #customModal .invcard .qbadge { position:absolute; top:4px; right:4px; font-size:11px; color:var(--on-fill); background:transparent; border-radius:4px; padding:0 4px; z-index:2; }
+    #customModal .invcard:has(.badge-overlay.bottom-left) .qbadge { left:4px; right:auto; color:var(--text); }
     #customModal #cSearch:focus-visible { box-shadow:none; }
     #customModal .invimg .ph { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--dim); font-size:24px; }
-    #customModal .cbadge { position:absolute; top:6px; right:6px; font-size:12px; line-height:1; font-family:inherit; filter:none; pointer-events:none; z-index:2; }
-    #customModal .qbadge { position:absolute; top:2px; right:4px; font-size:11px; color:var(--on-fill); background:rgba(0,0,0,.55); border-radius:4px; padding:0 4px; }
+    #customModal .cbadge { position:absolute; top:6px; right:6px; font-size:12px; line-height:1; font-family:inherit; filter:none; pointer-events:auto; z-index:2; }
+    #customModal .qbadge { position:absolute; top:2px; right:4px; font-size:11px; color:var(--on-fill); background:transparent; border-radius:4px; padding:0 4px; }
     #customModal .invname { font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     #customModal .invmeta { font-size:11px; color:var(--dim); }
     @media(max-width:900px){ #customModal .catgrid { grid-template-columns:repeat(4,1fr); } }
@@ -207,8 +209,9 @@
     .usd-extra-options { display:none; gap:14px; margin:4px 0 10px; }
     .usd-extra-options.visible { display:flex; }
     .ph { font-size:34px; color:var(--muted); }
-    .cbadge { position:absolute; top:6px; left:6px; font-size:12px; line-height:1; font-family:inherit; filter:none; background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:var(--radius-xs); padding:1px 5px; pointer-events:none; }
+    .cbadge { position:absolute; top:6px; left:6px; font-size:12px; line-height:1; font-family:inherit; filter:none; background:transparent; color:var(--text); border:0; border-radius:var(--radius-xs); padding:1px 5px; text-shadow:0 1px 2px rgba(0,0,0,.75); pointer-events:auto; }
     .cbadge.hold { left:auto; right:6px; }
+    .qbadge { background:transparent; border:0; text-shadow:0 1px 2px rgba(0,0,0,.75); }
     .hold-icon { width:11px; height:11px; object-fit:contain; vertical-align:-1px; }
     .cimg .cbadge img.hold-icon { display:inline-block; }
     .iclock { width:11px; height:11px; margin-left:2px; vertical-align:-1px; }
@@ -225,7 +228,10 @@
 .xbtn { width:34px; padding:2px 0; text-align:center; line-height:1.2; display:inline-flex; align-items:center; justify-content:center; }
 tr.row-excluded td { opacity:.4; }
     .cbody { padding:9px 10px 10px; }
-    .item-badges { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:6px; min-width:0; max-width:100%; box-sizing:border-box; overflow:visible; }
+    .item-badges { display:flex; flex-wrap:wrap; align-items:center; gap:2px; padding:2px; min-width:0; max-width:100%; box-sizing:border-box; overflow:visible; }
+    .badge-overlay { position:absolute; z-index:3; pointer-events:auto; }
+    .badge-overlay.top-left { top:4px; left:4px; }
+    .badge-overlay.bottom-left { bottom:4px; left:4px; }
     .item-badge { display:inline-flex; flex:0 0 24px; width:24px; height:24px; align-items:center; justify-content:center; box-sizing:border-box; }
     .item-badges .item-badge img { display:block; width:18px; height:18px; object-fit:contain; filter:none; opacity:1; }
     .item-badge-status { display:flex; align-items:center; gap:4px; padding:3px 6px; color:var(--muted); font-size:11px; }
@@ -967,12 +973,12 @@ function cardHTML(i, onclickExpr, extraClass=""){
       <div class="cimg">
         ${i.image_url?`<img alt="" decoding="async" src="${esc(img(i.image_url))}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:''}
         <div class="ph">${ICONS.gift}</div>
-        ${i.is_on_hold?`<div class="cbadge hold" aria-label="On hold">${holdIcon}</div>`:''}
+        ${i.is_on_hold?`<div class="cbadge hold" aria-label="On Hold: Roblox holds limiteds for 2 days after a trade and 7 days after a catalog buy." title="On Hold: Roblox holds limiteds for 2 days after a trade and 7 days after a catalog buy.">${holdIcon}</div>`:''}
+        ${ItemBadges.render(itemBadgesFor(i))?`<div class="item-badges badge-overlay top-left" aria-label="Item badges">${ItemBadges.render(itemBadgesFor(i))}</div>`:""}
         <div class="ckmark"><svg viewBox="0 0 12 12"><path d="M1.5 6l3 3 6-6" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
         <div class="xmark"><svg viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="white" stroke-width="2" fill="none" stroke-linecap="round"/></svg></div>
       </div>
       <div class="cbody">
-        ${ItemBadges.render(itemBadgesFor(i))?`<div class="item-badges" aria-label="Item badges">${ItemBadges.render(itemBadgesFor(i))}</div>`:""}
         <div class="cname">${esc(i.name)}</div>
         <div class="crow"><span>Serial</span><b>${i.serial_number ?? "-"}</b></div>
         <div class="crow"><span>RAP</span><b>${fmt(i.rap)}</b></div>
@@ -1077,19 +1083,19 @@ function renderCards(){
     const first = copies[0];
     const sel = copies.some(c=>c.selected);
     const held = copies.filter(c=>c.is_on_hold).length;
-    const badge = `${copies.length>1?`<div class="cbadge">${copies.length}x</div>`:""}${held?`<div class="cbadge hold" aria-label="${held} on hold">${held}x${holdIcon}</div>`:""}`;
+    const badge = `${copies.length>1?`<div class="cbadge">${copies.length}x</div>`:""}${held?`<div class="cbadge hold" aria-label="On Hold: Roblox holds limiteds for 2 days after a trade and 7 days after a catalog buy." title="On Hold: Roblox holds limiteds for 2 days after a trade and 7 days after a catalog buy.">${held}x${holdIcon}</div>`:""}`;
     return `
     <div class="card ${sel?'selected':''} ${held===copies.length?'allheld':''}" data-asset="${esc(asset)}" role="button" tabindex="0" onclick="toggleSel('${esc(asset)}',this)" onkeydown="if(event.target===this&&(event.key==='ContextMenu'||(event.shiftKey&&event.key==='F10'))){event.preventDefault();event.stopPropagation();comboFor('${esc(asset)}')}else if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();toggleSel('${esc(asset)}',this)}" oncontextmenu="comboFor('${esc(asset)}');return false;">
       <div class="cimg">
         ${first.image_url?`<img alt="" decoding="async" src="${esc(img(first.image_url))}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';" onerror="this.remove();">`:''}
         <div class="ph">${ICONS.gift}</div>
         ${badge}
+        ${ItemBadges.render(itemBadgesFor(first))?`<div class="item-badges badge-overlay ${copies.length>1?'bottom-left':'top-left'}" aria-label="Item badges">${ItemBadges.render(itemBadgesFor(first))}</div>`:""}
         <div class="ckmark"><svg viewBox="0 0 12 12"><path d="M1.5 6l3 3 6-6" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
         ${providerIndicatorsHTML(configuredComboBases(asset,{}))}
       </div>
       <div class="cbody">
         <div class="cname">${esc(first.name)}</div>
-        ${ItemBadges.render(itemBadgesFor(first))?`<div class="item-badges" aria-label="Item badges">${ItemBadges.render(itemBadgesFor(first))}</div>`:""}
         <div class="crow"><span>Serial</span><b>${first.serial_number ?? "-"}</b></div>
         <div class="crow"><span>RAP</span><b>${fmt(first.rap)}</b></div>
         <div class="crow"><span>${state.displayValueBasis==="routility_value"?"Routility Value":"Rolimons Value"}</span><b>${fmt(displayValue(first))}</b></div>
@@ -1430,8 +1436,10 @@ function filterReview(){
     const aliases=ids.flatMap(id=>{
       const item=state.inv.find(item=>String(item.asset_id)===String(id))||customCache[String(id)];
       const source=state.pricingCatalog?.[String(id)];
+      const bundleAlias=!!item?.is_bundle&&String(source?.id)===String(id)&&
+        String(source?.bundleId)===String(id);
       return [String(id),item?.acronym,...(item?.search_aliases||[]),
-        ...(!item?.is_bundle&&!source?.is_bundle?[source?.acr]:[])];
+        ...(!item?.is_bundle&&!source?.is_bundle||bundleAlias?[source?.acr]:[])];
     });
     const text = (row.textContent + " " + (inp ? inp.value : "")+" "+aliases.filter(Boolean).join(" ")).toLowerCase();
     const vis = (!q || text.includes(q));
@@ -1598,8 +1606,8 @@ function searchCard(c, onclick, sel, qty, prefix, badge){
     <div class="invimg">
       ${c.image_url?`<img alt="" decoding="async" src="${esc(img(c.image_url))}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:""}
       <div class="ph">${ICONS.dice}</div>
+      ${ItemBadges.render(itemBadgesFor(c))?`<div class="item-badges badge-overlay ${prefix==="cc_"&&qty>1?'bottom-left':'top-left'}">${ItemBadges.render(itemBadgesFor(c))}</div>`:""}
     </div>
-    ${ItemBadges.render(itemBadgesFor(c))?`<div class="item-badges">${ItemBadges.render(itemBadgesFor(c))}</div>`:""}
     <div class="invname">${esc(c.name)}</div>
     <div class="invmeta">${valRap(c)}</div>
     ${qty>1?`<div class="qbadge">x${qty}</div>`:""}${badge||""}
@@ -1612,7 +1620,7 @@ function customOnActiveSide(id){
 function customCardHTML(c, sel){
   const held = customFocusSide === "offer" ? customHeldCount(c.id) : 0;
   return searchCard(c, "customAdd('"+esc(String(c.id))+"')", sel, customOwnedCount(c.id), "cc_",
-     held ? `<div class="cbadge hold" aria-label="${held} on hold">${held}x${holdIcon}</div>` : "");
+      held ? `<div class="cbadge hold" aria-label="On Hold: Roblox holds limiteds for 2 days after a trade and 7 days after a catalog buy." title="On Hold: Roblox holds limiteds for 2 days after a trade and 7 days after a catalog buy.">${held}x${holdIcon}</div>` : "");
 }
 function customToggle(id){
   id = String(id);

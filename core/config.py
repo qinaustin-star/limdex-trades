@@ -86,7 +86,7 @@ _DEFAULTS = {
             "blacklisted_ids": [],
             "whitelisted_ids": [],
             "max_item_value": None,
-            "exclude_bundles": True,
+            "exclude_bundles": False,
             "include_unassigned_demand": False,
         },
         "upgrade": {
@@ -100,7 +100,7 @@ _DEFAULTS = {
             "whitelisted_ids": [],
             "include_unassigned_demand": False,
             "include_on_hold": False,
-            "exclude_bundles": True,
+            "exclude_bundles": False,
             "max_target_value": 60000,
             "prioritize_rap_over_demand": False,
             "max_item_percentage": 70,

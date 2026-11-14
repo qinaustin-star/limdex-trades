@@ -994,8 +994,8 @@ class TestOwnersFetchTerminalErrors(unittest.TestCase):
         client.rolimons_item_values = {"19827289": ["Sparkle Time Fedora"]}
         log = []
         with mock.patch("core.roblox_api.time.sleep") as sleep_mock:
-            result = client.fetch_bc_copies_data(31281416357406, log_fn=log.append)
-        self.assertEqual(result, [])
+            with self.assertRaisesRegex(RuntimeError, "NOT a Rolimons-tracked|HTTP 404"):
+                client.fetch_bc_copies_data(31281416357406, log_fn=log.append)
         self.assertEqual(client.rolimons_session.get.call_count, 1)  # no retry ladder
         sleep_mock.assert_not_called()
         joined = "\n".join(log)
@@ -1009,8 +1009,8 @@ class TestOwnersFetchTerminalErrors(unittest.TestCase):
         client.rolimons_item_values = {"60": ["Sparkle Time Fedora"]}
         log = []
         with mock.patch("core.roblox_api.time.sleep"):
-            result = client.fetch_bc_copies_data(60, log_fn=log.append)
-        self.assertEqual(result, [])
+            with self.assertRaisesRegex(RuntimeError, "tracks item"):
+                client.fetch_bc_copies_data(60, log_fn=log.append)
         self.assertIn("tracks item 60", log[0])
 
     def test_no_details_cache_gives_neutral_message(self):
@@ -1018,8 +1018,8 @@ class TestOwnersFetchTerminalErrors(unittest.TestCase):
         client.rolimons_session.get.return_value = mock.Mock(status_code=404)
         log = []
         with mock.patch("core.roblox_api.time.sleep"):
-            result = client.fetch_bc_copies_data(12345678901234, log_fn=log.append)
-        self.assertEqual(result, [])
+            with self.assertRaisesRegex(RuntimeError, "HTTP 404"):
+                client.fetch_bc_copies_data(12345678901234, log_fn=log.append)
         self.assertIn("HTTP 404", log[0])
         self.assertNotIn("UAID", log[0])
 

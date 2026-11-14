@@ -132,7 +132,7 @@ class TestEnsureReady(unittest.TestCase):
         self.assertEqual(cfg["finders"]["combo"]["blacklisted_ids"], [])
         self.assertEqual(cfg["finders"]["combo"]["whitelisted_ids"], [])
         self.assertIsNone(cfg["finders"]["combo"]["max_item_value"])
-        self.assertTrue(cfg["finders"]["combo"]["exclude_bundles"])
+        self.assertFalse(cfg["finders"]["combo"]["exclude_bundles"])
         self.assertFalse(cfg["finders"]["upgrade"]["include_on_hold"])
         # legacy finder-level drop_detection hoisted to shared root
         self.assertFalse(cfg["drop_detection"]["enabled"])
