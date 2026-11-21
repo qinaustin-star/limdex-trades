@@ -979,11 +979,22 @@ class TestOwnersFetchAbort(unittest.TestCase):
 
 
 class TestOwnersFetchTerminalErrors(unittest.TestCase):
-    @staticmethod
-    def _client():
+    def setUp(self):
+        from core import rate_limits
+        from types import SimpleNamespace
+        self.clock = 100.0
+        self.addCleanup(mock.patch.stopall)
+        mock.patch.dict(rate_limits._deadlines, {}, clear=True).start()
+        mock.patch.object(rate_limits, "time", SimpleNamespace(
+            monotonic=lambda: self.clock, time=lambda: 1800000000)).start()
+
+    def _client(self):
         from core.roblox_api import RobloxClient
         client = object.__new__(RobloxClient)  # skip __init__/credential setup
         client.rolimons_session = mock.Mock()
+        def advance(seconds):
+            self.clock += seconds
+        client._stoppable_sleep = advance
         return client
 
     def test_404_fails_fast_with_uaid_diagnosis(self):

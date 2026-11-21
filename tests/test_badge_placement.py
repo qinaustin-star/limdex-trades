@@ -13,6 +13,36 @@ BADGES = (ROOT / "webui/static/item-badges.js").read_text(encoding="utf-8")
 
 
 class BadgePlacementTests(unittest.TestCase):
+    def test_selected_custom_slot_keeps_badges_in_art_and_hold_in_its_corner(self):
+        source = TEMPLATE
+        renderer = re.search(r"function customSlotHTML\(id, side, idx\)\{.*?\n\}", source, re.S).group(0)
+        script = f"""
+const ItemBadges={{render:()=>'<span class="item-badges"><span class="item-badge" title="Rare"></span></span>'}};
+const itemBadgesFor=()=>['rare'];
+const customEntry=()=>({{name:'Fixture face',image_url:'fixture.png'}});
+const customHeldCount=()=>2, holdIcon='<img class="hold-icon">';
+const esc=x=>String(x), img=x=>x;
+{renderer}
+console.log(customSlotHTML('1','offer',0));
+"""
+        result = subprocess.run(["node", "-e", script], capture_output=True,
+                                text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        markup = result.stdout
+        art = re.search(r"<div class=\"slot-art\">(.*?)</div>", markup).group(1)
+        self.assertIn("badge-overlay top-left", art)
+        self.assertIn('class="cbadge hold"', markup)
+
+    def test_quantity_and_hold_chips_share_type_scale_and_padding(self):
+        source = TEMPLATE
+        cbadge = re.search(r"(?m)^\s*\.cbadge \{([^}]*)\}", source).group(1)
+        qbadge = re.search(r"(?m)^\s*\.qbadge \{([^}]*)\}", source).group(1)
+        for prop in ("font-size", "line-height", "font-family", "padding", "color"):
+            self.assertEqual(
+                re.search(rf"{prop}\s*:\s*([^;]+)", qbadge).group(1),
+                re.search(rf"{prop}\s*:\s*([^;]+)", cbadge).group(1),
+                prop)
+
     def test_rendered_corners_stay_in_art_without_covering_chips_or_text(self):
         from playwright.sync_api import sync_playwright
         from tests.offline_badge_ui import app
@@ -87,6 +117,38 @@ class BadgePlacementTests(unittest.TestCase):
                                 if os.environ.get("BADGE_SCREENSHOT_DIR"):
                                     page.screenshot(animations="disabled", path=str(Path(os.environ["BADGE_SCREENSHOT_DIR"]) /
                                                             f"trade-{view}-{width}-{theme}.png"))
+                            page.evaluate("""() => {
+                              customCache["101"]={...state.inv.find(x=>String(x.asset_id)==="101"),id:"101"};
+                              $("cOfferSlots").innerHTML=customSlotHTML("101","offer",0);
+                              $("cReqSlots").innerHTML=customSlotHTML("101","request",0);
+                            }""")
+                            self.assertEqual(page.locator("#cOfferSlots .slot-art .badge-overlay").count(), 1)
+                            self.assertEqual(page.locator("#cOfferSlots .slot-art .cbadge.hold").count(), 1)
+                            self.assertEqual(page.locator("#cReqSlots .slot-art .cbadge.hold").count(), 0)
+                            self.assertEqual(page.locator("#cOfferSlots .slot-art .badge-overlay img").count(), 4)
+                            geometry = page.locator("#cOfferSlots .slot-art").evaluate("""art => {
+                              const box=e=>e.getBoundingClientRect(), artBox=box(art);
+                              const badges=[...art.querySelectorAll(".item-badge")].map(box);
+                              const hold=box(art.querySelector(".cbadge.hold"));
+                              return {inside:badges.every(b=>b.left>=artBox.left&&b.top>=artBox.top&&b.right<=artBox.right&&b.bottom<=artBox.bottom),
+                                separate:badges.every(b=>b.right<=hold.left||b.left>=hold.right||b.bottom<=hold.top||b.top>=hold.bottom),
+                                title:art.querySelector(".cbadge.hold").title};
+                            }""")
+                            self.assertTrue(geometry["inside"])
+                            self.assertTrue(geometry["separate"])
+                            self.assertIn("Roblox holds limiteds", geometry["title"])
+                            page.evaluate("""() => {
+                              const c={id:"101",name:"Fixture face",value:1200,rap:1000,
+                                image_url:"/static/item-badges/rare.png",
+                                badges:["projected","hyped","hoarded","rare"]};
+                              $("cSearchGrid").innerHTML=searchCard(c,"void(0)",false,2,"cc_",
+                                '<div class="cbadge hold">1x<img class="hold-icon"></div>');
+                            }""")
+                            chip_metrics = page.locator("#cSearchGrid .qbadge").evaluate("""q => {
+                              const a=getComputedStyle(q), h=getComputedStyle(q.parentElement.querySelector(".cbadge.hold"));
+                              return ["fontSize","lineHeight","fontFamily","padding"].map(k=>[a[k],h[k]]);
+                            }""")
+                            self.assertTrue(all(a==b for a,b in chip_metrics), chip_metrics)
                             page.close()
             finally:
                 browser.close()

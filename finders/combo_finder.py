@@ -18,7 +18,9 @@ then max_item_value, then value > max(target) pre-filter.
 '''
 
 from itertools import combinations_with_replacement
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
+from decimal import Decimal, getcontext
+from math import gcd
 
 from core.naming import down_name
 
@@ -55,6 +57,82 @@ def _base_of(combo):
     return max(combo, key=lambda it: (it["value_typed"], -it["id"]))
 
 
+def _exact_units(values, target, size):
+    """Lossless integer search units, or None when original arithmetic must apply."""
+    amounts = [*values, target]
+    if all(type(v) is int for v in amounts):
+        return values, target
+    if not all(type(v) in (int, Decimal) for v in amounts):
+        return None
+    decimals = [v if isinstance(v, Decimal) else Decimal(v) for v in amounts]
+    if any(not v.is_finite() for v in decimals):
+        return None
+    places = max(0, *(-v.as_tuple().exponent for v in decimals))
+    ctx = getcontext()
+    # Retain the original rounded-context behavior for unusual Decimal callers.
+    if places > 6 or -places < ctx.Emin or any(
+            v.adjusted() + places + 2 > ctx.prec or v.adjusted() + 1 > ctx.Emax
+            for v in decimals):
+        return None
+    scale = 10 ** places
+    units = []
+    for value in amounts:
+        numerator, denominator = value.as_integer_ratio()
+        units.append(numerator * scale // denominator)
+    if max(abs(v) for v in units) * (size + 1) >= 10 ** ctx.prec:
+        return None
+    return units[:-1], units[-1]
+
+
+def _combo_indices(values, size, target):
+    """Yield sorted-index matches in the original encounter order."""
+    exact = _exact_units(values, target, size)
+    if exact is None:
+        pairs = {}
+        for i, value in enumerate(values):
+            for j in range(i, len(values)):
+                pairs.setdefault(value + values[j], []).append((i, j))
+        for prefix in combinations_with_replacement(range(len(values)), size - 2):
+            matches = pairs.get(target - sum(values[i] for i in prefix), [])
+            start = bisect_left(matches, (prefix[-1] if prefix else 0, -1))
+            for pair in matches[start:]:
+                yield (*prefix, *pair)
+        return
+    values, target = exact
+    step = gcd(*values)
+    if step and target % step:
+        return
+    n = len(values)
+    if size == 2:
+        for i, value in enumerate(values):
+            for j in range(bisect_left(values, target - value, i),
+                           bisect_right(values, target - value, i)):
+                yield (i, j)
+        return
+    if size == 3:
+        for a, first in enumerate(values):
+            for b in range(a, bisect_right(values, (target - first) // 2)):
+                remainder = target - first - values[b]
+                for c in range(bisect_left(values, remainder, b), bisect_right(values, remainder, b)):
+                    yield (a, b, c)
+        return
+    pairs = {}
+    low, high = target - 2 * values[-1], target - 2 * values[0]
+    for i, value in enumerate(values):
+        for j in range(max(i, bisect_left(values, low - value)),
+                       bisect_right(values, high - value)):
+            pairs.setdefault(value + values[j], []).append((i, j))
+    for a, first in enumerate(values):
+        if 4 * first > target:
+            break
+        for b in range(max(a, bisect_left(values, target - first - 2 * values[-1])),
+                       bisect_right(values, (target - first) // 3)):
+            matches = pairs.get(target - first - values[b], [])
+            start = bisect_left(matches, (b, -1))
+            for pair in matches[start:]:
+                yield (a, b, *pair)
+
+
 def generate_combos(items, targets, blacklisted_ids=None, whitelisted_ids=None,
                     exclude_bundles=True, max_item_value=None):
     """Generate all 2/3/4-item combos hitting their size targets.
@@ -84,20 +162,11 @@ def generate_combos(items, targets, blacklisted_ids=None, whitelisted_ids=None,
         if not eligible or not (combo_size * eligible[0]["value_typed"] <= target
                                 <= combo_size * eligible[-1]["value_typed"]):
             continue
-        pairs = {}
-        for i, first in enumerate(eligible):
-            for j in range(i, len(eligible)):
-                amount = first["value_typed"] + eligible[j]["value_typed"]
-                pairs.setdefault(amount, []).append((i, j))
-        for prefix in combinations_with_replacement(range(len(eligible)), combo_size - 2):
-            remainder = target - sum(eligible[i]["value_typed"] for i in prefix)
-            matches = pairs.get(remainder, [])
-            start = bisect_left(matches, (prefix[-1] if prefix else 0, -1))
-            for index in range(start, len(matches)):
-                combo = tuple(eligible[i] for i in (*prefix, *matches[index]))
-                total_value = sum(it["value_typed"] for it in combo)
-                item_ids = sorted(it["id"] for it in combo)
-                raw.append((combo_size, item_ids, _base_of(combo), total_value))
+        for indices in _combo_indices([it["value_typed"] for it in eligible], combo_size, target):
+            combo = tuple(eligible[i] for i in indices)
+            total_value = sum(it["value_typed"] for it in combo)
+            item_ids = sorted(it["id"] for it in combo)
+            raw.append((combo_size, item_ids, _base_of(combo), total_value))
 
     # Group per base, rank 1-based within each base's set (encounter order).
     ranks = {}

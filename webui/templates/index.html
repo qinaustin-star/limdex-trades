@@ -71,11 +71,12 @@
       --danger:#d70015; --on-danger:#fff;
     }
     * { box-sizing:border-box; margin:0; padding:0; }
-    body { background:var(--bg); color:var(--text); font-family:var(--sans); min-height:100vh; font-size:var(--fs-base); -webkit-font-smoothing:antialiased; }
+    html { overflow:hidden; }
+    body { background:var(--bg); color:var(--text); font-family:var(--sans); height:100dvh; min-height:0; display:flex; flex-direction:column; overflow:hidden; font-size:var(--fs-base); -webkit-font-smoothing:antialiased; }
     header { background:var(--panel); border-bottom:1px solid var(--border);
              padding:var(--space-3) var(--winbtn-reserve) var(--space-3) var(--space-6);
              display:flex; align-items:center; gap:var(--space-5); position:sticky; top:0; z-index:100;
-             cursor:default; user-select:none; flex-wrap:nowrap; }
+              cursor:default; user-select:none; flex-wrap:nowrap; flex-shrink:0; }
     .winbtns { position:absolute; top:50%; transform:translateY(-50%); right:8px; display:flex; gap:4px; }
     .winbtn { width:42px; height:32px; display:inline-flex; align-items:center; justify-content:center;
               background:transparent; border:0; border-radius:6px; color:var(--muted); padding:0;
@@ -105,8 +106,14 @@
     .step-tab.active .step-dot { background:var(--accent); border-color:var(--accent); color:var(--on-fill); }
     .step-tab.done { color:var(--muted); }
     .step-tab.done .step-dot { background:var(--ok); border-color:var(--ok); color:var(--on-fill); }
-    main { padding:24px; max-width:1200px; margin:0 auto; }
-    .view { display:none; } .view.active { display:block; animation:viewIn var(--dur-base) var(--ease-out); }
+    main { padding:20px 24px; width:100%; max-width:1440px; margin:0 auto; flex:1; min-height:0; min-width:0; }
+    .view { display:none; min-width:0; } .view.active { display:flex; flex-direction:column; height:100%; min-height:0; animation:viewIn var(--dur-base) var(--ease-out); }
+    .view > :not(.workspace-scroll):not(#reviewScroll):not(#sendStrip):not(#cardsView):not(#logBox):not(#usersView) { flex-shrink:0; }
+    #downCards,.inventory-scroll { flex:1; min-height:0; overflow:auto; align-content:start; padding:2px; }
+    #downCards,#sendStrip { grid-auto-rows:max-content; }
+    .view > .hint:empty,.status-line:empty { display:none; }
+    .inventory-scroll { margin-bottom:0; }
+    .view > .nav,.view > .row:last-child { flex-shrink:0; }
     h2 { font-size:var(--fs-lg); font-weight:var(--fw-semibold); letter-spacing:-.01em; margin-bottom:var(--space-3); color:var(--text); }
     .hint { color:var(--muted); font-size:13px; margin-bottom:14px; }
     h2 .h2info { margin-left:var(--space-2); color:var(--muted); cursor:help; }
@@ -121,6 +128,7 @@
     .btn-primary:hover:not(:disabled) { background:var(--accent2); }
     .btn-ok { background:var(--ok); color:var(--on-fill); }
     .btn-warn { background:var(--warn-fill); color:var(--on-fill); }
+    .btn-danger { background:var(--danger); color:var(--on-danger); }
     .btn-ghost { background:transparent; color:var(--muted); border:1px solid var(--border); }
     .btn-ghost:hover:not(:disabled) { color:var(--text); border-color:var(--muted); }
     #customModal .offreq { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
@@ -135,6 +143,8 @@
     #customModal .slot.empty .pp { opacity:0; transition:opacity .12s; }
     #customModal .slot.empty:hover .pp, #customModal .slot.empty:focus-visible .pp { opacity:1; }
     #customModal .slot-art > img { width:100%; height:100%; object-fit:contain; }
+    #customModal .slot-art .badge-overlay.with-hold { width:calc(100% - 48px); }
+    #customModal .slot-art .badge-overlay.with-hold > .item-badges { width:100%; padding:0; }
     #customModal .slot-remove {position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.65);color:white;font-size:40px;opacity:0;pointer-events:none}
     #customModal .slot:hover .slot-remove,#customModal .slot:focus-visible .slot-remove{opacity:1}
     #customModal .slot:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -160,12 +170,12 @@
     #customModal .invimg img.on { display:block; }
     #customModal .invimg .item-badge img { display:block; width:18px; height:18px; }
     #customModal #cPicker { margin-top:14px; }
-    #customModal .invcard .qbadge { position:absolute; top:4px; right:4px; font-size:11px; color:var(--on-fill); background:transparent; border-radius:4px; padding:0 4px; z-index:2; }
-    #customModal .invcard:has(.badge-overlay.bottom-left) .qbadge { left:4px; right:auto; color:var(--text); }
+    #customModal .invcard .qbadge { top:6px; right:6px; font-size:12px; line-height:1; font-family:inherit; color:var(--text); padding:1px 5px; z-index:2; }
+    #customModal .invcard:has(.badge-overlay.bottom-left) .qbadge { left:6px; right:auto; }
     #customModal #cSearch:focus-visible { box-shadow:none; }
     #customModal .invimg .ph { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--dim); font-size:24px; }
     #customModal .cbadge { position:absolute; top:6px; right:6px; font-size:12px; line-height:1; font-family:inherit; filter:none; pointer-events:auto; z-index:2; }
-    #customModal .qbadge { position:absolute; top:2px; right:4px; font-size:11px; color:var(--on-fill); background:transparent; border-radius:4px; padding:0 4px; }
+    #customModal .qbadge { position:absolute; top:6px; right:6px; font-size:12px; line-height:1; font-family:inherit; color:var(--text); background:transparent; border:0; border-radius:var(--radius-xs); padding:1px 5px; text-shadow:0 1px 2px rgba(0,0,0,.75); }
     #customModal .invname { font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     #customModal .invmeta { font-size:11px; color:var(--dim); }
     @media(max-width:900px){ #customModal .catgrid { grid-template-columns:repeat(4,1fr); } }
@@ -193,14 +203,14 @@
       background-size:12px; background-position:center; background-repeat:no-repeat; }
     .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:14px; }
     /* cards */
-    .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(168px,1fr)); gap:12px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,136px),1fr)); gap:8px; }
     .card { background:var(--card); border:1px solid var(--border); border-radius:var(--radius-lg); overflow:hidden; cursor:pointer; user-select:none; position:relative; transition:border-color var(--dur-base) var(--ease-out), background var(--dur-base) var(--ease-out), transform var(--dur-fast) var(--ease-out); padding:0; }
     .card:hover { background:var(--card-hover); transform:translateY(-2px); border-color:var(--card-hover-border); }
     .card.excluded { background:var(--card); border-color:var(--fail); box-shadow:0 0 0 1px var(--fail); }
     .card.excluded .cimg img { filter:saturate(.15) brightness(.65); }
     .card.excluded .cimg .ph { opacity:.35; }
     .card.excluded .cname { text-decoration:line-through; color:var(--muted); }
-    .cimg { position:relative; aspect-ratio:1/1; background:var(--avatar); display:flex; align-items:center; justify-content:center; }
+    .cimg { position:relative; aspect-ratio:3/2; max-height:132px; background:var(--avatar); display:flex; align-items:center; justify-content:center; }
     .cimg img { width:80%; height:80%; object-fit:contain; display:none; }
     .cimg img.on { display:block; }
     .provider-indicators { position:absolute; left:6px; bottom:6px; z-index:3; display:flex; align-items:center; gap:3px; padding:3px 4px; border:1px solid var(--border); border-radius:999px; background:var(--panel); pointer-events:none; }
@@ -211,7 +221,7 @@
     .ph { font-size:34px; color:var(--muted); }
     .cbadge { position:absolute; top:6px; left:6px; font-size:12px; line-height:1; font-family:inherit; filter:none; background:transparent; color:var(--text); border:0; border-radius:var(--radius-xs); padding:1px 5px; text-shadow:0 1px 2px rgba(0,0,0,.75); pointer-events:auto; }
     .cbadge.hold { left:auto; right:6px; }
-    .qbadge { background:transparent; border:0; text-shadow:0 1px 2px rgba(0,0,0,.75); }
+    .qbadge { top:6px; right:6px; font-size:12px; line-height:1; font-family:inherit; color:var(--text); background:transparent; border:0; border-radius:var(--radius-xs); padding:1px 5px; text-shadow:0 1px 2px rgba(0,0,0,.75); }
     .hold-icon { width:11px; height:11px; object-fit:contain; vertical-align:-1px; }
     .cimg .cbadge img.hold-icon { display:inline-block; }
     .iclock { width:11px; height:11px; margin-left:2px; vertical-align:-1px; }
@@ -228,6 +238,7 @@
 .xbtn { width:34px; padding:2px 0; text-align:center; line-height:1.2; display:inline-flex; align-items:center; justify-content:center; }
 tr.row-excluded td { opacity:.4; }
     .cbody { padding:9px 10px 10px; }
+    .card .cbody { padding:7px 8px; }
     .item-badges { display:flex; flex-wrap:wrap; align-items:center; gap:2px; padding:2px; min-width:0; max-width:100%; box-sizing:border-box; overflow:visible; }
     .badge-overlay { position:absolute; z-index:3; pointer-events:auto; }
     .badge-overlay.top-left { top:4px; left:4px; }
@@ -237,13 +248,19 @@ tr.row-excluded td { opacity:.4; }
     .item-badge-status { display:flex; align-items:center; gap:4px; padding:3px 6px; color:var(--muted); font-size:11px; }
     .item-badge-status img.hold-icon, .item-badge-status .iclock { width:16px; height:16px; object-fit:contain; }
     .robux-icon { width:16px; height:16px; object-fit:contain; vertical-align:-3px; }
-    .review-item-badges { flex:1 1 100%; padding:0 0 3px 34px; }
+    [data-theme="light"] .robux-icon { filter:brightness(.55); }
+    .robux-amount { display:inline-flex; align-items:center; gap:3px; white-space:nowrap; }
+    .review-item-badges { display:flex; align-items:center; flex-wrap:nowrap; gap:3px; }
+    .review-item-badges .item-badges { flex-wrap:nowrap; padding:0; }
+    .review-item-badges .review-item-name { position:absolute; top:0; left:0; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
     .uitem { min-width:0; }
     .uitem .item-badges { padding:2px 0 0; }
     @media(max-width:560px){ #customModal .slots { grid-template-columns:repeat(2,minmax(0,1fr)); } }
     .cname { font-size:var(--fs-base); font-weight:var(--fw-semibold); color:var(--text); line-height:1.3; margin-bottom:var(--space-2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .crow { display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:3px; }
-    .crow span { font-family:var(--mono); font-size:var(--fs-xs); color:var(--muted); text-transform:uppercase; letter-spacing:.06em; white-space:nowrap; }
+    .crow { display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:2px; }
+    .crow:last-child { margin-bottom:0; }
+    .crow span { min-width:0; overflow:hidden; text-overflow:ellipsis; font-family:var(--mono); font-size:var(--fs-xs); color:var(--muted); text-transform:uppercase; letter-spacing:.06em; white-space:nowrap; }
+    .crow .source-icon { width:13px; height:13px; vertical-align:-2px; }
     .crow b { font-family:var(--mono); font-size:var(--fs-sm); color:var(--text); font-weight:var(--fw-semibold); white-space:nowrap; }
     .ccc { font-family:var(--mono); font-size:10px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; letter-spacing:.03em; border-top:1px solid var(--border); padding-top:6px; margin-top:4px; }
     .ccc strong { color:var(--muted); }
@@ -259,7 +276,8 @@ tr.row-excluded td { opacity:.4; }
     table.inv th { text-align:left; font-family:var(--mono); font-size:11px; color:var(--muted);
                    padding:6px 8px; border-bottom:1px solid var(--border); }
     table.inv td { padding:6px 8px; border-bottom:1px solid var(--hairline); }
-    table.inv input.val { width:110px; }
+    table.inv .inv-number { text-align:right; font-variant-numeric:tabular-nums; }
+    table.inv input.val { width:110px; text-align:right; }
     /* modal */
     .modal-back { position:fixed; inset:0; background:var(--scrim); display:none;
                   align-items:center; justify-content:center; z-index:200; }
@@ -270,13 +288,41 @@ tr.row-excluded td { opacity:.4; }
     .modal .field { margin-bottom:12px; }
     .modal .field span { display:block; font-size:12px; color:var(--muted); margin-bottom:4px; }
     .modal input { width:100%; }
-    /* result list - styled like the old generator .txt exports */
+    /* Compact comparisons: one physical row per trade, including narrow windows. */
     #reviewSearch { width:220px; margin-bottom:8px; background:var(--sunken);
                     border:1px solid var(--border); border-radius:8px;
                     padding:5px 10px; font-size:12.5px; color:var(--text); }
-    #reviewList { background:var(--sunken); border:1px solid var(--border); border-radius:12px;
-                  font-family:var(--mono); font-size:12.5px; padding:8px 14px;
-                  max-height:min(62vh,760px); overflow-y:auto; }
+    #reviewScroll { position:relative; background:var(--sunken); border:1px solid var(--border); border-radius:12px;
+                    flex:1; min-height:0; min-width:0; max-width:100%; overflow:auto; }
+    #reviewTable { width:100%; table-layout:fixed; border-collapse:collapse; font-size:12px; }
+    #reviewTable th { position:sticky; top:0; z-index:1; background:var(--sunken); text-align:left;
+                      color:var(--muted); font-weight:600; border-bottom:1px solid var(--border); }
+    #reviewTable th,#reviewTable td { padding:7px 8px; white-space:nowrap; vertical-align:middle; }
+    #reviewTable .trade-row { display:table-row; }
+    #reviewTable .review-name { display:flex; align-items:center; gap:10px; min-width:0; }
+    #reviewTable .badge-path { flex:0 0 auto; }
+    #reviewTable .source-icon { flex:0 0 16px; margin:0; }
+    #reviewTable input.rn { width:100%; min-width:0; font-family:inherit; font-size:12px; }
+    #reviewTable .review-items { overflow:hidden; text-overflow:ellipsis; }
+    #reviewTable .review-side { display:flex; align-items:center; gap:4px; min-width:0; }
+    #reviewTable .review-item-text { min-width:0; overflow:hidden; white-space:normal; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-height:15px; overflow-wrap:anywhere; }
+    #reviewTable .review-robux { flex:none; font-variant-numeric:tabular-nums; }
+    #reviewTable .review-flag-item { display:inline-flex; align-items:center; }
+    #reviewTable .review-number { font-variant-numeric:tabular-nums; text-align:right; overflow:hidden; text-overflow:ellipsis; }
+    #reviewTable td:focus-visible,#reviewScroll:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+    #reviewTable .review-flags { overflow-x:auto; padding-left:4px; padding-right:4px; }
+    #reviewTable .btn-x { width:24px; min-height:28px; padding:2px; }
+    #reviewTable td:last-child,#reviewTable th:last-child { padding-left:3px; padding-right:3px; }
+    #v3 .clear-menu-options { top:auto; bottom:calc(100% + 4px); }
+    .recipient-control { display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap; }
+    .recipient-select { position:relative; display:inline-flex; }
+    #recipientTopCount { height:32px; width:130px; padding:0 8px; }
+    #recipientTopCount:disabled { padding-left:30px; }
+    #recipientTopLock { position:absolute; left:8px; top:8px; width:16px; height:16px;
+                        pointer-events:none; color:var(--muted); z-index:1; }
+    #recipientTopLock[hidden] { display:none; }
+    .sr-only { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+    .generation-warning { color:var(--warn); margin-top:8px; font-size:13px; }
     .trade-row { background:transparent; border:none; border-bottom:1px solid color-mix(in srgb, var(--border) 45%, transparent);
                  border-radius:0; padding:7px 0; margin-bottom:0; display:flex; gap:9px;
                  align-items:center; flex-wrap:wrap; }
@@ -303,7 +349,29 @@ tr.row-excluded td { opacity:.4; }
     .status-line { font-family:var(--mono); font-size:12px; color:var(--muted); margin-bottom:10px; user-select:text; }
     .status-line.err { color:var(--fail); }
     .status-line.ok { color:var(--sent); }
-    #sendStrip { max-height:min(34vh,320px); overflow-y:auto; padding-right:4px; }
+    #sendStrip { flex:1; min-height:120px; overflow-y:auto; padding:2px 4px 2px 2px; align-content:start; }
+    .send-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 20px; margin-bottom:12px; }
+    .send-heading h2,.send-heading .row { margin:0; }
+    .run-limits { column-gap:24px; row-gap:12px; }
+    .run-limits > label { display:inline-flex; align-items:center; }
+    .run-limits .recipient-control { padding-left:24px; border-left:1px solid var(--border); }
+    #cardsView { flex:0 1 auto; max-height:42%; min-height:0; overflow:auto; }
+    #cardsView:has(#cellsGrid:not(:empty)) { margin-top:12px; min-height:96px; }
+    #logBox { flex:1; min-height:100px; height:auto; margin-top:12px; }
+    #usersView { flex:1; min-height:0; overflow:auto; }
+    @media(max-width:800px){
+      #reviewTable { min-width:1040px; }
+      .run-limits .recipient-control { padding-left:0; border-left:0; }
+    }
+    @media(max-height:520px),(max-width:640px){
+      html { overflow-x:hidden; overflow-y:auto; }
+      body { height:auto; min-height:100dvh; overflow:visible; }
+      main { flex:auto; }
+      .view.active { height:auto; }
+      #downCards,.inventory-scroll,#reviewScroll,#sendStrip { flex:auto; max-height:55dvh; }
+      #cardsView,#logBox { max-height:42dvh; }
+      #usersView { max-height:65dvh; }
+    }
     /* send-cards view */
     .viewtoggle { display:inline-flex; background:var(--card); border:1px solid var(--border);
                   border-radius:var(--radius-sm); overflow:hidden; flex:0 0 auto; }
@@ -356,7 +424,9 @@ tr.row-excluded td { opacity:.4; }
     .uitem > img { width:22px; height:22px; border-radius:5px; object-fit:cover; vertical-align:middle; background:var(--card); border:1px solid var(--border); }
     .uitem .muted { font-size:11px; }
     .nav { display:flex; justify-content:space-between; gap:10px; align-items:center; margin-top:14px }
-#settingsOverlay .modal { width:min(900px,92vw); max-height:86vh; overflow-y:auto; text-align:left; background:var(--bg); }
+#settingsOverlay .modal { display:flex; flex-direction:column; width:min(900px,92vw); max-height:86vh; overflow:hidden; text-align:left; background:var(--bg); }
+#settingsBody { min-height:0; overflow-y:auto; padding:2px; }
+#settingsOverlay .nav { flex:none; }
 #settingsOverlay fieldset { border:1px solid var(--border); border-radius:8px; margin:10px 0; padding:10px; }
 #settingsOverlay fieldset legend { padding:0 6px; color:var(--muted); font-size:12px; }
 #settingsOverlay details { background:var(--card); border:1px solid var(--border); border-radius:var(--radius-lg);
@@ -450,21 +520,22 @@ tr.row-excluded td { opacity:.4; }
 <main>
   <!-- STEP 1: downgrade -->
   <section class="view active" id="v1">
-    <h2>Step 1: Downgrade</h2>
-    <div class="grid" id="downCards"></div>
+    <h2>Downgrade</h2>
+    <div class="grid workspace-scroll" id="downCards"></div>
     <div class="row" style="margin-top:14px">
       <button class="btn btn-ghost source-button" id="displayBasis" aria-label="Value display source: Rolimons Value" onclick="rotateDisplayBasis()"><img class="source-icon" src="{{ url_for('static', filename='rolimons.svg') }}" alt=""><span>Rolimons Value</span></button>
       <button class="btn btn-ghost" onclick="loadInventory({force:true}).then(renderCards)">Refresh</button>
       <button class="btn btn-primary" onclick="show(2)" style="margin-left:auto">Next</button>
     </div>
     <div class="hint" id="comboNote"></div>
+    <div class="generation-warning" id="comboGenerationWarning" role="status" hidden></div>
     <div class="hint" id="pricingStatus" role="status" aria-live="polite" hidden></div>
     <button class="btn btn-ghost" id="pricingRetry" hidden onclick="loadPricingCatalog().then(()=>{renderCards();renderInv()})">Retry Routility</button>
   </section>
 
   <!-- STEP 2: upgrade -->
   <section class="view" id="v2">
-    <h2>Step 2: Upgrade</h2>
+    <h2>Upgrade</h2>
     <div class="row" style="margin-bottom:10px">
       <button class="btn btn-ghost source-button" id="upgradeBasis" onclick="rotateGenerationBasis('upgrade')">Rolimons Value</button>
       <label class="hint" style="margin-bottom:0">Robux you offer
@@ -476,8 +547,8 @@ tr.row-excluded td { opacity:.4; }
     <div class="hint" id="upRobuxHint" role="status"></div>
     <div class="hint" id="upgradePricingStatus" role="status" aria-live="polite" hidden></div>
     <button class="btn btn-ghost" id="upgradePricingRetry" hidden onclick="loadPricingCatalog().then(()=>{renderCards();renderInv()})">Retry Routility</button>
-    <div style="overflow-x:auto">
-    <table class="inv"><thead><tr><th>Item</th><th>Serial</th><th>RAP</th><th id="upgradeValueHeading">Rolimons Value</th><th id="overrideHeading">Override Value</th><th></th></tr></thead>
+    <div class="inventory-scroll workspace-scroll">
+    <table class="inv"><thead><tr><th>Item</th><th class="inv-number">Serial</th><th class="inv-number">RAP</th><th class="inv-number" id="upgradeValueHeading">Rolimons Value</th><th class="inv-number" id="overrideHeading">Override Value</th><th></th></tr></thead>
       <tbody id="invBody"></tbody></table>
     </div>
 
@@ -489,14 +560,28 @@ tr.row-excluded td { opacity:.4; }
       <button class="btn btn-ghost" onclick="show(3)">Next</button>
     </div>
     <div class="hint" id="upgradeNote"></div>
+    <div class="generation-warning" id="upgradeGenerationWarning" role="status" hidden></div>
   </section>
 
   <!-- STEP 3: review/edit -->
   <section class="view" id="v3">
-    <h2>Step 3: Review &amp; Edit Trades</h2>
+    <h2>Review</h2>
     <input id="reviewSearch" type="text" placeholder="Search trades…" aria-label="Search trades"
            oninput="filterReview()">
-    <div id="reviewList"></div>
+    <div id="reviewScroll" tabindex="0" role="region" aria-label="Trade comparisons">
+      <table id="reviewTable" aria-label="Generated trades">
+        <colgroup>
+          <col style="width:2.5%"><col style="width:15.5%"><col style="width:19%"><col style="width:16%">
+          <col style="width:11.5%"><col style="width:11.5%"><col style="width:6.5%"><col style="width:8.5%">
+          <col style="width:6%"><col style="width:3%">
+        </colgroup>
+        <thead><tr><th scope="col" class="review-number">#</th><th scope="col">Trade</th><th scope="col">Give</th><th scope="col">Get</th>
+          <th scope="col" class="review-number">Value</th><th scope="col" class="review-number">RAP</th><th scope="col" class="review-number">Overpay</th><th scope="col" class="review-number">Avg demand</th>
+          <th scope="col">Flags</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody id="reviewList"></tbody>
+      </table>
+    </div>
+    <div class="generation-warning" id="reviewGenerationWarning" role="status" hidden></div>
     <div class="row" style="margin-top:12px">
       <button class="btn btn-ghost" onclick="show(2)">Back</button>
       <button class="btn btn-ghost" onclick="addCustomTrade()">+ Add custom trade</button>
@@ -509,15 +594,40 @@ tr.row-excluded td { opacity:.4; }
           <button onclick="clearReviewSource('all')">All</button>
         </div>
       </details>
-      <button class="btn btn-primary" style="margin-left:auto" onclick="queueAll()">Queue trades &amp; continue →</button>
+      <button class="btn btn-primary" style="margin-left:auto" onclick="queueAll()">Queue trades →</button>
     </div>
   </section>
 
   <!-- STEP 4: send -->
   <section class="view" id="v4">
-    <h2>Step 4: Send</h2>
-    <div class="row" style="align-items:center;margin-bottom:12px">
-      <button class="btn btn-primary" id="startBtn" onclick="startSend()">Start send</button>
+    <div class="send-heading">
+      <h2>Send</h2>
+      <div class="row" role="group" aria-label="History and exports">
+        <button class="btn btn-ghost" style="padding:8px 10px" onclick="exportDrops()">Export drops/excluded</button>
+        <button class="btn btn-ghost" style="padding:8px 10px" onclick="clearSentTrades()">Delete sent history</button>
+      </div>
+    </div>
+    <div class="row run-limits" role="group" aria-label="Run limits">
+      <label class="hint" style="margin:0">Max trades / run
+        <input id="capInput" type="number" min="1" style="width:80px;margin-left:6px;height:32px;padding:0 8px" placeholder="no limit" onchange="pushCapCfg()"></label>
+      <label class="hint" style="margin:0">
+        <input id="capFromFile" type="checkbox" onchange="pushCapCfg()"> Count history towards the cap</label>
+      <div class="recipient-control">
+        <label for="recipientTopCount" class="hint" style="margin:0">Exclude richest</label>
+        <span class="recipient-select">
+          <select id="recipientTopCount" disabled onchange="saveRecipientCount()">
+            <option value="0">No filter</option><option value="100">Top 100</option>
+            <option value="200">Top 200</option><option value="500">Top 500</option>
+            <option value="1000">Top 1,000</option><option value="2000">Top 2,000</option>
+          </select>
+          <svg id="recipientTopLock" class="ico" viewBox="0 0 24 24" aria-hidden="true" hidden>
+            <rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>
+          </svg>
+        </span>
+      </div>
+    </div>
+    <div class="row" style="align-items:center;margin-bottom:10px">
+      <button class="btn btn-ok" id="startBtn" onclick="startSend()">Start send</button>
       <details class="clear-menu" id="clearQueueMenu"><summary class="btn btn-ghost">Clear queued</summary>
         <div class="clear-menu-options" role="group" aria-label="Clear queued trades by source">
           <button onclick="clearQueueSource('rolimons_value')"><img class="source-icon" src="{{ url_for('static', filename='rolimons.svg') }}" alt="">Rolimons Value</button>
@@ -527,29 +637,18 @@ tr.row-excluded td { opacity:.4; }
           <button onclick="clearQueueSource('all')">All</button>
         </div>
       </details>
-      <button id="stopBtn" class="btn btn-warn" onclick="stopSend()">Stop</button>
+      <button id="stopBtn" class="btn btn-danger" onclick="stopSend()">Stop</button>
       <div class="viewtoggle" style="margin-left:auto">
         <button id="vtCards" class="on" onclick="setSendView('cards')">Cards</button>
         <button id="vtLog" onclick="setSendView('log')">Log</button>
         <button id="vtUsers" onclick="setSendView('users')">Users</button>
       </div>
     </div>
-    <div class="row" role="group" aria-label="Run limits">
-      <label class="hint" style="margin-bottom:0;margin-left:6px">Max trades / run
-        <input id="capInput" type="number" min="1" style="width:80px;margin-left:6px;height:32px;padding:0 8px" placeholder="no limit" onchange="pushCapCfg()"></label>
-      <label class="hint" style="margin-bottom:0;margin-left:6px">
-        <input id="capFromFile" type="checkbox" onchange="pushCapCfg()"> Count history towards the cap</label>
-    </div>
-    <div class="row" role="group" aria-label="History and exports">
-      <button class="btn btn-ghost" style="padding:8px 10px" onclick="exportDrops()">Export drops/excluded</button>
-      <button class="btn btn-ghost" style="padding:8px 10px" onclick="clearSentTrades()">Delete sent history</button>
-    </div>
-    <div class="status-line" id="sendStatus" role="status" aria-live="polite">idle</div>
-    <details id="queuedRecipes"><summary id="queueCount">Queued trades (0)</summary><div id="queueList"></div></details>
-    <div class="hint" id="sendStripKey" style="margin:4px 0 8px" hidden>Session blacklist — click a card to never offer it this run (struck-through = excluded).</div>
+    <div class="status-line" id="sendStatus" role="status" aria-live="polite"></div>
+    <div id="queuedRecipes" hidden><span id="queueCount"></span><div id="queueList"></div></div>
     <div class="grid" id="sendStrip"></div>
     <div id="cardsView">
-      <div class="status-line" id="jobPhase" role="status" aria-live="polite">idle</div>
+      <div class="status-line" id="jobPhase" role="status" aria-live="polite"></div>
       <div class="chips" id="runReport" style="display:none"></div>
       <div class="cells-grid" id="cellsGrid"></div>
     </div>
@@ -567,9 +666,10 @@ tr.row-excluded td { opacity:.4; }
 
     <div id="settingsBody"></div>
     <div class="hint" id="settingsStatus"></div>
+    <p class="hint"><a href="https://routility.io" target="_blank" rel="noopener noreferrer">Data from RoUtility</a></p>
     <div class="nav">
       <button class="btn btn-ghost" onclick="closeSettings()">Close</button>
-      <button class="btn btn-ok" onclick="saveSettings()">Save settings</button>
+      <button class="btn btn-primary" onclick="saveSettings()">Save changes</button>
     </div>
   </div>
 </div>
@@ -593,7 +693,7 @@ tr.row-excluded td { opacity:.4; }
 <div class="modal-back" id="loadOverlay">
   <div class="modal" role="dialog" aria-modal="true" aria-label="Load setup">
     <h3>Load setup</h3>
-    <div class="field"><span>Save file</span><select id="saveSel" style="width:100%"></select></div>
+    <div class="field"><label for="saveSel">Save file</label><select id="saveSel" style="width:100%"></select></div>
     <div class="hint" id="loadMsg"></div>
     <div class="row" style="justify-content:space-between;margin:0">
       <button class="btn btn-ghost" onclick="closeLoadModal()">Close</button>
@@ -643,7 +743,7 @@ tr.row-excluded td { opacity:.4; }
       </div>
     </div>
     <div id="cPicker" style="display:none">
-      <input type="text" id="cSearch" placeholder="Search the Rolimons catalog… (name, Rolimons/Routility acronym or ID)" autocomplete="off" aria-label="Search the Rolimons catalog by name, Rolimons or Routility acronym, or ID" style="width:100%">
+      <input type="text" id="cSearch" placeholder="Search catalog" autocomplete="off" aria-label="Search the Rolimons catalog by name, Rolimons or Routility acronym, or ID" style="width:100%">
       <div id="cSearchGrid" class="catgrid" style="margin-top:8px"></div>
     </div>
     <div class="row" style="justify-content:space-between;margin-top:10px">
@@ -698,7 +798,7 @@ function toast(msg){
 }
 function emptyState(title,msg,action){
   return `<div class="state"><div class="state-title">${esc(title)}</div>`
-    + `<div class="state-msg">${esc(msg)}</div>${action||""}</div>`;
+    + (msg ? `<div class="state-msg">${esc(msg)}</div>` : "") + `${action||""}</div>`;
 }
 function showSkeletons(host,n){
   if(!host) return;
@@ -891,7 +991,40 @@ function show(n){
 
 /* ---- quick settings (edit right before generate/send; live config) ---- */
 let quickCfg = null;
+let recipientSavePromise = Promise.resolve(true), recipientSaveFailed = false;
+let recipientConfigReady = false, recipientEditVersion = 0;
+let recipientPendingSaves = 0;
+let sendStarting = false, sendRunning = false;
+function lockRecipientControl(){
+  const active=sendStarting||sendRunning;
+  $("recipientTopCount").disabled=active||!recipientConfigReady;
+  $("recipientTopLock").toggleAttribute("hidden",!active);
+}
+function saveRecipientCount(){
+  const count=Number($("recipientTopCount").value);
+  recipientEditVersion++;
+  recipientPendingSaves++;
+  recipientSavePromise=recipientSavePromise.then(async()=>{
+    try{
+      const r=await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({filters:{exclude_top_value_count:count}})});
+      if(!r.ok) throw new Error("save failed");
+      recipientSaveFailed=false;
+      if(quickCfg)quickCfg.filters={...quickCfg.filters,exclude_top_value_count:count};
+      return true;
+    }catch(e){
+      recipientSaveFailed=true;
+      setSendStatus("Could not save recipient exclusions. Choose again before starting.","err");
+      return false;
+    }finally{
+      recipientPendingSaves--;
+    }
+  });
+  return recipientSavePromise;
+}
 async function syncQuickSettings(){
+  const recipientVersion=recipientEditVersion;
+  const recipientWasSettled=recipientPendingSaves===0;
   try{
     const cfg = await generationRequest("/api/config",undefined,60000);
     quickCfg = cfg;
@@ -906,6 +1039,11 @@ async function syncQuickSettings(){
     const tl = cfg.trading_limits || {};
     $("capInput").value = tl.max_trades_sent ?? "";
     $("capFromFile").checked = !!tl.max_trades_from_file;
+    if(recipientWasSettled&&recipientPendingSaves===0&&recipientVersion===recipientEditVersion&&!sendStarting){
+      $("recipientTopCount").value=String(cfg.filters?.exclude_top_value_count??0);
+      recipientConfigReady=true;
+      lockRecipientControl();
+    }
     updateUsdRobuxControl();
   }catch(e){}
 }
@@ -930,7 +1068,7 @@ function renderRobuxHint(){
   hint.style.color = "";
   if(!Number.isFinite(budget) || !Number.isFinite(group) || budget < 0 || group <= 0){ hint.textContent = ""; return; }
   const tooLarge = budget > 0 && budget < group;
-  hint.textContent = tooLarge ? "Group size exceeds Robux offered - 0 R$ will be added" : "";
+  hint.textContent = tooLarge ? "Robux group too large. None will be added." : "";
   if(tooLarge) hint.style.color = "var(--warn)";
 }
 async function pushCapCfg(){
@@ -965,6 +1103,18 @@ async function fetchInstances(quiet){
   }
   return list;
 }
+function inventoryCardBody(i){
+  const routility = state.displayValueBasis === "routility_value";
+  const sourceIcon = routility ? "routility.png" : "rolimons.svg";
+  const sourceName = routility ? "Routility" : "Rolimons";
+  return `<div class="cbody">
+    <div class="cname">${esc(i.name)}</div>
+    <div class="crow"><span>Serial</span><b>${i.serial_number ?? "-"}</b></div>
+    <div class="crow"><span>RAP</span><b>${fmt(i.rap)}</b></div>
+    <div class="crow"><span><img class="source-icon" src="/static/${sourceIcon}" alt="${sourceName}">Value</span><b>${fmt(displayValue(i))}</b></div>
+    <div class="crow"><span>USD</span><b>${esc(displayUsd(i))}</b></div>
+  </div>`;
+}
 function cardHTML(i, onclickExpr, extraClass=""){
   return `
     <div class="card ${i.hard_excluded?'excluded':''} ${extraClass}" data-ccid="${i.ccid}" data-asset="${i.asset_id??""}"
@@ -978,13 +1128,7 @@ function cardHTML(i, onclickExpr, extraClass=""){
         <div class="ckmark"><svg viewBox="0 0 12 12"><path d="M1.5 6l3 3 6-6" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
         <div class="xmark"><svg viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="white" stroke-width="2" fill="none" stroke-linecap="round"/></svg></div>
       </div>
-      <div class="cbody">
-        <div class="cname">${esc(i.name)}</div>
-        <div class="crow"><span>Serial</span><b>${i.serial_number ?? "-"}</b></div>
-        <div class="crow"><span>RAP</span><b>${fmt(i.rap)}</b></div>
-        <div class="crow"><span>Value</span><b>${fmt(displayValue(i))}</b></div>
-        <div class="crow"><span><img class="source-icon" src="{{ url_for('static', filename='usd.svg') }}" alt="">USD</span><b>${esc(displayUsd(i))}</b></div>
-      </div>
+      ${inventoryCardBody(i)}
     </div>`;
 }
 async function toggleHard(ccid, cardEl){
@@ -1094,15 +1238,9 @@ function renderCards(){
         <div class="ckmark"><svg viewBox="0 0 12 12"><path d="M1.5 6l3 3 6-6" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
         ${providerIndicatorsHTML(configuredComboBases(asset,{}))}
       </div>
-      <div class="cbody">
-        <div class="cname">${esc(first.name)}</div>
-        <div class="crow"><span>Serial</span><b>${first.serial_number ?? "-"}</b></div>
-        <div class="crow"><span>RAP</span><b>${fmt(first.rap)}</b></div>
-        <div class="crow"><span>${state.displayValueBasis==="routility_value"?"Routility Value":"Rolimons Value"}</span><b>${fmt(displayValue(first))}</b></div>
-        <div class="crow"><span>USD</span><b>${esc(displayUsd(first))}</b></div>
-      </div>
+      ${inventoryCardBody(first)}
     </div>`;
-  }).join("") || emptyState("Nothing to trade yet", "Refresh your inventory to pull in your tradable items.", '<button class="btn" onclick="loadInventory({force:true}).then(renderCards)">Refresh inventory</button>');
+  }).join("") || emptyState("Nothing to trade yet", "", '<button class="btn" onclick="loadInventory({force:true}).then(renderCards)">Refresh inventory</button>');
 }
 function toggleSel(asset, el){
   const copies = state.inv.filter(c=>String(c.asset_id)===asset);
@@ -1154,12 +1292,12 @@ function renderInv(){
   $("invBody").innerHTML = state.inv.map((i)=>{
     const dup = firstOfAsset.get(String(i.asset_id)) !== i.idx;
     return `<tr class="${i.upgrade_excluded?'row-excluded':''}">
-        <td>${esc(i.name)}${i.is_on_hold?' <span role="img" aria-label="On hold">'+holdIcon+'</span>':''}${ItemBadges.render(itemBadgesFor(i))?`<div class="item-badges">${ItemBadges.render(itemBadgesFor(i))}</div>`:""}</td><td>${i.serial_number ?? "-"}</td><td>${fmt(i.rap)}</td><td>${state.upgradeBasis==="routility_usd"?esc(displayUsd(i)):fmt(displayValue(i,state.upgradeBasis))}</td>
-      <td><input class="val${dup?" dup":""}" type="text" data-asset="${esc(String(i.asset_id))}" value="${esc(PricingState.inputsFor(state.pricing,state.upgradeBasis).overrides[String(i.asset_id)] ?? i.value_typed)}"
+        <td>${esc(i.name)}${i.is_on_hold?' <span role="img" aria-label="On hold">'+holdIcon+'</span>':''}${ItemBadges.render(itemBadgesFor(i))?`<div class="item-badges">${ItemBadges.render(itemBadgesFor(i))}</div>`:""}</td><td class="inv-number">${i.serial_number ?? "-"}</td><td class="inv-number">${fmt(i.rap)}</td><td class="inv-number">${state.upgradeBasis==="routility_usd"?esc(displayUsd(i)):fmt(displayValue(i,state.upgradeBasis))}</td>
+      <td class="inv-number"><input class="val${dup?" dup":""}" type="text" data-asset="${esc(String(i.asset_id))}" value="${esc(PricingState.inputsFor(state.pricing,state.upgradeBasis).overrides[String(i.asset_id)] ?? i.value_typed)}"
         aria-label="${esc(i.name)} override ${esc(BASIS_LABELS[state.upgradeBasis])}" inputmode="${state.upgradeBasis==="routility_usd"?"decimal":"numeric"}" ${i.upgrade_excluded?"disabled":""}${dup?' readonly':""} oninput="overrideSync(this)"></td>
       <td><button class="btn btn-warn xbtn" aria-label="${i.upgrade_excluded?'include this copy again in upgrades':'exclude this copy from upgrades'}"
         onclick="exclItem(${i.idx})">${i.upgrade_excluded?ICONS.rotate:ICONS.x}</button></td></tr>`;
-  }).join("") || `<tr><td colspan="6">${emptyState("No items", "Your inventory is empty. Refresh to try again.", '<button class="btn btn-primary" onclick="loadInventory({force:true}).then(renderInv)">Refresh inventory</button>')}</td></tr>`;
+  }).join("") || `<tr><td colspan="6">${emptyState("No items", "", '<button class="btn btn-primary" onclick="loadInventory({force:true}).then(renderInv)">Refresh inventory</button>')}</td></tr>`;
 }
 function overrideSync(inputEl){
   const asset = inputEl.dataset.asset;
@@ -1232,8 +1370,8 @@ async function generateComboProvider(plan,scope,runToken){
     const cdata = await generationRequest("/api/combo/generate",{
       anchor_asset_id:anchor, targets, basis, generation_settings:generationSettings});
     if(!PricingState.acceptsRun(state.pricing,scope,runToken)) return {basis,cancelled:true};
-    maybeDropWarn(cdata.generation && cdata.generation.drop_detection);
-    const made=cdata.results.map(x=>({path:"downgrade", base_id:x.base_id, group_name:x.group_name, generation:x.generation,
+    maybeDropWarn(cdata.generation && cdata.generation.drop_detection,cdata.generation,"combo",scope);
+    const made=cdata.results.map(x=>({path:"downgrade", base_id:x.base_id, group_name:x.group_name, generation:x.generation||cdata.generation, review:x,
       payload:{anchor_asset_id:x.base_id, item_ids:x.item_ids, size:x.size, total_value:x.total_value}, detail:
       downgradeDetail(x)}));
     state.pricing.resultContributions=state.pricing.resultContributions.filter(x=>x.scope!==scope);
@@ -1330,7 +1468,21 @@ function generationSummary(gen){
   return s + " | item details snapshot: " + fmtTs(gen.itemdetails_fetched_at) +
     " | best-price snapshot: " + bp + " (session-cached snapshots, not live)";
 }
-function maybeDropWarn(dd){
+function renderGenerationInfo(prefix,generations){
+  const warning=$(prefix+"GenerationWarning");
+  const warnings=[...new Set(generations.filter(Boolean).filter(gen=>["failed","incomplete"].includes(gen.drop_detection?.state)).map(gen=>{
+    const dd=gen.drop_detection;
+    return `${gen.basis?(BASIS_LABELS[gen.basis]||gen.basis)+": ":""}Drop detection ${dd.state}: ${dd.reason||"Some items could not be checked."}`;
+  }))];
+  warning.textContent=warnings.join(" · ");
+  warning.hidden=!warnings.length;
+}
+function maybeDropWarn(dd,generation,prefix="combo",scope=prefix){
+  if(generation){
+    state.generationReports??={};
+    state.generationReports[scope]={prefix,generation};
+    renderGenerationInfo(prefix,Object.values(state.generationReports).filter(x=>x.prefix===prefix).map(x=>x.generation));
+  }
   if(!dd || (dd.state !== "failed" && dd.state !== "incomplete")) return;
   const what = dd.state === "incomplete"
     ? "Drop detection is incomplete this generation"
@@ -1363,18 +1515,16 @@ async function runUpgrade(fromLoad=false,basis=state.upgradeBasis){
       user_id:Number(uid), value_overrides:overrides, basis,
       generation_settings:generationSettings});
     if(!PricingState.acceptsRun(state.pricing,scope,runToken)) return;
-    maybeDropWarn(udata.generation && udata.generation.drop_detection);
+    maybeDropWarn(udata.generation && udata.generation.drop_detection,udata.generation,"upgrade",scope);
     if(!fromLoad) state.wantUpgrades=true;
     PricingState.inputsFor(state.pricing,basis).ran_upgrades=true;
-    const made = udata.results.map(x=>({path:"upgrade", group_name:x.group_name, generation:x.generation,
+    const made = udata.results.map(x=>({path:"upgrade", group_name:x.group_name, generation:x.generation||udata.generation, review:x,
       payload:{get_id:x.get_id, give_ids:x.give_ids, robux_added:x.robux_added|0}, detail:
       upgradeDetail(x)}));
     state.pricing.resultContributions=state.pricing.resultContributions.filter(x=>x.scope!==scope);
     state.pricing.resultContributions=state.pricing.resultContributions.concat(made.map(x=>({...x,scope,contributionId:`c${++contributionSeq}`})));
     state.results=PricingState.visible(state.pricing.resultContributions);
     noteUpgrade(made.length);
-    const uSum = generationSummary(udata.generation);
-    if(uSum) $("upgradeNote").textContent += "  " + uSum;
     
     if($("v3").classList.contains("active")) renderReview();
   } catch(e){ $("upgradeNote").textContent="Generation failed: "+(e.message||"Check your connection and retry."); }
@@ -1410,31 +1560,80 @@ function upgradeDetail(x){
   const money=v=>x.generation&&x.generation.unit==="usd"?PricingState.formatUsd(v):fmt(v);
   return `Give: ${countNames(x.give_names)}${(x.robux_added|0)>0?`, Robux ${x.robux_added|0}`:""} (${money(x.give_value)}) | Get: ${x.get_name} (${money(x.get_value)}) | Overpay: ${pctStr(x.overpay_pct)} | AvgDemand: ${fmt(x.avg_demand)} | Give RAP: ${fmt(x.give_rap)} | Get RAP: ${fmt(x.get_rap)}`;
 }
+function reviewInventoryIndex(){
+  const index=new Map();
+  for(const item of state.inv){
+    const id=String(item.asset_id);
+    if(!index.has(id))index.set(id,item);
+  }
+  return index;
+}
+function reviewComparison(t,inventory,format=fmt,usdFormat=PricingState.formatUsd){
+  const x=t.review, p=t.payload||{}, money=v=>v==null?"—":t.generation?.unit==="usd"?usdFormat(v):format(v);
+  if(x){
+    const down=t.path==="downgrade";
+    return {
+      give:down?x.base_name:countNames(x.give_names), giveRobux:x.robux_added|0,
+      get:down?countNames(x.item_names):x.get_name, getRobux:0,
+      value:`${money(down?x.anchor_value:x.give_value)} → ${money(down?x.total_value:x.get_value)}`,
+      rap:`${format(x.give_rap)} → ${format(x.get_rap)}`, overpay:pctStr(x.overpay_pct), demand:format(x.avg_demand)
+    };
+  }
+  const names=items=>Object.entries(items||{}).map(([id,n])=>{
+    const name=(t.reviewItems?.[id]||(inventory?inventory.get(String(id)):state.inv.find(i=>String(i.asset_id)===String(id)))||customCache[id])?.name||"ID:"+id;
+    return name+(n>1?` x ${n}`:"");
+  }).join(", ")||"—";
+  return {give:names(p.offer),giveRobux:p.offer_robux||0,get:names(p.require),getRobux:p.require_robux||0,
+    value:"—",rap:"—",overpay:"—",demand:"—"};
+}
+function robuxAmountHTML(formattedAmount){
+  return `<span class="robux-amount"><img class="robux-icon" src="/static/item-badges/robux.png" alt="Robux">${esc(formattedAmount)}</span>`;
+}
 function renderReview(){
-  
-  $("reviewList").innerHTML = state.results.map((t,i)=>`
-    <div class="trade-row">
-      <span class="tline">${i+1}.</span>
-      ${pathBadge(t.path)}
-      ${sourceIcon(t)}
-      <input class="rn" type="text" value="${esc(t.group_name)}" aria-label="Trade ${i + 1} name"
-        oninput="editResultName('${t.contributionId}',this.value)">
-      <div class="tdetail">${esc(t.detail + (t.generation ? " | " + generationSummary(t.generation) : ""))}</div>
-      ${reviewBadgeLine(t)}
-      <button class="btn btn-ghost btn-x" aria-label="Remove trade" onclick="removeResult('${t.contributionId}');renderReview()">${ICONS.x}</button>
-    </div>`).join("") || emptyState("Nothing generated yet", "Go back to the Upgrade step and generate some trades.", '<button class="btn btn-ghost" onclick="show(2)">Back to Upgrade</button>');
+  const inventory=reviewInventoryIndex();
+  const cached=formatter=>{
+    const values=new Map(),negativeZero=Symbol();
+    return value=>{
+      const key=Object.is(value,-0)?negativeZero:value;
+      if(!values.has(key))values.set(key,formatter(value));
+      return values.get(key);
+    };
+  };
+  const format=cached(fmt),usdFormat=cached(PricingState.formatUsd);
+  const side=(name,robux)=>{
+    const full=name+(robux>0?` + ${format(robux)} Robux`:"");
+    return `<td class="review-items" tabindex="0" title="${esc(full)}" aria-label="${esc(full)}">
+      <div class="review-side"><span class="review-item-text">${esc(name)}</span>${robux>0?`<span class="review-robux">+ ${robuxAmountHTML(format(robux))}</span>`:""}</div></td>`;
+  };
+  $("reviewList").innerHTML = state.results.map((t,i)=>{
+    const c=reviewComparison(t,inventory,format,usdFormat);
+    return `<tr class="trade-row">
+      <td class="tline">${i+1}</td>
+      <td><div class="review-name">${pathBadge(t.path)}${sourceIcon(t)}
+        <input class="rn" type="text" value="${esc(t.group_name)}" title="${esc(t.group_name)}" aria-label="Trade ${i + 1} name"
+          oninput="editResultName('${t.contributionId}',this.value)"></div></td>
+      ${side(c.give,c.giveRobux)}${side(c.get,c.getRobux)}
+      <td class="review-number" tabindex="0" title="${esc(c.value)}" aria-label="${esc(c.value)}">${esc(c.value)}</td><td class="review-number" tabindex="0" title="${esc(c.rap)}" aria-label="${esc(c.rap)}">${esc(c.rap)}</td>
+      <td class="review-number">${esc(c.overpay)}</td><td class="review-number">${esc(c.demand)}</td>
+      <td class="review-flags">${reviewBadgeLine(t,inventory)}</td>
+      <td><button class="btn btn-ghost btn-x" aria-label="Remove trade" onclick="removeResult('${t.contributionId}');renderReview()">${ICONS.x}</button></td>
+    </tr>`;
+  }).join("") || `<tr><td colspan="10">${emptyState("Nothing generated yet", "", '<button class="btn btn-ghost" onclick="show(2)">Back to Upgrade</button>')}</td></tr>`;
+  renderGenerationInfo("review",state.results.map(t=>t.generation));
   filterReview();
 }
 function filterReview(){
   const q = $("reviewSearch").value.trim().toLowerCase();
+  const inventory=q?reviewInventoryIndex():null;
   let shown = 0,index=0;
   for(const row of $("reviewList").children){
-    if(row.id === "reviewNoMatch") continue;
+    if(!row.classList.contains("trade-row")) continue;
+    if(!q){row.style.display="";continue;}
     const inp = row.querySelector("input.rn");
     const trade=state.results[index++],p=trade?.payload||{};
     const ids=trade?.path==="downgrade"?[p.anchor_asset_id,...(p.item_ids||[])]:trade?.path==="upgrade"?[...(p.give_ids||[]),p.get_id]:[...Object.keys(p.offer||{}),...Object.keys(p.require||{})];
     const aliases=ids.flatMap(id=>{
-      const item=state.inv.find(item=>String(item.asset_id)===String(id))||customCache[String(id)];
+      const item=inventory.get(String(id))||customCache[String(id)];
       const source=state.pricingCatalog?.[String(id)];
       const bundleAlias=!!item?.is_bundle&&String(source?.id)===String(id)&&
         String(source?.bundleId)===String(id);
@@ -1448,9 +1647,9 @@ function filterReview(){
   }
   let nm = $("reviewNoMatch");
   if(q && shown === 0){
-    if(!nm){ nm = document.createElement("div"); nm.id = "reviewNoMatch"; $("reviewList").appendChild(nm); }
-    nm.innerHTML = emptyState("No matches", 'No generated trade matches "' + q + '".',
-      '<button class="btn btn-ghost" onclick="clearReviewSearch()">Clear search</button>');
+    if(!nm){ nm = document.createElement("tr"); nm.id = "reviewNoMatch"; $("reviewList").appendChild(nm); }
+    nm.innerHTML = '<td colspan="10">'+emptyState("No matches", "",
+      '<button class="btn btn-ghost" onclick="clearReviewSearch()">Clear search</button>')+'</td>';
   }else if(nm){ nm.remove(); }
 }
 function clearReviewSearch(){ $("reviewSearch").value = ""; filterReview(); }
@@ -1463,16 +1662,16 @@ function customOwnedCount(id){
   }
   return n;
 }
-function reviewBadgeLine(trade){
+function reviewBadgeLine(trade,inventory){
   const p=trade.payload||{}; let ids=[];
   if(trade.path==="downgrade") ids=[p.anchor_asset_id,...(p.item_ids||[])];
   else if(trade.path==="upgrade") ids=[...(p.give_ids||[]),p.get_id];
   else if(trade.path==="custom") ids=[...Object.keys(p.offer||{}),...Object.keys(p.require||{})];
   const seen=new Set(), rows=[];
   for(const raw of ids){ if(raw==null) continue; const id=String(raw); if(seen.has(id)) continue; seen.add(id);
-    const item=state.inv.find(x=>String(x.asset_id)===id)||customCache[id]||{id};
+    const item=(inventory?inventory.get(id):state.inv.find(x=>String(x.asset_id)===id))||trade.reviewItems?.[id]||customCache[id]||{id};
     const badges=itemBadgesFor(item); if(!badges.length) continue;
-    rows.push(`<span class="review-item-name">${esc(item.name||("ID:"+id))}</span><span class="item-badges">${ItemBadges.render(badges)}</span>`);
+    rows.push(`<span class="review-flag-item" tabindex="0" title="${esc(item.name||("ID:"+id))}" aria-label="${esc(item.name||("ID:"+id))}"><span class="review-item-name">${esc(item.name||("ID:"+id))}</span><span class="item-badges">${ItemBadges.render(badges)}</span></span>`);
   }
   return rows.length?`<div class="review-item-badges" aria-label="Flagged items">${rows.join("")}</div>`:"";
 }
@@ -1535,17 +1734,17 @@ function customSlotHTML(id, side, idx){
   const imgTag = c.image_url
     ? '<img src="'+esc(img(c.image_url))+'" alt="" onerror="this.classList.add(\'imgfail\')">'
     : '<span style="color:var(--muted);font-size:20px">?</span>';
-  return '<div class="slot" role="button" tabindex="0" aria-label="Remove '+esc(c.name || ("ID:"+id))+'" title="'+esc(c.name || ("ID:"+id))+'" onclick="customRemove(\''+side+'\','+idx+')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();this.click();}"><div class="slot-art">'+imgTag+'<span class="slot-remove" aria-hidden="true">−</span></div>'+(badges?'<div class="item-badges">'+badges+'</div>':'')+(held?'<div class="item-badge-status">'+holdIcon+held+' on hold</div>':'')+'</div>';
+  return '<div class="slot" role="button" tabindex="0" aria-label="Remove '+esc(c.name || ("ID:"+id))+'" title="'+esc(c.name || ("ID:"+id))+'" onclick="customRemove(\''+side+'\','+idx+')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();this.click();}"><div class="slot-art">'+imgTag+(badges?'<div class="badge-overlay top-left'+(held?' with-hold':'')+'">'+badges+'</div>':'')+(held?'<div class="cbadge hold" aria-label="On Hold: Roblox holds limiteds for 2 days after a trade and 7 days after a catalog buy." title="On Hold: Roblox holds limiteds for 2 days after a trade and 7 days after a catalog buy.">'+held+'x'+holdIcon+'</div>':'')+'<span class="slot-remove" aria-hidden="true">−</span></div></div>';
 }
 function customTotals(list, robux=0){
   let v = 0, r = 0;
   for(const id of list){ if(id == null) continue; const c = customEntry(id); v += Math.max(0, c.value||0); r += Math.max(0, c.rap||0); }
   const rob = Number(robux) || 0;
-  return "Value " + fmt(v) + " · RAP " + fmt(r) + (rob > 0 ? " + " + fmt(rob) + " R$" : "");
+  return "Value " + fmt(v) + " · RAP " + fmt(r) + (rob > 0 ? " + " + robuxAmountHTML(fmt(rob)) : "");
 }
 function renderCustomTotals(){
-  $("cOfferTotals").textContent = customTotals(customOffer, $("cRobux").value);
-  $("cReqTotals").textContent = customTotals(customReq, $("cReqRobux").value);
+  $("cOfferTotals").innerHTML = customTotals(customOffer, $("cRobux").value);
+  $("cReqTotals").innerHTML = customTotals(customReq, $("cReqRobux").value);
 }
 function customOfferRap(){
   let r = 0;
@@ -1676,6 +1875,8 @@ async function clearTrades(){
   for(const basis of PRICING_BASES){const inputs=PricingState.inputsFor(state.pricing,basis);inputs.selected=[];inputs.ran_upgrades=false;}
   state.results = [];
   state.wantUpgrades = false;
+  state.generationReports={};
+  renderGenerationInfo("combo",[]);renderGenerationInfo("upgrade",[]);
   
   pendingAsset = null;
   $("targetModal").classList.remove("open");
@@ -1697,6 +1898,11 @@ async function clearReviewSource(source){
   PricingState.invalidateSource(state.pricing,source);
   if(source!=="custom"){const inputs=PricingState.inputsFor(state.pricing,source);inputs.selected=[];inputs.ran_upgrades=false;}
   state.results=PricingState.visible(remaining);
+  for(const [scope,report] of Object.entries(state.generationReports||{})){
+    if(report.generation.basis===source) delete state.generationReports[scope];
+  }
+  for(const prefix of ["combo","upgrade"])
+    renderGenerationInfo(prefix,Object.values(state.generationReports||{}).filter(x=>x.prefix===prefix).map(x=>x.generation));
   syncComboSelection();
   renderReview(); renderCards();
 }
@@ -1730,6 +1936,10 @@ function saveCustomTrade(){
   const oR = Number(offR) || 0, rR = Number(reqR) || 0;
   const custom={path:"custom", group_name:name,
     payload:{offer, require, offer_robux:oR, require_robux:rR},
+    reviewItems:Object.fromEntries([...new Set([...offItems,...reqItems])].map(id=>{
+      const item=customCache[id]||state.inv.find(x=>String(x.asset_id)===String(id))||customEntry(id);
+      return [String(id),{name:item.name,badges:itemBadgesFor(item)}];
+    })),
     detail:`custom | offer ${offItems.join(",")} | require ${reqItems.join(",")} | robux ${oR}` + (rR ? ` | req robux ${rR}` : ""),
     scope:"custom", contributionId:`c${++contributionSeq}`};
   state.pricing.resultContributions.push(custom); state.results=PricingState.visible(state.pricing.resultContributions);
@@ -1797,26 +2007,22 @@ function setSendView(v){
 let usersPreviewCache = null;
 async function loadUsersPreview(force=false){
   if(usersPreviewCache && !force){ renderUsersPreview(usersPreviewCache); return; }
-  setSendStatus("loading users preview…", "");
-  let r;
-  try { r = await fetch("/api/users/preview"); }
-  catch(e){
-    setSendStatus("network error: "+e.message, "err");
-    $("usersView").innerHTML = emptyState("Could not reach the preview",
-      "The local server did not answer. Check it is still running, then try again.");
-    return;
-  }
-  const j = await r.json().catch(()=>({}));
-  if(!r.ok || !j.preview || !j.preview.length){
-    const msg = j.error || "no preview available";
-    setSendStatus(msg, j.error ? "err" : "");
-    $("usersView").innerHTML = emptyState("No users to show yet",
-      "The priority list appears after a send run builds it. This read-only view sends no additional trades and shows the first 100 users.");
+  setSendStatus("Loading users…", "");
+  let j;
+  try {
+    const r = await fetch("/api/users/preview");
+    j = await r.json();
+    const noPreview = r.status === 400 && Array.isArray(j.preview) && !j.preview.length;
+    if((!r.ok && !noPreview) || !Array.isArray(j.preview)) throw new Error(j.error || "");
+  } catch {
     usersPreviewCache = null;
+    setSendStatus("", "");
+    $("usersView").innerHTML = emptyState("Could not load users", "",
+      '<button class="btn btn-ghost" onclick="loadUsersPreview(true)">Retry</button>');
     return;
   }
   if(j.item_badges) state.itemBadgeMap=j.item_badges;
-  usersPreviewCache = j;
+  usersPreviewCache = j.preview.length ? j : null;
   renderUsersPreview(j);
 }
 function setSendStatus(text, cls){
@@ -1858,9 +2064,11 @@ function renderUsersPreview(j){
         `<b style="color:${p==null?"var(--muted)":p>=0?"var(--sent)":"var(--fail)"}">${p==null?"unavailable":p>=0?"+"+esc(fmtNum(p)):esc(fmtNum(p))} for me</b></div>`:"")+
       `</div></div>`);
   }
-  $("usersView").innerHTML = out.join("") || emptyState("No users to show yet",
-    "The priority list appears after a send run builds it. This read-only view sends no additional trades and shows the first 100 users.");
-  setSendStatus(`${j.preview.length} priority users`, "ok");
+  $("usersView").innerHTML = out.join("") || emptyState("No users yet", "");
+  const count = j.preview.length;
+  const label = `${count} priority ${count === 1 ? "user" : "users"}`;
+  const status = j.preview_truncated ? `Showing first ${label}` : label;
+  setSendStatus(count ? status : "", count ? "ok" : "");
 }
 function uitemsHtml(items, robux,basis){
   const bits = (items||[]).map(i=>{
@@ -1868,7 +2076,7 @@ function uitemsHtml(items, robux,basis){
     const v = basis==="routility_usd"?"":` <span class="muted">· ${esc(fmtNum(value))}</span>`;
      return `<span class="uitem">${i.image?`<img src="${esc(img(i.image))}" alt="" onerror="this.remove();">`:""}<span>${i.qty>1?`<b>${i.qty}×</b> `:""}${esc(i.name)}</span>${v}${ItemBadges.render(itemBadgesFor(i))?`<span class="item-badges">${ItemBadges.render(itemBadgesFor(i))}</span>`:""}</span>`;
   }).join("") || '<span class="muted">—</span>';
-  return robux ? bits + `<span class="uitem"><b><img class="robux-icon" src="/static/item-badges/robux.png" alt=""> ${esc(fmtNum(robux))} R$</b></span>` : bits;
+  return robux ? bits + `<span class="uitem"><b>${robuxAmountHTML(fmt(robux))}</b></span>` : bits;
 }
 const ST_LABEL = {queued:"Queued", sending:"Sending…", retry:"Retrying", sent:"Sent ✓",
                   dryrun:"[DRY] would send", skipped:"Skipped", failed:"Failed", dim:"Not sent"};
@@ -1899,10 +2107,11 @@ function queueOfferSummary(entries){
 }
 function renderQueue(){
   $("queueCount").textContent=`Queued trades (${state.queue.length})`;
-  const side=counts=>counts.map(([id,qty])=>`${qty}× ${state.inv.find(i=>String(i.asset_id)===id)?.name||"ID:"+id}`).join(", ");
+  const side=(counts,robux)=>esc(counts.map(([id,qty])=>`${qty}× ${state.inv.find(i=>String(i.asset_id)===id)?.name||"ID:"+id}`).join(", "))
+    +(robux ? ` + ${robuxAmountHTML(fmt(robux))}` : "");
   $("queueList").innerHTML=state.queue.map((t,index)=>{
     const [offer,ro,request,rr]=JSON.parse(PricingState.recipeKey(t));
-    return `<div class="trade-row"><span>${esc(t.group_name||"Trade "+(index+1))}</span><span>${esc(side(offer)+(ro?` + ${ro} R$`:"")+" → "+side(request)+(rr?` + ${rr} R$`:""))}</span><button class="btn btn-ghost" onclick="removeQueuedRecipe(${index})" aria-label="Remove queued trade ${index+1}">Remove</button></div>`;
+    return `<div class="trade-row"><span>${esc(t.group_name||"Trade "+(index+1))}</span><span>${side(offer,ro)} → ${side(request,rr)}</span><button class="btn btn-ghost" onclick="removeQueuedRecipe(${index})" aria-label="Remove queued trade ${index+1}">Remove</button></div>`;
   }).join("")||'<p class="hint">No queued trades.</p>';
 }
 async function removeQueuedRecipe(index){
@@ -1916,6 +2125,14 @@ async function removeQueuedRecipe(index){
   }catch(e){toast("Queue changed or could not be updated. Refresh and try again.");await refreshQueue();}
 }
 async function startSend(){
+  if(sendStarting||sendRunning)return;
+  if(!recipientConfigReady){await syncQuickSettings();if(!recipientConfigReady){setSendStatus("Could not load recipient exclusions. Retry before starting.","err");return;}}
+  if(sendStarting||sendRunning)return;
+  sendStarting=true;
+  $("startBtn").disabled=true;
+  lockRecipientControl();
+  try{
+  if(!await recipientSavePromise||recipientSaveFailed){setSendStatus("Could not save recipient exclusions. Choose again before starting.","err");return;}
   if(!await refreshQueue()){setSendStatus("Could not refresh the queued trades. Retry before sending.","err");return;}
   renderQueue();
   await pushCapCfg();
@@ -1929,9 +2146,17 @@ async function startSend(){
   const r = await fetch("/api/send/start",{method:"POST",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({dry_run: dry})});
   if(!r.ok){ setSendStatus("Start failed: "+((await r.json()).error||"unknown error"), "err"); }
+  else sendRunning=true;
   // poll regardless: a 409 "already running" still needs a live view (reload adoption)
   if(!state.pollTimer) state.pollTimer = setInterval(pollSend, 1000);
-  pollSend();
+  await pollSend();
+  }catch(e){
+    setSendStatus("Could not confirm sender status. Refresh before starting again.","err");
+  }finally{
+    sendStarting=false;
+    $("startBtn").disabled=sendRunning;
+    lockRecipientControl();
+  }
 }
 async function clearSentTrades(){
   if(!(await askOk("Delete sent_trades.json? Clears the trade history used for session dedup.", "Delete"))) return;
@@ -1962,7 +2187,9 @@ async function jumpToLog(i){
 }
 async function pollSend(){
   const s = await (await fetch("/api/send/status")).json();
-  $("startBtn").disabled = !!s.running;
+  sendRunning=!!s.running;
+  lockRecipientControl();
+  $("startBtn").disabled = !!s.running||sendStarting;
   $("stopBtn").disabled = !s.running;
   if(!s.running){ const b=$("stopBtn"); if(b.textContent!=="Stop") b.textContent="Stop"; }
   setSendStatus(
@@ -2008,7 +2235,7 @@ async function renderJobs(){
     ? (j.summary || "Finished")
     : (j.cells.length
         ? `${phaseBase} · sent ${j.sent??0} trades · ${j.cells.length} candidate users`
-        : (phaseBase || "idle"));
+        : phaseBase);
   const grid = $("cellsGrid");
   if(!j.cells.length && !done && j.phase!=="idle"){
     if(state.jobsSig){ state.jobsSig = null; grid.innerHTML = ""; }
@@ -2289,10 +2516,13 @@ async function confirmSaveModal(){
   closeSaveModal();
   if(saveMode === "rename") openLoadModal();
 }
+let loadReturnFocus = null;
 async function openLoadModal(){
+  if(!$("loadOverlay").classList.contains("open")) loadReturnFocus = document.activeElement;
   $("loadMsg").textContent = "Loading…";
   $("saveSel").innerHTML = "<option value=''>…</option>";
   $("loadOverlay").classList.add("open");
+  $("saveSel").focus();
   try {
     const r = await fetch("/api/saves");
     const saves = ((await r.json()).saves || [])
@@ -2344,7 +2574,11 @@ function appConfirm(msg, buttons){
 const askOk = (msg, okLabel="OK") =>
   appConfirm(msg, [{label:"Cancel", value:false},{label:okLabel, value:true, cls:"btn-ok"}]);
 
-function closeLoadModal(){ $("loadOverlay").classList.remove("open"); }
+function closeLoadModal(){
+  $("loadOverlay").classList.remove("open");
+  loadReturnFocus?.focus();
+  loadReturnFocus = null;
+}
 function renameSave(){ const n = $("saveSel").value; if(n) openSaveModal("rename", n); }
 async function deleteSave(){
   const name = $("saveSel").value;
@@ -2468,6 +2702,10 @@ async function clearUpgrades(){
   for(const basis of PRICING_BASES){PricingState.invalidateRun(state.pricing,`upgrade:${basis}`);PricingState.inputsFor(state.pricing,basis).ran_upgrades=false;}
   state.results=PricingState.visible(state.pricing.resultContributions);
   $("upgradeNote").textContent = "Upgrade trades cleared.";
+  for(const [scope,report] of Object.entries(state.generationReports||{})){
+    if(report.prefix==="upgrade") delete state.generationReports[scope];
+  }
+  renderGenerationInfo("upgrade",[]);
   
   if($("v3").classList.contains("active")) renderReview();
 }

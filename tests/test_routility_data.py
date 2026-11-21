@@ -3,8 +3,9 @@ import tempfile
 import unittest
 from decimal import Decimal
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 import requests
+import threading
 
 from core import config
 from core import pricing
@@ -20,6 +21,19 @@ class RoutilityTestCase(unittest.TestCase):
         self.override = root / "allowlist.json"
         self.session = Mock()
         self.now = [100.0]
+        from core import routility_http, rate_limits
+        routility_http._starts.clear()
+        rate_limits._deadlines.pop(routility_http._SCOPE, None)
+        self.addCleanup(routility_http._starts.clear)
+        self.addCleanup(lambda: rate_limits._deadlines.pop(routility_http._SCOPE, None))
+        self.transport_now = 0.0
+        def advance(seconds):
+            self.transport_now += seconds
+        for name, fn in (("time.monotonic", lambda: self.transport_now),
+                         ("time.sleep", advance)):
+            p = patch(name, fn)
+            p.start()
+            self.addCleanup(p.stop)
 
     def service(self):
         return RoutilityData(session=self.session, clock=lambda: self.now[0])
@@ -38,6 +52,34 @@ class PricingConfigDefaultsTests(unittest.TestCase):
 
 
 class RoutilityCatalogTests(RoutilityTestCase):
+    def test_stop_cancels_wait_for_another_catalog_refresh(self):
+        service=self.service()
+        stop=threading.Event()
+        entered=threading.Event()
+        finished=threading.Event()
+        results=[]
+        def worker():
+            entered.set()
+            try:
+                service.catalog(stop_check=stop.is_set)
+                results.append("returned")
+            except RuntimeError:
+                results.append("stopped")
+            finally:
+                finished.set()
+        service._cache_lock.acquire()
+        thread=threading.Thread(target=worker)
+        thread.start()
+        try:
+            self.assertTrue(entered.wait(1))
+            stop.set()
+            self.assertTrue(finished.wait(.5),"Stop is blocked behind another refresh")
+        finally:
+            service._cache_lock.release()
+            thread.join(2)
+        self.assertEqual(results,["stopped"])
+        self.session.get.assert_not_called()
+
     def response(self, body, status=200, url="https://routility.io/api/public/items"):
         response = Mock()
         response.status_code = status
@@ -101,7 +143,9 @@ class RoutilityCatalogTests(RoutilityTestCase):
         self.assertEqual(self.override.read_bytes(), override_bytes)
         self.session.get.assert_called_once_with(
             "https://routility.io/api/public/items", timeout=(5, 20),
-            allow_redirects=False)
+            allow_redirects=False, params=None,
+            headers={"User-Agent": "UnifiedTradeBot/1.0", "Cookie": "", "Authorization": None},
+            auth=())
 
     def test_catalog_snapshots_do_not_expose_mutable_cache(self):
         self.session.get.return_value = self.response(
@@ -127,7 +171,7 @@ class RoutilityCatalogTests(RoutilityTestCase):
         self.assertTrue(stale["items"]["1"]["projected"])
         with self.assertRaisesRegex(RuntimeError, "catalog unavailable"):
             data.catalog(for_generation=True)
-        self.assertEqual(self.session.get.call_count, 3)
+        self.assertEqual(self.session.get.call_count, 7)
         self.assertTrue(all(call.args[0] == "https://routility.io/api/public/items"
                             for call in self.session.get.call_args_list))
         self.now[0] = 401

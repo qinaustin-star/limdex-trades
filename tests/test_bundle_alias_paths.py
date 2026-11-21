@@ -62,9 +62,12 @@ class BundleAliasPathTests(unittest.TestCase):
         from pathlib import Path
         source = (Path(__file__).resolve().parents[1] /
                   "webui/templates/index.html").read_text(encoding="utf-8")
-        function = re.search(r"function filterReview\(\)\{.*?\n\}", source, re.S).group(0)
+        function = re.search(r"(?m)^function esc\(.*$", source).group(0) + "\n"
+        function += re.search(r"function reviewInventoryIndex\(\)\{.*?\n\}", source, re.S).group(0) + "\n"
+        function += re.search(r"function filterReview\(\)\{.*?\n\}", source, re.S).group(0)
         script = r"""
-const row={id:"row",textContent:"Fixture",querySelector:()=>null,style:{}};
+const row={id:"row",textContent:"Fixture",querySelector:()=>null,style:{},
+ classList:{contains:c=>c==="trade-row"}};
 const elements={reviewSearch:{value:"osf"},reviewList:{children:[row]},
   reviewNoMatch:{style:{},remove(){}},reviewCount:{}};
 const $=id=>elements[id],emptyState=()=>"";

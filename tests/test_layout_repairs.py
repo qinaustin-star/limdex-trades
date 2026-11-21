@@ -1,0 +1,162 @@
+"""Offline real-browser regressions for the user's queued screenshot feedback."""
+import os
+from pathlib import Path
+import unittest
+from tests import test_compact_review as review
+
+
+class LayoutRepairsTests(unittest.TestCase):
+    setUpClass = classmethod(review.CompactReviewTests.setUpClass.__func__)
+    tearDownClass = classmethod(review.CompactReviewTests.tearDownClass.__func__)
+    def setUp(self):
+        review.CompactReviewTests.setUp(self)
+        self.page.emulate_media(reduced_motion="reduce")
+    tearDown = review.CompactReviewTests.tearDown
+    generate = review.CompactReviewTests.generate
+    generate_mixed = review.CompactReviewTests.generate_mixed
+
+    def long_inventory(self):
+        self.page.evaluate("""()=>{
+          const original=state.inv[0];
+          state.inv=Array.from({length:42},(_,n)=>({...original,asset_id:String(10000+n),
+            ccid:'layout-'+n,idx:n,name:'Long fixture item '+n,is_on_hold:false}));
+          state.gate=state.inv;renderCards();renderGrid('sendStrip');
+        }""")
+
+    def test_compact_inventory_cards_match_in_downgrade_and_send(self):
+        width, height = 1247, 787
+        self.page.set_viewport_size({"width": width, "height": height})
+        self.long_inventory()
+        bodies = []
+        for step, grid_id in ((1, "#downCards"), (4, "#sendStrip")):
+            self.page.evaluate("n => show(n)", step)
+            grid = self.page.locator(grid_id)
+            columns = grid.evaluate("el => getComputedStyle(el).gridTemplateColumns.split(' ').length")
+            self.assertGreaterEqual(columns, 8)
+            self.assertTrue(grid.evaluate("el => el.scrollHeight > el.clientHeight"))
+            self.assertGreaterEqual(grid.evaluate("""el => {
+                const viewport = el.getBoundingClientRect();
+                return [...el.querySelectorAll('.card')].filter(card => {
+                    const bounds = card.getBoundingClientRect();
+                    return bounds.top >= viewport.top && bounds.bottom <= viewport.bottom;
+                }).length;
+            }"""), 16)
+            art = grid.locator(".cimg").first.bounding_box()
+            self.assertGreater(art["width"], 120)
+            self.assertGreater(art["height"], 85)
+            bodies.append(grid.locator(".card .cbody").first.inner_html())
+        self.assertEqual(*bodies)
+        self.page.evaluate("show(1)")
+        button=self.page.locator("#v1").get_by_role("button",name="Next",exact=True)
+        self.assertLessEqual(button.bounding_box()["y"]+button.bounding_box()["height"],height)
+        self.page.locator("#downCards").evaluate("e=>e.scrollTop=e.scrollHeight")
+        button.click()
+        self.assertTrue(self.page.locator("#v2").is_visible())
+        table = self.page.locator("table.inv")
+        for column in (1, 2, 3, 4):
+            header = table.locator("th").nth(column)
+            cell = table.locator("tbody tr").first.locator("td").nth(column)
+            for element in (header, cell):
+                self.assertEqual(element.evaluate("el => getComputedStyle(el).textAlign"), "right")
+
+    def test_review_fits_desktop_and_uses_height_with_readable_compact_names(self):
+        self.generate_mixed()
+        self.page.evaluate("""()=>{
+          const rows=state.results;
+          state.results=Array.from({length:70},(_,n)=>({...rows[n%3],contributionId:'layout-'+n}));
+          renderReview();
+        }""")
+        for width,height in ((1198,693),(1253,803),(1440,960)):
+            self.page.set_viewport_size({"width":width,"height":height})
+            pane=self.page.locator("#reviewScroll")
+            self.assertTrue(pane.evaluate("e=>e.scrollWidth<=e.clientWidth+1"),width)
+            self.assertGreater(pane.bounding_box()["height"],height*.65)
+            row=self.page.locator("#reviewList .trade-row").first
+            self.assertLessEqual(row.bounding_box()["height"],48)
+            icon=row.locator(".source-icon").bounding_box()
+            name=row.locator("input.rn").bounding_box()
+            self.assertGreaterEqual(name["x"]-icon["x"]-icon["width"],8)
+            text=row.locator(".review-item-text").first
+            self.assertGreater(text.bounding_box()["height"],20)
+            button=self.page.get_by_role("button",name="Queue trades →",exact=True)
+            self.assertLessEqual(button.bounding_box()["y"]+button.bounding_box()["height"],height)
+
+    def test_send_uses_free_space_and_separates_controls_without_redundant_copy(self):
+        self.page.set_viewport_size({"width":1253,"height":803})
+        self.long_inventory()
+        self.page.evaluate("async()=>{show(4);await pollSend();}")
+        self.assertGreater(self.page.locator("#sendStrip").bounding_box()["height"],400)
+        self.assertEqual(self.page.locator("#v4").get_by_role("link",name="Data from RoUtility").count(),0)
+        self.assertNotIn("Queued trades",self.page.locator("#v4").inner_text())
+        self.assertFalse(self.page.locator("#jobPhase").is_visible())
+        export=self.page.get_by_role("button",name="Export drops/excluded").bounding_box()
+        start=self.page.locator("#startBtn").bounding_box()
+        self.assertLess(export["y"],start["y"])
+        history=self.page.locator("label").filter(has=self.page.locator("#capFromFile")).bounding_box()
+        richest=self.page.locator(".recipient-control").bounding_box()
+        self.assertGreaterEqual(richest["x"]-history["x"]-history["width"],20)
+        self.page.get_by_role("button",name="Settings",exact=True).click()
+        self.page.locator("#settingsOverlay").wait_for(state="visible")
+        self.assertTrue(self.page.locator("#settingsOverlay").get_by_role(
+            "link",name="Data from RoUtility").is_visible())
+        for theme in ("dark","light"):
+            self.page.evaluate("t=>document.documentElement.dataset.theme=t",theme)
+            contrast=self.page.locator("#settingsOverlay").get_by_role(
+                "link",name="Data from RoUtility").evaluate(r"""e=>{
+              const lum=c=>c.match(/[\d.]+/g).slice(0,3).map(n=>{
+                n=Number(n)/255;return n<=.04045?n/12.92:((n+.055)/1.055)**2.4;
+              }).reduce((a,n,i)=>a+n*[.2126,.7152,.0722][i],0);
+              const fg=lum(getComputedStyle(e).color),bg=lum(getComputedStyle(e.closest('.modal')).backgroundColor);
+              return (Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05);
+            }""")
+            self.assertGreaterEqual(contrast,4.5,theme)
+
+    def test_small_window_keeps_active_progress_and_log_footer_reachable(self):
+        self.page.set_viewport_size({"width":375,"height":600})
+        self.long_inventory()
+        jobs={"phase":"sending","summary":"Sending trades","sent":1,"cells":[{
+            "user_id":n,"username":"Synthetic "+str(n),"state":"active","oldest_days":5,
+            "trades":[{"status":"queued","name":"Synthetic trade","desc":"Synthetic items"}]}
+            for n in range(10)]}
+        self.page.route("**/api/send/jobs",lambda r:r.fulfill(json=jobs))
+        self.page.route("**/api/log?*",lambda r:r.fulfill(json={"lines":["Synthetic log"],"start":0}))
+        self.page.evaluate("async()=>{show(4);await renderJobs();}")
+        self.assertGreaterEqual(self.page.locator("#cardsView").bounding_box()["height"],72)
+        self.page.evaluate("async()=>{setSendView('log');await pollSend();}")
+        restart=self.page.locator("#v4 .nav button")
+        if restart.bounding_box()["y"]+restart.bounding_box()["height"]>600:
+            self.assertIn(self.page.evaluate("getComputedStyle(document.documentElement).overflowY"),
+                          ("auto","scroll"))
+            self.page.mouse.wheel(0,2000)
+            self.page.evaluate("async()=>await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
+        self.assertLessEqual(restart.bounding_box()["y"]+restart.bounding_box()["height"],600)
+
+    def test_active_setup_progress_is_not_removed_with_idle_filler(self):
+        self.page.route("**/api/send/jobs",lambda r:r.fulfill(json={
+            "phase":"setup","summary":"Waiting for provider cooldown","cells":[]}))
+        self.page.evaluate("async()=>{show(4);await renderJobs();}")
+        self.assertTrue(self.page.locator("#jobPhase").is_visible())
+        self.assertIn("Waiting for provider cooldown",self.page.locator("#jobPhase").inner_text())
+
+    def test_batched_viewports_themes_and_keyboard_actions(self):
+        self.generate_mixed()
+        self.long_inventory()
+        for width,height in ((1282,823),(1198,693),(1253,803),(375,812)):
+            for theme in ("dark","light"):
+                self.page.set_viewport_size({"width":width,"height":height})
+                self.page.evaluate("t=>document.documentElement.dataset.theme=t",theme)
+                for step in (1,3,4):
+                    self.page.evaluate("n=>show(n)",step)
+                    self.assertTrue(self.page.evaluate(
+                        "document.documentElement.scrollWidth<=innerWidth"),(width,step))
+                    if os.getenv("LAYOUT_SCREENSHOTS"):
+                        dest=Path(os.environ["LAYOUT_SCREENSHOTS"])
+                        dest.mkdir(exist_ok=True)
+                        self.page.screenshot(path=str(dest/f"{width}-{height}-{theme}-step{step}.png"))
+        self.page.evaluate("show(3)")
+        name=self.page.locator("#reviewList input.rn").first
+        name.focus()
+        name.fill("Keyboard edited")
+        self.assertEqual(self.page.evaluate("state.results[0].group_name"),"Keyboard edited")
+        self.page.locator("#reviewSearch").fill("Keyboard edited")
+        self.assertEqual(self.page.locator("#reviewList .trade-row:visible").count(),1)

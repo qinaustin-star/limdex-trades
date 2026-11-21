@@ -275,7 +275,7 @@ function noteUpgrade(){}function generationSummary(){return ''}function upgradeD
 """)
 
     def test_review_search_finds_item_aliases_by_payload_id_for_each_trade_shape(self):
-        self.js(["filterReview"], r"""
+        self.js(["reviewInventoryIndex", "filterReview"], r"""
 state.pricingCatalog={'202':{acr:'XYZ'}};
 state.results=[
  {path:'downgrade',payload:{anchor_asset_id:101,item_ids:[202,202]}},
@@ -284,7 +284,8 @@ state.results=[
 ];
 $('reviewSearch').value='xyz';
 $('reviewNoMatch').remove=()=>{};
-const rows=state.results.map(()=>({textContent:'Canonical item names',style:{},querySelector:()=>null}));
+const rows=state.results.map(()=>({textContent:'Canonical item names',style:{},
+ classList:{contains:c=>c==='trade-row'},querySelector:()=>null}));
 $('reviewList').children=rows;filterReview();
 assert.deepEqual(rows.map(row=>row.style.display),['','','']);
 assert.deepEqual(state.results[0].payload.item_ids,[202,202]);
@@ -489,7 +490,7 @@ async function runUpgrade(fromLoad,basis){regenerated.push([basis,state.pricing.
 """)
 
     def test_clear_source_cancels_inflight_empty_results_and_only_its_selection(self):
-        self.js(["clearReviewSource", "syncComboSelection"], r"""
+        self.js(["clearReviewSource", "syncComboSelection", "renderGenerationInfo", "generationSummary", "esc"], r"""
 state.inv=[{asset_id:'101',selected:true}];state.pricing.inputs.rolimons_value.selected=['101'];
 state.pricing.inputs.routility_value.selected=['101'];
 const token=PricingState.beginRun(state.pricing,'downgrade:101:rolimons_value');

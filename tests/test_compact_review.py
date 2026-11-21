@@ -1,0 +1,241 @@
+"""Offline UI checks: single-line trade comparisons and disclosed diagnostics."""
+import os
+import unittest
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import sync_playwright
+from tests.offline_badge_ui import app
+
+
+GENERATION = {
+    "basis": "rolimons_value", "unit": "value", "itemdetails_fetched_at": 100,
+    "drop_detection": {"state": "applied", "checked_count": 137,
+                       "eligible_count": 137, "best_prices_fetched_at": 200},
+}
+UPGRADE = {
+    "group_name": "Long upgrade comparison", "give_ids": [101, 101], "get_id": 202,
+    "give_names": ["An exceptionally long <fixture> item", "An exceptionally long <fixture> item"],
+    "get_name": "Rare only", "give_value": 20000, "get_value": 21000,
+    "give_rap": 18500, "get_rap": 19200, "overpay_pct": .05,
+    "avg_demand": 3.2, "robux_added": 100, "generation": GENERATION,
+}
+DOWNGRADE = {
+    "base_id": 202, "group_name": "USD downgrade", "item_ids": [101, 101], "size": 2,
+    "base_name": "Rare only", "item_names": ["Fixture", "Fixture"],
+    "anchor_value": "1.25", "total_value": "1.50", "give_rap": 400,
+    "get_rap": 500, "overpay_pct": .2, "avg_demand": 2,
+    "generation": {**GENERATION, "basis": "routility_usd", "unit": "usd"},
+}
+
+
+class CompactReviewTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.playwright = sync_playwright().start()
+        cls.browser = cls.playwright.chromium.launch()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.playwright.stop()
+
+    def setUp(self):
+        self.client = app.test_client()
+        self.page = self.browser.new_page(viewport={"width": 1440, "height": 960})
+        self.page.set_default_timeout(4000)
+        self.generation = GENERATION
+        self.queued = []
+
+        def serve(route):
+            url = urlsplit(route.request.url)
+            if url.hostname != "review.test":
+                route.abort()
+            elif url.path == "/api/upgrade/generate":
+                route.fulfill(json={"results": [{**UPGRADE, "generation": self.generation}],
+                                    "generation": self.generation})
+            elif url.path == "/api/combo/generate":
+                route.fulfill(json={"results": [DOWNGRADE], "generation": DOWNGRADE["generation"]})
+            elif url.path == "/api/queue" and route.request.method == "POST":
+                self.queued = route.request.post_data_json["contributions"]
+                route.fulfill(json={"contributions": self.queued, "queue": [], "revision": 1})
+            else:
+                response = self.client.open(
+                    url.path + ("?" + url.query if url.query else ""),
+                    method=route.request.method, data=route.request.post_data,
+                    content_type=route.request.headers.get("content-type"))
+                route.fulfill(status=response.status_code, body=response.data,
+                              content_type=response.content_type)
+                response.close()
+
+        self.page.route("**/*", serve)
+        self.page.goto("http://review.test/")
+        self.page.evaluate("""async () => {
+          state.userId=77;await loadInventory({force:true});
+          $('upRobux').value='100';$('upRobuxGroup').value='100';
+        }""")
+
+    def tearDown(self):
+        self.page.close()
+
+    def generate(self):
+        self.page.evaluate("async () => {await runUpgrade();show(3);}")
+
+    def generate_mixed(self):
+        self.generate()
+        self.page.evaluate("""async () => {
+          const scope='downgrade:202:routility_usd';
+          await generateComboProvider({anchor:'202',basis:'routility_usd',targets:{2:'1.50'},
+            generationSettings:{}},scope,PricingState.beginRun(state.pricing,scope));
+          customCache['202']={id:'202',name:'Rare only',value:500,rap:400};
+          customOffer=['101'];customReq=['202'];$('cName').value='Custom <fixture>';
+          $('cRobux').value='50';$('cReqRobux').value='25';renderCustomTotals();saveCustomTrade();show(3);
+        }""")
+
+    def test_numeric_review_headers_share_body_alignment(self):
+        self.generate_mixed()
+        for width in (1440, 375):
+            for theme in ("dark", "light"):
+                self.page.set_viewport_size({"width": width, "height": 960})
+                self.page.evaluate("t => document.documentElement.dataset.theme=t", theme)
+                for scroll in (0, 10000):
+                    self.page.locator("#reviewScroll").evaluate("(el,x) => el.scrollLeft=x", scroll)
+                    for column in (0, 4, 5, 6, 7):
+                        header = self.page.locator("#reviewTable th").nth(column)
+                        right_edge = """el => {
+                            const r=document.createRange();
+                            r.selectNodeContents(el);
+                            return r.getBoundingClientRect().right;
+                        }"""
+                        self.assertEqual(header.evaluate("el => getComputedStyle(el).textAlign"), "right")
+                        for row in self.page.locator("#reviewList .trade-row").all():
+                            cell = row.locator("td").nth(column)
+                            self.assertEqual(cell.evaluate("el => getComputedStyle(el).textAlign"), "right")
+                            self.assertAlmostEqual(header.evaluate(right_edge), cell.evaluate(right_edge), delta=1)
+                    for column in (1, 2, 3, 8):
+                        header = self.page.locator("#reviewTable th").nth(column)
+                        self.assertEqual(header.evaluate("el => getComputedStyle(el).textAlign"), "left")
+                        for row in self.page.locator("#reviewList .trade-row").all():
+                            self.assertIn(row.locator("td").nth(column).evaluate(
+                                "el => getComputedStyle(el).textAlign"), ("left", "start"))
+
+    def test_success_has_no_generation_details_but_retains_provenance(self):
+        self.generate()
+        self.assertEqual(self.page.locator("#upgradeNote").inner_text(), "Generated 1 upgrade trade.")
+        for prefix in ("upgrade", "review"):
+            details = self.page.locator(f"#{prefix}GenerationDetails")
+            self.assertFalse(details.is_visible())
+            self.assertNotIn("snapshot", self.page.locator("#reviewList").inner_text())
+        self.assertEqual(self.page.get_by_text("Generation details",exact=True).count(),0)
+        self.assertEqual(self.page.evaluate(
+            "state.results[0].generation.drop_detection.checked_count"),137)
+
+    def test_comparisons_stay_one_row_and_support_search_rename_remove_and_queue(self):
+        self.generate_mixed()
+        rows = self.page.locator("#reviewList .trade-row")
+        self.assertEqual(rows.count(), 3)
+        headers = self.page.locator("#reviewTable th").all_text_contents()
+        for label in ("Give", "Get", "Value", "RAP", "Overpay", "Avg demand"):
+            self.assertIn(label, headers)
+        self.assertIn("20,000", rows.nth(0).inner_text())
+        self.assertIn("21,000", rows.nth(0).inner_text())
+        self.assertIn("100", rows.nth(0).inner_text())
+        self.assertIn("$1.25", rows.nth(1).inner_text())
+        self.assertIn("$1.50", rows.nth(1).inner_text())
+        self.assertIn("50", rows.nth(2).inner_text())
+        self.assertIn("25", rows.nth(2).inner_text())
+        review_icons = self.page.locator("#reviewList .robux-icon")
+        self.assertEqual(review_icons.count(), 3)
+        self.page.wait_for_function("""() => [...document.querySelectorAll('#reviewList .robux-icon')]
+            .every(icon => icon.complete && icon.naturalWidth > 0 && icon.alt === 'Robux')""")
+        self.assertEqual(self.page.locator("#customModal .robux-amount").all_text_contents(), ["50", "25"])
+        self.assertNotIn("R$", self.page.locator("#reviewList").inner_text())
+        self.assertIn("A deliberately long fixture",
+                      rows.nth(2).locator(".review-items").first.get_attribute("title"))
+        self.assertEqual(self.page.locator("#reviewList fixture").count(), 0)
+        self.assertGreater(self.page.locator("#reviewList .item-badge").count(), 0)
+        for width in (1440, 375):
+            for theme in ("dark", "light"):
+                with self.subTest(width=width, theme=theme):
+                    self.page.set_viewport_size({"width": width, "height": 960})
+                    self.page.evaluate("t => document.documentElement.dataset.theme=t", theme)
+                    geometry = rows.evaluate_all("""rows => rows.map(row => ({
+                      height:row.getBoundingClientRect().height,
+                      cells:[...row.cells].map(c=>getComputedStyle(c).whiteSpace)
+                    }))""")
+                    self.assertTrue(all(r["height"] <= 48 for r in geometry), geometry)
+                    self.assertTrue(all(c == "nowrap" for r in geometry for c in r["cells"]), geometry)
+                    self.assertTrue(self.page.locator("#reviewScroll").evaluate(
+                        "el => el.clientWidth <= window.innerWidth && el.scrollWidth >= el.clientWidth"))
+                    screenshots = os.environ.get("REVIEW_SCREENSHOT_DIR")
+                    if screenshots:
+                        self.page.screenshot(path=str(Path(screenshots) / f"review-{width}-{theme}.png"))
+        self.page.set_viewport_size({"width": 1440, "height": 960})
+        rows.nth(0).locator("input.rn").fill("Renamed fixture")
+        self.assertEqual(self.page.evaluate("state.results[0].group_name"), "Renamed fixture")
+        search = self.page.locator("#reviewSearch")
+        search.fill("exceptionally")
+        self.assertEqual(self.page.locator("#reviewList .trade-row:visible").count(), 1)
+        search.fill("<nonexistent>")
+        self.assertTrue(self.page.locator("#reviewNoMatch").is_visible())
+        self.assertEqual(self.page.locator("#reviewNoMatch nonexistent").count(), 0)
+        search.fill("")
+        rows.nth(1).get_by_role("button", name="Remove trade").click()
+        self.assertEqual(rows.count(), 2)
+        self.page.get_by_role("button", name="Queue trades →", exact=True).click()
+        self.page.locator("#v4").wait_for(state="visible")
+        self.assertEqual(len(self.queued), 2)
+        self.assertEqual(self.queued[0]["payload"],
+                         {"get_id": 202, "give_ids": [101, 101], "robux_added": 100})
+        self.assertEqual(self.queued[1]["payload"],
+                         {"offer": {"101": 1}, "require": {"202": 1},
+                          "offer_robux": 50, "require_robux": 25})
+
+    def test_incomplete_drop_detection_stays_visible_outside_details(self):
+        self.generation = {**GENERATION, "drop_detection": {
+            "state": "incomplete", "reason": "Missing best prices", "checked_count": 1,
+            "eligible_count": 2, "missing_best_price_count": 1}}
+        self.generate()
+        self.page.evaluate("$('ddWarnModal').classList.remove('open')")
+        warning = self.page.locator("#reviewGenerationWarning")
+        self.assertTrue(warning.is_visible())
+        self.assertIn("incomplete", warning.inner_text().lower())
+        self.assertIn("Missing best prices", warning.inner_text())
+        self.assertFalse(self.page.locator("#reviewGenerationDetails").is_visible())
+        self.generation = GENERATION
+        self.generate()
+        self.assertFalse(warning.is_visible())
+
+    def test_success_from_another_provider_does_not_hide_an_incomplete_provider(self):
+        self.generation = {**GENERATION, "drop_detection": {
+            "state": "incomplete", "reason": "Missing Rolimons prices"}}
+        self.generate()
+        self.page.evaluate("$('ddWarnModal').classList.remove('open')")
+        self.generation = {**GENERATION, "basis": "routility_value"}
+        self.page.evaluate("async () => {await runUpgrade(false,'routility_value');show(2);}")
+        warning = self.page.locator("#upgradeGenerationWarning")
+        self.assertTrue(warning.is_visible())
+        self.assertIn("Missing Rolimons prices", warning.inner_text())
+        self.generation = GENERATION
+        self.page.evaluate("() => runUpgrade(false,'rolimons_value')")
+        self.assertFalse(warning.is_visible())
+        self.page.get_by_role("button", name="Clear upgrades", exact=True).click()
+        self.page.get_by_role("dialog").get_by_role("button", name="Clear", exact=True).click()
+        self.page.wait_for_function("!state.results.some(x=>x.path==='upgrade')")
+        self.assertFalse(self.page.locator("#upgradeGenerationDetails").is_visible())
+
+    def test_custom_names_and_flags_survive_opening_the_next_custom_editor(self):
+        self.page.evaluate("""() => {
+          addCustomTrade();customOffer=['101'];customReq=['900'];
+          customCache['900']={id:'900',name:'Unowned requested item',badges:['rare']};
+          $('cName').value='First custom';saveCustomTrade();
+          addCustomTrade();closeCustomTrade();show(3);
+        }""")
+        get = self.page.locator("#reviewList .review-items").nth(1)
+        self.assertIn("Unowned requested item", get.get_attribute("title"))
+        self.assertIn("Unowned requested item",
+                      self.page.locator("#reviewList .review-flag-item").last.get_attribute("aria-label"))
+
+
+if __name__ == "__main__":
+    unittest.main()

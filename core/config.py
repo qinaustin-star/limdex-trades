@@ -59,6 +59,7 @@ _DEFAULTS = {
         "disable_startup_warnings": False,
     },
     "filters": {
+        "exclude_top_value_count": 0,
         "owned_since_min_days": 2,
         "owned_since_max_days": 90,
         "last_online_max_days": 14,

@@ -26,6 +26,39 @@ from core.naming import up_name
 from core.pricing import basis_amount
 from finders.drop_detection import apply_drop_detection
 
+
+def _inventory_combinations(inventory, count):
+    """Unique asset recipes in the physical-copy scan's first-encounter order."""
+    if inventory != sorted(inventory):
+        # Preserve first-winner ties for callers supplying unsorted copy lists.
+        seen = set()
+        for combo in combinations(inventory, count):
+            ids = tuple(sorted(combo))
+            if ids not in seen:
+                seen.add(ids)
+                yield ids
+        return
+    available = Counter(inventory)
+    ids = list(available)
+    if len(ids) == len(inventory):
+        yield from combinations(inventory, count)
+        return
+    prefix = []
+    def visit(start, remaining):
+        if not remaining:
+            yield tuple(prefix)
+            return
+        for i in range(start, len(ids)):
+            item_id = ids[i]
+            if available[item_id]:
+                available[item_id] -= 1
+                prefix.append(item_id)
+                yield from visit(i, remaining - 1)
+                prefix.pop()
+                available[item_id] += 1
+    if len(inventory) >= count:
+        yield from visit(0, count)
+
 try:
     from tqdm import tqdm
 except ImportError:  # pragma: no cover
@@ -241,7 +274,7 @@ class _Finder:
         return self.sorted_rolimons_values[start_idx:end_idx]
 
     def find_upgrades(self):
-        """VERBATIM port of source lines 410-633 (self->local renames only)."""
+        """Original valuation/winner rules, visiting each available recipe once."""
         target_4_str = self.upgrade_targets.get("4_items", "0-0%")
         min_4, max_4 = parse_percentage_range(target_4_str, decimal=self.is_usd)
         divisor = Decimal(2) if self.is_usd else 2.0
@@ -266,24 +299,17 @@ class _Finder:
                 f"(Overpay: {min_overpay*100:.1f}% - {max_overpay*100:.1f}%)..."
             )
 
-            unique_combos = set()
-
             if len(self.user_inventory) < count:
                 continue
 
-            inv_combos = combinations(self.user_inventory, count)
+            inv_combos = _inventory_combinations(self.user_inventory, count)
             if tqdm:
                 inv_combos = tqdm(inv_combos, desc=f"Scanning {count}-item combos",
                                   disable=not self.verbose)
 
             combo_matches = 0
 
-            for combo in inv_combos:
-                combo_ids = tuple(sorted(combo))
-                if combo_ids in unique_combos:
-                    continue
-                unique_combos.add(combo_ids)
-
+            for combo_ids in inv_combos:
                 total_value = sum(self.get_item_give_value(i) for i in combo_ids)
 
                 if self.max_item_percentage < 1.0:

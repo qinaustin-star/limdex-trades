@@ -75,6 +75,22 @@ class TestUsersPreview(BaseTest):
         self.assertEqual(j["preview"], [])
         self.assertIn("no preview", j["error"])
 
+    def test_preview_only_reports_truncation_when_users_are_omitted(self):
+        st = self._state()
+        st.load_trade_groups.return_value = []
+        st.store_path.side_effect = lambda p: os.path.join(self.tmp, p)
+        for count in (100, 101):
+            with self.subTest(count=count), mock.patch.object(
+                srv, "_item_badge_snapshot", return_value={"items": {}}
+            ):
+                self.bot.last_user_priority = [
+                    {"user_id": i, "trade_types": []} for i in range(1, count + 1)
+                ]
+                result = self.c.get("/api/users/preview").get_json()
+                self.assertEqual(len(result["preview"]), 100)
+                self.assertEqual(result["preview"][-1]["rank"], 100)
+                self.assertEqual(result["preview_truncated"], count > 100)
+
     def test_preview_enriches_items(self):
         self.bot.last_user_priority = [
             {"user_id": 7, "username": "alice", "oldest_days": 3,

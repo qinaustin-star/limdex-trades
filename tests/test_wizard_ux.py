@@ -273,19 +273,11 @@ class WizardJsTest(unittest.TestCase):
         self.assertIsNone(res["pending"])
         self.assertFalse(res["comboView"])
 
-    def test_robux_hint_counts_and_warning(self):
+    def test_robux_hint_only_shows_actionable_warning(self):
         cases = self.run_scenario("robux")
-        full = " (capped at 50% of offered RAP)."
-        self.assertEqual({"text": "Up to 11 groups of 100 R$" + full, "color": ""}, cases[0])
-        self.assertEqual({"text": "Up to 2 groups of 100 R$" + full, "color": ""}, cases[1])
-        self.assertEqual({"text": "Group size exceeds Robux offered - 0 R$ will be added",
-                          "color": "var(--warn)"}, cases[2])
-        self.assertEqual({"text": "Up to 0 groups of 100 R$" + full, "color": ""}, cases[3])
-        self.assertEqual({"text": "Up to 2 groups of 100 R$" + full, "color": ""}, cases[4])
-        self.assertEqual({"text": "", "color": ""}, cases[5])
-        self.assertEqual({"text": "", "color": ""}, cases[6])
-        self.assertEqual("var(--warn)", cases[7]["color"])
-        self.assertEqual("", cases[8]["color"])
+        clear = {"text": "", "color": ""}
+        warning = {"text": "Robux group too large. None will be added.", "color": "var(--warn)"}
+        self.assertEqual(cases, [clear, clear, warning, clear, clear, clear, clear, warning, clear])
 
     def test_render_steps_reveals_the_active_label(self):
         res = self.run_scenario("reveal")
@@ -297,17 +289,17 @@ class WizardUxStaticTest(unittest.TestCase):
         self.t = _read(TEMPLATE)
         self.css = self.t[self.t.index("<style>") + len("<style>"):self.t.index("</style>")]
 
-    def test_step1_instructions_are_visible_copy(self):
-        self.assertIn(
-            '<div class="hint">Click an item card to set 2-, 3-, or 4-item '
-            'downgrade target totals; right-click a selected card to edit its '
-            'targets.</div>', self.t)
+    def test_downgrade_target_actions_have_no_repeated_instructions(self):
+        cards = _fn(_script(), "renderCards")
+        self.assertIn('oncontextmenu="comboFor(', cards)
+        self.assertIn("event.shiftKey", cards)
+        self.assertNotIn("Click an item card to set", self.t)
 
-    def test_step2_tooltip_is_per_copy_per_session(self):
-        self.assertIn(
-            "Use the exclude button to leave a copy out of UPGRADE generation "
-            "this session (this copy, this session only).", self.t)
-        self.assertNotIn("all copies, this session only", self.t)
+    def test_upgrade_copy_exclusion_has_an_action_label_without_a_paragraph(self):
+        inventory = _fn(_script(), "renderInv")
+        self.assertIn("exclude this copy from upgrades", inventory)
+        self.assertIn("include this copy again in upgrades", inventory)
+        self.assertNotIn("Use the exclude button to leave a copy out", self.t)
 
     def test_active_step_label_survives_the_880_collapse(self):
         m = re.search(r"@media\(max-width:880px\)\{(.*?)\}\s*\}", self.css, re.S)
@@ -325,7 +317,8 @@ class WizardUxStaticTest(unittest.TestCase):
 
     def test_step2_table_scrolls_inside_a_wrapper(self):
         self.assertRegex(
-            self.t, r'<div style="overflow-x:auto">\s*<table class="inv"')
+            self.t, r'<div class="inventory-scroll workspace-scroll">\s*<table class="inv"')
+        self.assertRegex(self.css, r"#downCards,\.inventory-scroll \{[^}]*min-height:0;[^}]*overflow:auto;")
 
     def test_setrow_label_wraps_words(self):
         rule = re.search(r"\.setrow label \{([^}]*)\}", self.css)
@@ -343,7 +336,7 @@ class WizardUxStaticTest(unittest.TestCase):
                       re.search(r"#customModal \.cbadge \{([^}]*)\}", self.css).group(1))
         for sel in (r"#customModal \.invcard \.qbadge \{([^}]*)\}",
                     r"#customModal \.qbadge \{([^}]*)\}"):
-            self.assertIn("color:var(--on-fill)", re.search(sel, self.css).group(1))
+            self.assertIn("color:var(--text)", re.search(sel, self.css).group(1))
 
     def test_target_modal_is_labelled_not_static(self):
         self.assertIn('aria-labelledby="targetTitle"', self.t)
@@ -361,7 +354,6 @@ class WizardUxStaticTest(unittest.TestCase):
             self.assertIn('onchange="pushUpgradeCfg()"', inp)
         for fn in ("syncQuickSettings", "pushUpgradeCfg"):
             self.assertIn("renderRobuxHint()", _fn(_script(), fn))
-        self.assertIn("capped at 50% of offered RAP", _fn(_script(), "renderRobuxHint"))
 
     def test_dup_override_is_readonly_not_dimmed(self):
         body = _fn(_script(), "renderInv")

@@ -12,6 +12,7 @@ import time
 import threading
 from copy import deepcopy
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal, InvalidOperation
 
 from flask import Flask, g, jsonify, request, render_template, Response, make_response, send_file
@@ -24,6 +25,7 @@ from core.naming import down_name, source_name
 from core.trade_recipes import SOURCE_PRIORITY
 from core import imgcache
 from core.routility import RoutilityData, RoutilityUnavailable
+from core.top_value_exclusions import valid_count
 from core.pricing import (BASES, basis_amount, make_snapshot, money,
                           normalize_usd_options, usd_available, usd_eligible, wire)
 from core.item_badges import build_badge_map
@@ -284,6 +286,64 @@ def _safe_name(name):
     return re.sub(r"[^\w\- ]+", "", str(name)).strip()[:60]
 
 
+def _prepare_send_pricing(ctx, groups, pricing_context, stop_check):
+    """Fetch independent providers concurrently; publish only after both settle."""
+    client = ctx["client"]
+    pricing_cfg = deepcopy(ctx["cfg"].get("pricing", {}) or {})
+    basis = pricing_cfg.get("display_value_basis", "rolimons_value")
+    item_ids = {str(i) for g in groups for side in ("offer", "require") for i in g.get(side, {})}
+    def rolimons():
+        if stop_check():
+            return {}
+        try:
+            return client.fetch_rolimons_item_details() or {}
+        except Exception:
+            return {}
+    def routility():
+        if stop_check():
+            return None
+        try:
+            return _routility_service().catalog(stop_check=stop_check)
+        except RoutilityUnavailable:
+            return None
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="pricing-setup") as pool:
+        r = pool.submit(rolimons)
+        rt = pool.submit(routility)
+        details, catalog = r.result(), rt.result()
+    if stop_check():
+        return
+    source_prices, usd_prices = {}, {}
+    for item_id in item_ids:
+        row = details.get(item_id) or []
+        value = row[3] if len(row) > 3 else None
+        rap = row[2] if len(row) > 2 else None
+        if isinstance(value, (int, float)) and value >= 0:
+            source_prices[item_id] = str(value)
+        elif isinstance(rap, (int, float)) and rap >= 0:
+            source_prices[item_id] = str(rap)
+    if catalog:
+        rows = catalog.get("items", {})
+        if basis == "routility_value":
+            source_prices = {i: str(rows[i]["value"]) for i in item_ids
+                             if i in rows and rows[i].get("value") is not None}
+        usd_prices = {i: str(rows[i]["usd"]) for i in item_ids
+                      if i in rows and usd_available(rows[i])}
+    badges = _item_badge_snapshot(ctx, catalog, details)
+    pricing_context = _attach_runtime_pricing(
+        pricing_context, groups, basis, source_prices, usd_prices,
+        pricing_cfg.get("robux_conversion", {}) or {})
+    for group in groups:
+        ids = set(group.get("offer", {})) | set(group.get("require", {}))
+        pricing_context[group["name"]]["item_badges"] = {
+            str(i): list(badges["items"].get(str(i), [])) for i in ids}
+    ctx["bot"].set_pricing_context(pricing_context)
+    bundle_ids = getattr(client, "bundle_ids", None) or set()
+    suspicious = [str(i) for g in groups for i in set(g.get("offer", {})) | set(g.get("require", {}))
+                  if int(i) > 10**12 and str(i) not in bundle_ids]
+    if suspicious:
+        _log_line(f"[send] WARNING {len(suspicious)} UAID-shaped ids; check queued item identities.")
+
+
 def _setup_data(data):
     """Allowlisted fields of a setup save; anything else (injected session
     ccids, hold flags, unknown keys) is dropped on write and on read."""
@@ -445,6 +505,9 @@ def _validate_settings_patch(body):
                     "drop_detection", "routility_drop_detection", "pricing"):
         if section in body and not isinstance(body[section], dict):
             raise ValueError(f"{section} must be an object")
+    filters = body.get("filters", {})
+    if "exclude_top_value_count" in filters and not valid_count(filters["exclude_top_value_count"]):
+        raise ValueError("Choose a supported recipient exclusion count")
     pricing = body.get("pricing", {})
     if "display_value_basis" in pricing and pricing["display_value_basis"] not in BASES:
         raise ValueError("invalid display pricing basis")
@@ -650,6 +713,9 @@ def create_app(*, warm_context=False):
             return jsonify({"error": str(exc)}), 400
         with _lock:
             ctx = _build_context()
+            if ("exclude_top_value_count" in body.get("filters", {})
+                    and ctx["bot"].status().get("running")):
+                return jsonify({"error": "Stop the current run before changing recipient exclusions"}), 409
             # The client context may predate an extension sync. Read without
             # migration/first-run side effects; fake contexts can have no file.
             path = core_config.config_path()
@@ -1364,9 +1430,10 @@ def create_app(*, warm_context=False):
     def users_preview():
         ctx = _build_context()
         bot = ctx["bot"]
-        users = list(getattr(bot, "last_user_priority", None) or [])[:100]
-        if not users:
+        priority = getattr(bot, "last_user_priority", None) or []
+        if not priority:
             return jsonify({"error": "no preview yet: load the wizard queue and run a generation", "preview": []}), 400
+        users = list(priority[:100])
         groups = {g["name"]: g for g in state.load_trade_groups()}
         client = ctx["client"]
         details = client.fetch_rolimons_item_details() or {}
@@ -1428,7 +1495,8 @@ def create_app(*, warm_context=False):
                     "profit": req_val - offer_val,
                     "pricing": deepcopy(getattr(bot, "_pricing_context_by_group", {}).get(tname)),
                 })
-        return jsonify({"preview": users, "item_badges": badge_snapshot["items"]})
+        return jsonify({"preview": users, "preview_truncated": len(priority) > len(users),
+                        "item_badges": badge_snapshot["items"]})
 
     # ---- queue ----
     @app.get("/api/queue")
@@ -1470,77 +1538,12 @@ def create_app(*, warm_context=False):
             pricing_context = {}
             groups = _queue_to_groups(queue_entries, pricing_context)
             state.save_trade_groups(groups)
-            pricing_cfg = ctx["cfg"].get("pricing", {}) or {}
-            display_basis = pricing_cfg.get("display_value_basis", "rolimons_value")
-            conversion = pricing_cfg.get("robux_conversion", {}) or {}
-            source_prices, usd_prices = {}, {}
-            client = ctx["client"]
-            item_ids = {str(item_id) for group in groups
-                        for side in (group.get("offer", {}), group.get("require", {}))
-                        for item_id in side}
-            try:
-                details = client.fetch_rolimons_item_details() or {}
-                for item_id in item_ids:
-                    row = details.get(item_id) or []
-                    raw = row[3] if len(row) > 3 else None
-                    rap = row[2] if len(row) > 2 else None
-                    if isinstance(raw, (int, float)) and raw >= 0:
-                        source_prices[item_id] = str(raw)
-                    elif isinstance(rap, (int, float)) and rap >= 0:
-                        source_prices[item_id] = str(rap)
-            except Exception:
-                pass
-            catalog = None
-            try:
-                catalog = _routility_service().catalog()
-                rows = catalog.get("items", {})
-                if display_basis == "routility_value":
-                    source_prices = {item_id: str(rows[item_id]["value"])
-                                     for item_id in item_ids
-                                     if item_id in rows and rows[item_id].get("value") is not None}
-                usd_prices = {item_id: str(rows[item_id]["usd"])
-                              for item_id in item_ids
-                              if item_id in rows and usd_available(rows[item_id])}
-            except RoutilityUnavailable:
-                pass
-            badge_snapshot = _item_badge_snapshot(ctx, catalog)
-            pricing_context = _attach_runtime_pricing(
-                pricing_context, groups, display_basis, source_prices,
-                usd_prices, conversion)
-            for group in groups:
-                ids = set(group.get("offer", {})) | set(group.get("require", {}))
-                pricing_context[group["name"]]["item_badges"] = {
-                    str(item_id): list(badge_snapshot["items"].get(str(item_id), []))
-                    for item_id in ids
-                }
-            setter = getattr(bot, "set_pricing_context", None)
-            if setter:
-                setter(pricing_context)
+            bot.start(
+                max_trades_sent=body.get("max_trades_sent"),
+                dry_run=bool(body.get("dry_run", False)),
+                prepare=lambda: _prepare_send_pricing(ctx, groups, pricing_context, bot._stop_event.is_set),
+            )
         _log_line(f"[send] queued {len(groups)} trade group(s) from the wizard queue")
-        # Warn-only sanity scan: UAID-shaped ids (>1e12) are usually instance
-        # ids, not catalog item ids, and poison owner-gathering. Never auto-
-        # remove. Known Rolimons bundle ids can also exceed 1e12 - exempt them.
-        client = ctx["client"]
-        if not getattr(client, "bundle_ids", None):
-            try:
-                client.fetch_rolimons_item_details()  # best-effort bundle lookup
-            except Exception:
-                pass
-        bundle_ids = getattr(client, "bundle_ids", None) or set()
-        suspicious = [
-            f"'{g['name']}': id {i} ({'offer' if i in g['offer'] else 'require'})"
-            for g in groups
-            for i in set(g.get("offer", {})) | set(g.get("require", {}))
-            if int(i) > 10**12 and str(i) not in bundle_ids
-        ]
-        if suspicious:
-            _log_line(
-                "[send] WARNING " + str(len(suspicious)) + " row(s) have UAID-shaped ids "
-                "(instance ids, not catalog items - Rolimons will 404 these): " + "; ".join(suspicious))
-        bot.start(
-            max_trades_sent=body.get("max_trades_sent"),
-            dry_run=bool(body.get("dry_run", False)),
-        )
         return jsonify({"ok": True, "groups": len(groups)})
 
     @app.post("/api/send/stop")

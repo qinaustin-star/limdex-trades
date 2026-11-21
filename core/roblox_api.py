@@ -11,12 +11,14 @@ stay in the executor; this module takes callbacks instead.
 '''
 
 import base64
+import hashlib
 import json
 import re
 import time
 
 import pyotp
 import requests
+from core import rate_limits as rate
 
 
 TRADE_SEND_URL = 'https://trades.roblox.com/v2/trades/send'
@@ -27,6 +29,14 @@ CATALOG_DETAILS_URL = 'https://catalog.roblox.com/v1/catalog/items/details'
 # timeout used to make Stop a no-op (daemon thread, stop only sets an event)
 # and fed ambiguous mid-flight failures into the re-send paths below.
 REQUEST_TIMEOUT = 30
+
+
+class RequestStopped(RuntimeError):
+    pass
+
+
+class RequestBlocked(RuntimeError):
+    pass
 
 
 class RobloxClient:
@@ -70,6 +80,46 @@ class RobloxClient:
     def _log(self, msg):
         fn = getattr(self, 'log_fn', print)
         fn(msg)
+
+    def _rate_wait(self, scope, stop_check=None):
+        stopped = stop_check or getattr(self, "stop_check", None) or (lambda: False)
+        return rate.wait_ready(scope, stop_check=stopped, sleep=self._stoppable_sleep)
+
+    def _read_request(self, request, scope, profile="retry_after_only",
+                      attempts=3, base=2, stop_check=None, log_fn=None):
+        """Retry only an explicitly read-only operation, never a trade POST."""
+        log = log_fn or (lambda message: self._log("[rate] " + message))
+        for attempt in range(attempts):
+            if not self._rate_wait(scope, stop_check):
+                raise RequestStopped("request stopped")
+            try:
+                response = request()
+            except (requests.RequestException, OSError, TimeoutError):
+                if attempt == attempts - 1:
+                    raise
+                rate.defer(scope, rate.backoff(base, attempt))
+                log(f"attempt {attempt + 1}/{attempts}: transport failure, "
+                    f"wait {rate.remaining(scope):.1f}s")
+                continue
+            headers = rate.headers_of(getattr(response, "headers", {}))
+            if headers.get("cf-mitigated", "").lower() == "challenge":
+                raise RequestBlocked("request blocked by challenge")
+            delay, basis = rate.rate_delay(profile, response.status_code, headers,
+                                           fallback_delay=rate.backoff(base, attempt))
+            if delay is not None:
+                rate.defer(scope, max(0.25, delay) if response.status_code == 429 else delay)
+            if response.status_code not in (429, 500, 502, 503, 504):
+                return response
+            if delay is None:
+                rate.defer(scope, rate.backoff(base, attempt))
+            log(f"attempt {attempt + 1}/{attempts}: {profile} HTTP {response.status_code}, "
+                f"wait {rate.remaining(scope):.1f}s ({basis or 'backoff'})")
+            if attempt == attempts - 1:
+                return response
+
+    def _trade_rate_scope(self):
+        identity = hashlib.sha256(str(getattr(self, "roblox_cookie", "")).encode()).hexdigest()
+        return ("roblox_trade", identity)
 
     def get_csrf_token(self):
         try:
@@ -142,7 +192,9 @@ class RobloxClient:
             return cached[1]
         self._log("Fetching item details from Rolimons...")
         try:
-            response = self.rolimons_session.get(ROLIMONS_ITEMDETAILS_URL, timeout=15)
+            response = self._read_request(
+                lambda: self.rolimons_session.get(ROLIMONS_ITEMDETAILS_URL, timeout=15),
+                ("rolimons_catalog",), base=10)
             if response.status_code == 200:
                 data = response.json()
                 if data.get('success'):
@@ -159,7 +211,7 @@ class RobloxClient:
                     self._log(f"[api] Rolimons API returned success=False")
             elif response.status_code == 429:
                     self._details_fetch_error = f"Rolimons rate limited (HTTP 429)"
-                    self._log(f"[api] Rolimons rate limited (429) item details fetch. Using Roblox fallback.")
+                    self._log("[api] Rolimons item details rate limited; data unavailable until cooldown.")
             else:
                 self._details_fetch_error = f"Rolimons fetch failed: HTTP {response.status_code}"
                 self._log(f"[api] Failed to fetch Rolimons item details: HTTP {response.status_code}")
@@ -180,19 +232,15 @@ class RobloxClient:
         default python-requests UA). One retry on 403/429. Returns the response
         or None, logging the body snippet on final failure.'''
         headers = {'accept': 'application/json', 'User-Agent': self._BROWSER_UA}
-        for attempt in range(2):
-            try:
-                response = self.roblox_session.get(url, headers=headers, timeout=15)
-            except Exception as e:
-                self._log(f"[api] thumbnail fetch error: {e}")
-                return None
+        try:
+            response = self._read_request(
+                lambda: self.roblox_session.get(url, headers=headers, timeout=15),
+                ("roblox_thumbnails",), attempts=2)
             if response.status_code == 200:
                 return response
-            if response.status_code in (403, 429) and attempt == 0:
-                time.sleep(2)
-                continue
-            self._log(f"[api] thumbnail batch failed: HTTP {response.status_code} - {response.text[:150]}")
-            return None
+            self._log(f"[api] thumbnail batch failed: HTTP {response.status_code}")
+        except Exception:
+            self._log("[api] thumbnail fetch unavailable or stopped")
         return None
 
     def _stoppable_sleep(self, seconds):
@@ -202,7 +250,7 @@ class RobloxClient:
             remaining = end - time.time()
             if remaining <= 0:
                 return
-            if self.stop_check and self.stop_check():
+            if getattr(self, "stop_check", None) and self.stop_check():
                 return
             time.sleep(min(0.5, remaining))
 
@@ -210,14 +258,22 @@ class RobloxClient:
         '''Parse a 429 body: Roblox code 14 (trade cap) must NOT sleep+retry.
         Returns 'TRADE_LIMIT' or 'TOO_MANY_REQUESTS' (with a stoppable wait).'''
         try:
-            for error in response.json().get('errors', []):
+            body = response.json()
+            errors = body.get("errors") if isinstance(body, dict) else None
+            for error in errors or []:
                 if error.get('code') == 14:
                     self._log(f"Roblox trade limit reached for {target_username} ({context}).")
                     return 'TRADE_LIMIT'
         except Exception:
-            pass
-        self._log(f"Rate limited (429) for {target_username} ({context}). Waiting 15 seconds...")
-        self._stoppable_sleep(15)
+            errors = None
+        h = rate.headers_of(getattr(response, "headers", {}))
+        if (h.get("cf-mitigated") == "challenge" or not isinstance(errors, list)
+                or not errors or not all(isinstance(e, dict) and "code" in e for e in errors)):
+            self._log("Unrecognized trade rejection; no automatic resend.")
+            return False
+        delay, _ = rate.rate_delay("retry_after_only", 429, h, fallback_delay=15)
+        rate.defer(self._trade_rate_scope(), max(0.25, delay))
+        self._log(f"Trade request rate limited ({context}); cooldown recorded.")
         return 'TOO_MANY_REQUESTS'
 
     def fetch_thumbnails(self, asset_ids, bundle_ids=None):
@@ -295,70 +351,32 @@ class RobloxClient:
         cancels the retry ladder within ~0s between attempts.'''
         log_fn = log_fn or self._log
         item_url = f"https://www.rolimons.com/{'bundle' if is_bundle else 'item'}/{item_id}"
-        last_error = None
-
-        for attempt in range(20):
-            if should_abort and should_abort():
-                raise RuntimeError("owner fetch aborted by stop request")
-            response = None
-            try:
-                response = self.rolimons_session.get(item_url, timeout=20)
-                if response.status_code == 200:
-                    body = response.text or ""
-                    data = self._parse_bc_copies_data_from_html(body)
-                    count = data.get("num_bc_copies") if isinstance(data, dict) else None
-                    valid = (
-                        isinstance(count, int) and not isinstance(count, bool)
-                        and count >= 0
-                        and all(isinstance(data.get(key), list)
-                                and len(data[key]) >= count
-                                for key in ("owner_ids", "bc_uaids"))
-                    )
-                    if not valid:
-                        raise RuntimeError("owner page parse failed: bc_copies_data missing or malformed")
-                    return data
-                # Terminal client errors (e.g. 404 for a UAID stored as an
-                # item id) will NEVER succeed - fail fast with a diagnosis,
-                # don't burn 20x10s retrying.
-                if 400 <= response.status_code < 500 and response.status_code != 429:
-                    values = getattr(self, "rolimons_item_values", {}) or {}
-                    sid = str(item_id)
-                    if values and sid in values:
-                        why = f"Rolimons tracks item {sid} but its page returned HTTP {response.status_code}"
-                    elif values:
-                        why = (f"item {sid} is NOT a Rolimons-tracked catalog item - it looks like "
-                               f"a UAID (instance id) saved as an item id; fix/remove this row in your trades")
-                    else:
-                        why = f"item page returned HTTP {response.status_code}"
-                    log_fn(f"[owners] {why}")
-                    raise RuntimeError(why)
-                if response.status_code == 429 and attempt < 19:
-                    log_fn(f"[owners] item {item_id}: rate limited 429 "
-                           f"(attempt {attempt + 1}/20) - waiting 10s before retry")
-                    time.sleep(10)
-                    continue
-                raise RuntimeError(f"URL: {item_url}, STATUS: {response.status_code}")
-            except Exception as e:
-                last_error = e
-                if should_abort and should_abort():
-                    raise RuntimeError("owner fetch aborted by stop request") from e
-                if (response is not None
-                        and ((400 <= response.status_code < 500
-                              and response.status_code != 429)
-                             or (response.status_code == 200
-                                 and isinstance(e, RuntimeError)
-                                 and "owner page parse failed" in str(e)))):
-                    raise
-                if attempt < 19:
-                    log_fn(f"[owners] item {item_id}: attempt {attempt + 1}/20 "
-                           f"failed ({e}) - retrying in 10s")
-                    time.sleep(10)
-                    continue
-                raise
-
-        if last_error:
-            raise last_error
-        return []
+        try:
+            response = self._read_request(
+                lambda: self.rolimons_session.get(item_url, timeout=20),
+                ("rolimons_web",), "rolimons_web", attempts=20, base=10,
+                stop_check=should_abort,
+                log_fn=lambda message: log_fn(f"[owners] item {item_id}: {message}"))
+        except RequestStopped:
+            raise RuntimeError("owner fetch aborted by stop request") from None
+        if response.status_code != 200:
+            values = getattr(self, "rolimons_item_values", {}) or {}
+            if values and str(item_id) in values:
+                why = f"Rolimons tracks item {item_id} but its page returned HTTP {response.status_code}"
+            elif values and response.status_code == 404:
+                why = ("item is NOT a Rolimons-tracked catalog item - it looks like "
+                       "a UAID (instance id); fix/remove this row in your trades")
+            else:
+                why = f"owner page HTTP {response.status_code}"
+            log_fn(f"[owners] {why}")
+            raise RuntimeError(why)
+        data = self._parse_bc_copies_data_from_html(response.text or "")
+        count = data.get("num_bc_copies") if isinstance(data, dict) else None
+        if not (isinstance(count, int) and not isinstance(count, bool) and count >= 0
+                and all(isinstance(data.get(key), list) and len(data[key]) >= count
+                        for key in ("owner_ids", "bc_uaids"))):
+            raise RuntimeError("owner page parse failed: bc_copies_data missing or malformed")
+        return data
 
     @staticmethod
     def _parse_bc_copies_data_from_html(html):
@@ -393,8 +411,10 @@ class RobloxClient:
             if cursor:
                 url += f'&cursor={cursor}'
             try:
-                response = self.roblox_session.get(url, headers={'accept': 'application/json'},
-                                                   timeout=REQUEST_TIMEOUT)
+                response = self._read_request(
+                    lambda: self.roblox_session.get(url, headers={'accept': 'application/json'},
+                                                   timeout=REQUEST_TIMEOUT),
+                    ("roblox_tradable_inventory",))
             except Exception as e:
                 # a dead socket used to escape with no log line at all (the
                 # HTTP branch below only sees real responses) - say what died
@@ -403,9 +423,10 @@ class RobloxClient:
                     f'tradableItems request failed for user {user_id}: {e}') from e
             if response.status_code != 200:
                 self._log(f"Error fetching tradable inventory: {response.status_code}")
+                reason = "cookie authorization failed" if response.status_code == 401 else "inventory unavailable"
                 raise RuntimeError(
                     f'tradableItems HTTP {response.status_code} for user {user_id} '
-                    f'- cookie likely invalid/rotated ({response.text[:200]})')
+                    f'- {reason}')
             data = response.json()
             # v2 nests per-copy records inside items[].instances[] - flatten so
             # every yielded dict IS one tradable instance (parity with Main.py).
@@ -433,7 +454,7 @@ class RobloxClient:
         that user. ''None'' means unknown; [] means the user owns nothing.'''
         if not self.cloud_api_key:
             self._log("Cloud API key missing; cannot fetch target inventory for CCID conversion.")
-            return []
+            return None
 
         all_items = []
         page_token = None
@@ -442,30 +463,49 @@ class RobloxClient:
             if page_token:
                 url += f'&pageToken={page_token}'
             try:
-                r = requests.get(url, headers={'x-api-key': self.cloud_api_key}, timeout=15)
+                r = self._read_request(
+                    lambda: requests.get(url, headers={'x-api-key': self.cloud_api_key}, timeout=15),
+                    ("roblox_cloud_inventory",), "roblox_open_cloud")
                 if r.status_code != 200:
                     self._log(f"Cloud V2 inventory error for user {user_id}: {r.status_code} - {r.text[:200]}")
                     return None
                 data = r.json()
+                if not isinstance(data, dict) or data.get("error") is not None:
+                    self._log("Cloud V2 inventory returned an operation error")
+                    return None
+                if data.get("done") is True:
+                    data = data.get("response")
+                    if not isinstance(data, dict):
+                        return None
 
                 if 'path' in data and not data.get('done', True):
                     operation_path = data['path']
                     max_retries = 10
                     retry_delay = 1
                     for _ in range(max_retries):
-                        time.sleep(retry_delay)
+                        self._stoppable_sleep(retry_delay)
+                        if getattr(self, "stop_check", None) and self.stop_check():
+                            return None
                         poll_url = f"https://apis.roblox.com/cloud/{operation_path}"
-                        pr = requests.get(poll_url, headers={'x-api-key': self.cloud_api_key}, timeout=15)
+                        pr = self._read_request(
+                            lambda: requests.get(poll_url, headers={'x-api-key': self.cloud_api_key}, timeout=15),
+                            ("roblox_cloud_inventory",), "roblox_open_cloud")
                         if pr.status_code == 200:
                             data = pr.json()
+                            if not isinstance(data, dict) or data.get("error") is not None:
+                                self._log("Cloud V2 inventory operation failed")
+                                return None
                             if data.get('done'):
-                                data = data.get('response', {})
+                                data = data.get('response')
+                                if not isinstance(data, dict):
+                                    return None
                                 break
                         else:
-                            break
+                            return None
                         retry_delay *= 2
                     else:
-                        data = {}
+                        self._log("Cloud V2 inventory operation did not complete")
+                        return None
                     if 'path' in data and not data.get('done', True):
                         self._log(f"Cloud V2 inventory for user {user_id}: operation never finished")
                         return None
@@ -511,8 +551,10 @@ class RobloxClient:
             if cursor:
                 url += f'&cursor={cursor}'
             try:
-                response = self.roblox_session.get(url, headers={'accept': 'application/json'},
-                                                   timeout=REQUEST_TIMEOUT)
+                response = self._read_request(
+                    lambda: self.roblox_session.get(url, headers={'accept': 'application/json'},
+                                                   timeout=REQUEST_TIMEOUT),
+                    ("roblox_collectibles",))
             except Exception as e:
                 self._log(f"[hold-wait] collectibles fetch error: {e}")
                 return None
@@ -594,8 +636,10 @@ class RobloxClient:
                     if i > 0 and attempt == 0:
                         time.sleep(1)  # Small delay between batches
 
-                    response = self.roblox_session.post(CATALOG_DETAILS_URL, json=payload, headers=headers,
-                                                          timeout=REQUEST_TIMEOUT)
+                    response = self._read_request(
+                        lambda: self.roblox_session.post(CATALOG_DETAILS_URL, json=payload,
+                            headers=headers, timeout=REQUEST_TIMEOUT),
+                        ("roblox_catalog_names",), attempts=1, base=5)
 
                     if response.status_code == 200:
                         data = response.json()
@@ -610,14 +654,16 @@ class RobloxClient:
                         batch_success = True
                         break
                     elif response.status_code == 429:
-                        self._log(f"[api] Rate limited on batch {i//batch_size + 1} (attempt {attempt+1}). Waiting 5 seconds...")
-                        time.sleep(5)
+                        self._log(f"[api] Name lookup rate limited (attempt {attempt+1}); cooldown recorded.")
                         continue
                     elif response.status_code == 403 and response.headers.get('x-csrf-token'):
                         self._log(f"[api] CSRF validation failed, refreshing token...")
                         self.x_csrf_token = response.headers.get('x-csrf-token')
                         headers['x-csrf-token'] = self.x_csrf_token
                         continue
+                    elif response.status_code in (401, 403):
+                        self._log(f"[api] Name lookup stopped: HTTP {response.status_code}")
+                        return item_names_cache
                     else:
                         self._log(f"[api] Batch fetch failed (attempt {attempt+1}): Status {response.status_code}")
                         if attempt < max_retries - 1:
@@ -627,6 +673,9 @@ class RobloxClient:
                             if response.text:
                                 self._log(f"    Response: {response.text[:200]}")
 
+                except (RequestStopped, RequestBlocked):
+                    self._log("[api] Name lookup stopped or blocked; cached names retained.")
+                    return item_names_cache
                 except Exception as e:
                     self._log(f"[api] Error fetching batch (attempt {attempt+1}): {e}")
                     if attempt < max_retries - 1:
@@ -648,6 +697,10 @@ class RobloxClient:
         are called exactly where Main.py appended to self.sent_trades (+ saved).
         Returns True, False, 'TOO_MANY_REQUESTS', or 'TRADE_LIMIT'.
         '''
+        if getattr(self, "stop_check", None) and self.stop_check():
+            return False
+        if rate.remaining(self._trade_rate_scope()) > 0:
+            return "TOO_MANY_REQUESTS"
         headers = {
             'Content-Type': 'application/json',
             'Accept': 'application/json',

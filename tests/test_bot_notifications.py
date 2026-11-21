@@ -31,7 +31,9 @@ def _fake_art():
 
 
 def _obj(log=None):
+    import threading
     o = tb.TradeBotService.__new__(tb.TradeBotService)
+    o._stop_event = threading.Event()
     o.bot_token = "t"
     o.bot_channel = "c"
     o.client = SimpleNamespace(

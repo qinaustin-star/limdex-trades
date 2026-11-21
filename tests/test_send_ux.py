@@ -12,9 +12,6 @@ from tests.test_review_labels import _extract_fn as _fn
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATE = os.path.join(HERE, "..", "webui", "templates", "index.html")
 NODE = shutil.which("node")
-USERS_COPY = ("The priority list appears after a send run builds it. "
-              "This read-only view sends no additional trades and shows "
-              "the first 100 users.")
 
 
 def _fn_async(src, name):
@@ -38,10 +35,10 @@ class SendUxStaticTest(unittest.TestCase):
         self.assertIn('aria-label="Remove trade"', btn)
 
     def test_control_groups_and_handlers(self):
-        order = ['id="startBtn"', 'id="stopBtn"', 'class="viewtoggle"',
-                 'aria-label="Run limits"', 'id="capInput"', 'id="capFromFile"',
-                 'aria-label="History and exports"', 'onclick="exportDrops()"',
-                 'onclick="clearSentTrades()"', 'id="sendStatus"']
+        order = ['aria-label="History and exports"', 'onclick="exportDrops()"',
+                 'onclick="clearSentTrades()"', 'aria-label="Run limits"',
+                 'id="capInput"', 'id="capFromFile"', 'id="recipientTopCount"',
+                 'id="startBtn"', 'id="stopBtn"', 'class="viewtoggle"', 'id="sendStatus"']
         pos, prev = [], self.t.index('id="v4"')
         for needle in order:
             prev = self.t.index(needle, prev)
@@ -71,7 +68,8 @@ class SendUxStaticTest(unittest.TestCase):
         req = re.search(r'<input type="text" id="cReqRobux"[^>]*>', self.t).group(0)
         self.assertIn('oninput="renderCustomTotals()"', req)
         self.assertIn("Offered Robux is more than half the offered RAP (", self.t)
-        self.assertEqual(2, self.t.count(USERS_COPY))
+        self.assertEqual(1, self.t.count('emptyState("No users yet", "")'))
+        self.assertNotIn("This read-only view", self.t)
 
     def test_theme_tokens(self):
         light = re.search(r'\[data-theme="light"\] \{(.*?)\n    \}', self.css, re.S).group(1)
@@ -85,7 +83,7 @@ class SendUxStaticTest(unittest.TestCase):
 PREAMBLE = r'''
 "use strict";
 const ICONS = {check:"c", rotate:"r", x:"x", gift:"g", plus:"+"};
-function emptyState(t, m){ return "<EMPTY:"+t+"|"+m+">"; }
+function emptyState(t, m, action=""){ return "<EMPTY:"+t+"|"+m+">"+action; }
 function imgWarm(){}
 function syncQuickSettings(){}
 function toast(){}
@@ -110,11 +108,11 @@ class El {
 }
 const els = {};
 function $(id){ if(!els[id]) els[id] = new El(id); return els[id]; }
-let RESP = {}, RESP_OK = true;
+let RESP = {}, RESP_OK = true, RESP_STATUS = 400;
 const fetchCalls = [];
 async function fetch(u, o){
   fetchCalls.push([u, o && o.body ? JSON.parse(o.body) : null]);
-  return {ok: RESP_OK, json: async () => RESP};
+  return {ok: RESP_OK, status: RESP_OK ? 200 : RESP_STATUS, json: async () => RESP};
 }
 const document = {querySelector(){return null}, querySelectorAll(){return []}};
 const window = {addEventListener(){}};
@@ -122,7 +120,7 @@ const localStorage = {getItem(){return null}};
 '''
 
 CONSTS = ["ST_LABEL", "PHASE_TEXT"]
-FUNCTIONS = ["esc", "fmt", "fmtNum", "img", "customEntry", "customSlotHTML",
+FUNCTIONS = ["esc", "fmt", "fmtNum", "robuxAmountHTML", "img", "customEntry", "customSlotHTML",
              "customTotals", "customOfferRap", "robuxCheck", "renderCustomTotals",
              "renderCustomTrade", "renderJobs", "fmtWait", "renderWarning",
              "capFitAnswer", "answerWarning", "setSendStatus",
@@ -137,23 +135,24 @@ customCache = {"11":{id:"11",name:'<b>Evil "Co"</b>',value:10,rap:20,image_url:"
 customOffer = ["11","22","11",null]; customReq = ["22"];
 renderCustomTrade();
 const offer = $("cOfferSlots").innerHTML, req = $("cReqSlots").innerHTML;
-assert.strictEqual((offer.match(/class="qbadge"/g)||[]).length, 3);
+assert.strictEqual((offer.match(/class="slot"/g)||[]).length, 3);
 assert.strictEqual((offer.match(/class="slot empty"/g)||[]).length, 1);
 assert(offer.includes("&lt;b&gt;Evil &quot;Co&quot;&lt;/b&gt;") && !offer.includes("<b>Evil"));
 assert(offer.includes("ID:22") && offer.includes("customRemove("));
-assert.strictEqual((req.match(/class="qbadge"/g)||[]).length, 1);
+assert.strictEqual((req.match(/class="slot"/g)||[]).length, 1);
 
 customCache = {"11":{id:"11",name:"A",value:100,rap:200,image_url:""}};
 customOffer = ["11","11",null]; customReq = ["11"];
 const readT = (ro,rr) => { $("cRobux").value=ro; $("cReqRobux").value=rr;
-  renderCustomTotals(); return [$("cOfferTotals").textContent, $("cReqTotals").textContent]; };
+  renderCustomTotals(); return [$("cOfferTotals").innerHTML, $("cReqTotals").innerHTML]; };
 assert.deepStrictEqual(readT("",""), ["Value 200 · RAP 400","Value 100 · RAP 200"]);
 assert.deepStrictEqual(readT("0","0"), ["Value 200 · RAP 400","Value 100 · RAP 200"]);
 assert.deepStrictEqual(readT("250","1000"),
-  ["Value 200 · RAP 400 + 250 R$","Value 100 · RAP 200 + 1,000 R$"]);
+  ["Value 200 · RAP 400 + " + robuxAmountHTML("250"),
+   "Value 100 · RAP 200 + " + robuxAmountHTML("1,000")]);
 assert.deepStrictEqual(readT("abc","-5"), ["Value 200 · RAP 400","Value 100 · RAP 200"]);
 $("cRobux").value = "75"; renderCustomTrade();
-assert.strictEqual($("cOfferTotals").textContent, "Value 200 · RAP 400 + 75 R$");
+assert.strictEqual($("cOfferTotals").innerHTML, "Value 200 · RAP 400 + " + robuxAmountHTML("75"));
 
 RESP = {phase:"sending", sent:7, summary:"", modal:null, avatars:{}, report:[],
   cells:[{user_id:1,state:"active",username:"U1",oldest_days:5,trades:[
@@ -230,18 +229,26 @@ fetchCalls.length = 0;
 await answerWarning("proceed"); await answerWarning("wait"); await answerWarning("cancel");
 assert.deepStrictEqual(fetchCalls.map(c=>c[1].answer), ["proceed","wait","cancel"]);
 
-const copy = "The priority list appears after a send run builds it. This read-only view sends no additional trades and shows the first 100 users.";
-RESP_OK = false; RESP = {error:"no preview"}; usersPreviewCache = null;
+RESP_OK = false; RESP = {error:"no preview", preview:[]}; usersPreviewCache = null;
 await loadUsersPreview();
-assert($("usersView").innerHTML.includes(copy));
+assert.strictEqual($("usersView").innerHTML, "<EMPTY:No users yet|>");
+assert.strictEqual($("sendStatus").textContent, "");
 renderUsersPreview({preview:[]});
-assert($("usersView").innerHTML.includes(copy));
+assert.strictEqual($("usersView").innerHTML, "<EMPTY:No users yet|>");
+RESP_STATUS = 500;
+await loadUsersPreview();
+assert($("usersView").innerHTML.includes("Could not load users"));
+assert($("usersView").innerHTML.includes("Retry"));
 state.itemBadgeMap={"101":["projected"]};
 renderUsersPreview({preview:[{user_id:1,username:"Fixture",rank:1,oldest_days:2,trades:[{
   type:"Trade",offer:[{id:"101",name:"Flagged",qty:1,value:100,image:""}],
   required:[{id:"202",name:"Plain",qty:1,value:50,image:""}],offering_robux:25,required_robux:0}]}]});
 assert($("usersView").innerHTML.includes('data-badge="projected"'));
-assert($("usersView").innerHTML.includes("25 R$"));
+assert($("usersView").innerHTML.includes(robuxAmountHTML("25")));
+assert.strictEqual($("sendStatus").textContent, "1 priority user");
+renderUsersPreview({preview:Array.from({length:100}, (_, i)=>({rank:i+1, username:"Fixture"})),
+                    preview_truncated:true});
+assert.strictEqual($("sendStatus").textContent, "Showing first 100 priority users");
 
 console.log("send-ux node checks OK");
 '''
@@ -273,7 +280,7 @@ RESP={item_badges:{'101':['projected']},preview:[{rank:1,username:'Fixture',olde
 
     def test_users_preview_flags_remain_item_specific_with_robux(self):
         src = _script()
-        names = ("esc", "fmtNum", "displayValue", "qtyVal", "itemBadgesFor",
+        names = ("esc", "fmt", "fmtNum", "robuxAmountHTML", "displayValue", "qtyVal", "itemBadgesFor",
                  "uitemsHtml", "renderUsersPreview")
         funcs = "\n".join(_fn(src, name) for name in names)
         module = os.path.abspath(os.path.join(HERE, "..", "webui", "static", "item-badges.js"))
@@ -284,7 +291,7 @@ renderUsersPreview({preview:[{username:"Fixture",rank:1,oldest_days:2,trades:[{
   type:"Trade",offer:[{id:"101",name:"Flagged",qty:1,value:100,image:""}],
   required:[{id:"202",name:"Plain",qty:1,value:50,image:""}],offering_robux:25,required_robux:0}]}]});
 const html=$("usersView").innerHTML;
-if(!html.includes('data-badge="projected"') || !html.includes("25 R$")) throw Error(html);
+if(!html.includes('data-badge="projected"') || !html.includes('alt="Robux">25</span>') || html.includes("25 R$")) throw Error(html);
 """
         result = subprocess.run([NODE, "-e", driver], capture_output=True, text=True,
                                timeout=30)

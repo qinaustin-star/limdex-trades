@@ -16,9 +16,12 @@ import time
 import traceback
 from copy import deepcopy
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 from core import state
+from core import rate_limits as rate
+from core.top_value_exclusions import TopValueExclusions, valid_count
 from core.naming import parse_trade_group
 
 
@@ -44,6 +47,9 @@ class TradeBotService:
         self.bot_token = cfg.get("discord", {}).get("bot_token", "")
         self.bot_channel = cfg.get("discord", {}).get("channel_id", "")
         self._pricing_context_by_group = {}
+        self._top_value_exclusion_count = f.get("exclude_top_value_count", 0)
+        self._excluded_user_ids = frozenset()
+        self._recipient_exclusions_ready = self._top_value_exclusion_count == 0
 
         self.script_start_time = time.time()
         self.item_names_cache = self._load_names_cache()
@@ -81,6 +87,7 @@ class TradeBotService:
         # live Discord status: one webhook message, edited in place as the
         # run progresses instead of a new message per milestone
         self._live_msg_id = None
+        self._live_creation_uncertain = False
         self._live_last = 0.0     # last webhook write (rate-limit throttle)
         self._live_title = ""
         self._live_desc = ""
@@ -528,6 +535,8 @@ class TradeBotService:
                 title, desc or "", color
         if not (self.bot_token and self.bot_channel):
             return
+        if getattr(self, "_live_creation_uncertain", False):
+            return
         now = time.time()
         if not force and now - self._live_last < 4:
             return
@@ -553,6 +562,8 @@ class TradeBotService:
                 return
 
         except Exception as e:
+            if getattr(e, "outcome", None) == "unknown" and self._live_msg_id is None:
+                self._live_creation_uncertain = True
             # message gone (deleted in Discord?) - recreate on next update
             if getattr(getattr(e, "response", None), "status_code", None) == 404:
                 self._live_msg_id = None
@@ -797,6 +808,74 @@ class TradeBotService:
         self.print(f"API returned {len(owners)} valid owners for item {item_id}")
         return owners
 
+    def _recipient_excluded(self, user_id):
+        count = getattr(self, "_top_value_exclusion_count",
+                        self.cfg.get("filters", {}).get("exclude_top_value_count", 0))
+        return (not valid_count(count)
+                or (count > 0 and not getattr(self, "_recipient_exclusions_ready", False))
+                or str(user_id) in getattr(self, "_excluded_user_ids", ()))
+
+    def _load_recipient_exclusions(self, *, stop_check=None):
+        self._excluded_user_ids = frozenset()
+        self._recipient_exclusions_ready = False
+        count = self.cfg.get("filters", {}).get("exclude_top_value_count", 0)
+        self._top_value_exclusion_count = count
+        stop_check = stop_check or self._stop_event.is_set
+        try:
+            if not valid_count(count):
+                raise ValueError("Choose a supported recipient exclusion count")
+            if stop_check():
+                return False
+            if count:
+                self._set_phase("setup", "Loading recipient exclusions…")
+                snapshot = TopValueExclusions().load(
+                    count, stop_check=stop_check,
+                    progress=lambda page, total: self._set_phase(
+                        "setup", f"Refreshing exclusions {page}/{total}…"))
+                ids = snapshot["ranked_user_ids"][:count]
+                if len(ids) != count or len(set(ids)) != count:
+                    raise ValueError("Incomplete recipient exclusion list")
+                self._excluded_user_ids = frozenset(ids)
+                self.print(f"Recipient exclusions ready: {count} entries"
+                           + (" (cached)" if snapshot["from_cache"] else ""))
+                if not snapshot["persisted"]:
+                    self.print("Recipient list ready, but could not save it for later runs.")
+            if stop_check():
+                return False
+            self._recipient_exclusions_ready = True
+            return True
+        except Exception:
+            self._status["last_error"] = "Recipient list unavailable; try again before starting."
+            self.print(self._status["last_error"])
+            return False
+
+    def _prepare_recipients_and_inventory(self):
+        cancelled = threading.Event()
+        stop_check = lambda: cancelled.is_set() or self._stop_event.is_set()
+        def exclusions():
+            ok = self._load_recipient_exclusions(stop_check=stop_check)
+            if not ok:
+                cancelled.set()
+            return ok
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="recipient-setup") as pool:
+            future = pool.submit(exclusions)
+            try:
+                self.your_user_id = self.client.get_user_id()
+                if not self.your_user_id or stop_check():
+                    return False
+                self._validate_opt_secret()
+                self._cleanup_old_cache_files()
+                self.sent_trades = state.load_sent_trades()
+                self._target_inv_cache.clear()
+                self._owners_hit_logged.clear()
+                if stop_check():
+                    return False
+                self.fetch_own_inventory()
+                self.filter_blacklisted_ccids()
+                return future.result() and not stop_check()
+            finally:
+                cancelled.set()
+
     def get_item_owners(self, item_id, min_days=None, max_days=None, max_users=None, required_qty=1):
         if min_days is None:
             min_days = self.owned_min_days
@@ -807,6 +886,7 @@ class TradeBotService:
             o for o in all_owners
             if o["last_online_days"] <= self.last_online_days
             and (min_days <= o["days_owned"] < max_days)
+            and not self._recipient_excluded(o["user_id"])
         ]
         owners = filtered_for_config
         if max_users is not None:
@@ -1090,8 +1170,17 @@ class TradeBotService:
                        "allowed_mentions": {"parse": []},
                        "components": [{"type": 17, "accent_color": 0x2ECC71,
                                        "components": inner}]}
-            ok, status, _ = discord_bot.post(self.bot_token, self.bot_channel,
-                                             payload, files)
+            if self._stop_event.is_set():
+                return
+            ok, status, wait = discord_bot.post(self.bot_token, self.bot_channel,
+                                               payload, files)
+            if status == 429 and rate.number(wait) is not None:
+                self.print(f"Trade card notification cooling down for {wait:.1f}s")
+                self._stoppable_sleep(max(0.25, wait))
+                if self._stop_event.is_set():
+                    return
+                ok, status, _ = discord_bot.post(self.bot_token, self.bot_channel,
+                                                payload, files)
             if not ok:
                 self.print(f"trade card post failed: HTTP {status}")
         except Exception as e:
@@ -1102,7 +1191,11 @@ class TradeBotService:
         self._pricing_context_by_group = deepcopy(context_by_group_name or {})
 
     def send_trade(self, target_user_id, target_username, target_uaids, trade_type,
-                   trade_types, dry_run=False, status_cb=None):
+                    trade_types, dry_run=False, status_cb=None):
+        if self._recipient_excluded(target_user_id):
+            if status_cb:
+                status_cb("skipped", "recipient excluded by top-value list")
+            return False
         trade_type_info = next((t for t in trade_types if t["type"] == trade_type), None)
         if not trade_type_info:
             self.print(f"Trade type {trade_type} not found")
@@ -1223,6 +1316,8 @@ class TradeBotService:
                 }
                 prior_len = len(self.sent_trades.get(user_id_str, []))
                 parked_before = set(self.ccid_on_hold_blacklist)
+                if self._recipient_excluded(target_user_id):
+                    return False
                 result = self.client.execute_trade_send(
                     payload, target_username, user_id_str, trade_type,
                     record_sent=record_sent, record_skipped=record_skipped,
@@ -1297,22 +1392,13 @@ class TradeBotService:
         # between runs; fetch_own_inventory re-observes holds fresh below
         # fresh run = a fresh live message (the old one stays as history)
         self._live_msg_id = None
+        self._live_creation_uncertain = False
         self._live_last = 0.0
-        self.live_webhook("Trade Bot Started", "Initializing run…",
-                          0x3498DB, force=True)
-
-        self.your_user_id = self.client.get_user_id()
-        if not self.your_user_id:
-            self.print("Setup incomplete: could not resolve authenticated user.")
-            self._set_phase("done", "Setup failed - could not resolve authenticated user")
+        if not self._prepare_recipients_and_inventory():
+            self._set_phase("done", self._status.get("last_error") or "Setup stopped or incomplete")
             return
-        self._validate_opt_secret()
-        self._cleanup_old_cache_files()
-        self.sent_trades = state.load_sent_trades()
-        self._target_inv_cache.clear()
-        self._owners_hit_logged.clear()
-        self.fetch_own_inventory()
-        self.filter_blacklisted_ccids()
+        self.live_webhook("Trade Bot Started", "Initializing run…",
+                         0x3498DB, force=True)
 
         # resolve item names for every required asset id (parity of auto_fetch_item_names)
         required_ids = set()
@@ -1562,10 +1648,17 @@ class TradeBotService:
                                         self._mark_remaining("dim", "Rate limited")
                                         self._set_phase("done", "Aborted: persistent rate limiting")
                                         return
-                                    wait_time = 15 + (retry_attempt - 1) * 5
+                                    scope_fn = getattr(self.client, "_trade_rate_scope", None)
+                                    wait_time = rate.remaining(scope_fn()) if scope_fn else 0
+                                    if wait_time <= 0:
+                                        wait_time = rate.backoff(15, retry_attempt - 1)
                                     status_cb("retry", f"rate-limited - retrying in ~{wait_time}s (attempt {retry_attempt}/10)")
                                     self.print(f"  Waiting {wait_time} seconds before retrying...")
                                     self._stoppable_sleep(wait_time)
+                                    if self._stop_event.is_set():
+                                        stopped_during_retry = True
+                                        status_cb("skipped", "stopped")
+                                        break
                                     self.print(f"  Retrying {trade_type_name} for {username}...")
                                     status_cb("sending")
                                     trade_result = self.send_trade(
@@ -1599,7 +1692,7 @@ class TradeBotService:
                                 self._set_phase("done", "Stopped: Roblox trade limit reached")
                                 self.live_webhook(
                                     "Roblox Trade Limit Reached",
-                                    "Daily cap hit — run stopping.",
+                                    "Trade sending limited; run stopped.",
                                     0xED4245, force=True)
                                 return
                             if self._stop_event.is_set():
@@ -1647,7 +1740,7 @@ class TradeBotService:
                 0xED4245, force=True)
 
     # ---------- background-thread wrapper ----------
-    def start(self, max_trades_sent=None, dry_run=False):
+    def start(self, max_trades_sent=None, dry_run=False, prepare=None):
         with self._start_lock:
             if self._status["running"]:
                 raise RuntimeError("bot already running")
@@ -1656,10 +1749,15 @@ class TradeBotService:
             self.client.stop_check = lambda: self._stop_event.is_set()
             self._status.update({"running": True, "started_at": time.time(),
                                  "trades_sent": 0, "last_error": None})
+            self._set_phase("setup", "Preparing run…")
+            self._recipient_exclusions_ready = False
 
             def _worker():
                 try:
-                    self.run(max_trades_sent=max_trades_sent, dry_run=dry_run)
+                    if prepare and not self._stop_event.is_set():
+                        prepare()
+                    if not self._stop_event.is_set():
+                        self.run(max_trades_sent=max_trades_sent, dry_run=dry_run)
                 except Exception as e:
                     # run() only guards the send loop; setup failures land here.
                     # last_error alone is invisible in the log panel - write the
@@ -1675,6 +1773,8 @@ class TradeBotService:
                         f"The trade bot run died unexpectedly:\n```{str(e)}```",
                         0xED4245, force=True)
                 finally:
+                    if self._stop_event.is_set():
+                        self._set_phase("done", "Stopped")
                     self._status["running"] = False
 
             self._thread = threading.Thread(target=_worker, daemon=True)

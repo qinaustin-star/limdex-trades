@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from core.roblox_api import RobloxClient
+from core import rate_limits
 
 TOTP_SECRET = "JBSWY3DPEHPK3PXP"
 
@@ -23,6 +24,7 @@ def _challenge_headers(header_id, metadata_id):
 
 
 def _bare_client():
+    rate_limits._deadlines.clear()  # Isolate synthetic server quotas between tests.
     c = object.__new__(RobloxClient)
     c.log_fn = lambda m: None
     c.opt_secret = TOTP_SECRET
@@ -133,7 +135,7 @@ class Test2faMismatchRepost(unittest.TestCase):
              mock.patch("core.roblox_api.time.sleep"):
             result = c.handle_2fa_challenge(original, {}, "bob", trade_type="UpTest1")
         self.assertEqual(result, "TOO_MANY_REQUESTS")
-        slept.assert_called_once_with(15)
+        slept.assert_not_called()
         fake_session.post.assert_called_once()
 
 
@@ -296,20 +298,21 @@ class TestClassify429(unittest.TestCase):
         self.assertEqual(out, "TRADE_LIMIT")
         slept.assert_not_called()
 
-    def test_plain_429_sleeps_stoppably_and_returns_retry(self):
+    def test_plain_429_records_cooldown_and_returns_retry(self):
         c = _bare_client()
         r = _resp(429, jbody={"errors": [{"code": 8, "message": "slow down"}]})
         with mock.patch.object(c, "_stoppable_sleep") as slept:
             out = c._classify_429(r, "bob", "send")
         self.assertEqual(out, "TOO_MANY_REQUESTS")
-        slept.assert_called_once_with(15)
+        slept.assert_not_called()
+        self.assertGreater(rate_limits.remaining(c._trade_rate_scope()), 0)
 
-    def test_unparseable_body_treated_as_plain_429(self):
+    def test_unparseable_write_rejection_is_not_automatically_retried(self):
         c = _bare_client()
         r = _resp(429, body="gateway said no")
         r.json = mock.MagicMock(side_effect=ValueError("not json"))
         with mock.patch.object(c, "_stoppable_sleep"):
-            self.assertEqual(c._classify_429(r, "bob", "2FA"), "TOO_MANY_REQUESTS")
+            self.assertFalse(c._classify_429(r, "bob", "2FA"))
 
 
 class TestClientStoppableSleep(unittest.TestCase):

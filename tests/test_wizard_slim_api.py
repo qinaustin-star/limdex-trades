@@ -602,10 +602,16 @@ class TestSendStartBridge(unittest.TestCase):
         started_ref = self.started
 
         class B:
+            def __init__(self):
+                import threading
+                self._stop_event = threading.Event()
+
             def status(self):
                 return {"running": False}
 
-            def start(self, max_trades_sent=None, dry_run=False):
+            def start(self, max_trades_sent=None, dry_run=False, prepare=None):
+                if prepare:
+                    prepare()
                 started_ref["args"] = (max_trades_sent, dry_run)
 
             def set_pricing_context(self, context):
@@ -665,7 +671,7 @@ class TestSendStartBridge(unittest.TestCase):
         self.assertEqual(self.started["pricing"]["HandMade"]["item_badges"], {
             "201": [], "202": [], "203": []})
         self.assertEqual(self.saved[0]["require"], {"101": 1, "103": 1})
-        self.service.catalog.assert_called_once_with()
+        self.service.catalog.assert_called_once_with(stop_check=self.bot._stop_event.is_set)
 
     def test_pricing_source_tag_does_not_change_recipe_or_group(self):
         from core.naming import parse_trade_group
@@ -1351,7 +1357,8 @@ console.log("JS-OK");
                                 "webui", "templates", "index.html"),
                    encoding="utf-8").read()
         fns = "\n".join(self._extract_fn(src, n)
-                         for n in ("esc", "generationSummary", "sourceIcon", "itemBadgesFor",
+                         for n in ("esc", "fmt", "pctStr", "countNames", "generationSummary",
+                                   "renderGenerationInfo", "reviewInventoryIndex", "reviewComparison", "sourceIcon", "itemBadgesFor",
                                    "reviewBadgeLine", "renderReview", "queueAll"))
         badges = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "webui",
                                               "static", "item-badges.js"))
@@ -1364,6 +1371,7 @@ const state = {results: [], queue: [], inv:[], itemBadgeMap:{}, queueRevision:0,
   pricing:{resultContributions:[],queueContributions:[]}};
 let customCache={};
 const PricingState = {visible:x=>x};
+const BASIS_LABELS={rolimons_value:"Rolimons Value",routility_value:"Routility Value",routility_usd:"USD"};
 let failQueue=false;
 const ICONS = {x: "x"};
 const pathBadge = () => "";
@@ -1383,22 +1391,29 @@ state.results = [
      drop_detection: {state: "failed",
        reason: "<img src=x onerror=alert(1)>",
        checked_count: 0, eligible_count: 0, missing_best_price_count: 0}},
-   detail: "Give: A (250) | Get: B (350)"},
+   detail: "Give: A (250) | Get: B (350)",
+   review:{base_name:"A",item_names:["B"],anchor_value:250,total_value:350,
+     give_rap:200,get_rap:300,overpay_pct:.4,avg_demand:2}},
   {path: "upgrade", group_name: "U1",
    generation: {itemdetails_fetched_at: 1700000000,
      drop_detection: {state: "applied", reason: null,
        best_prices_fetched_at: 1700000000,
        checked_count: 2, eligible_count: 2, missing_best_price_count: 0}},
-   detail: "Give: C | Get: D"}
+   detail: "Give: C | Get: D",
+   review:{give_names:["C"],get_name:"D",give_value:400,get_value:500,
+     give_rap:300,get_rap:450,overpay_pct:.25,avg_demand:3}}
 ];
 state.pricing.resultContributions=state.results;
 renderReview();
 const html = els.reviewList.innerHTML;
-assert(html.indexOf("Give: A (250) | Get: B (350)") >= 0,
-       "financial detail rendered");
-assert(html.indexOf("&lt;img") >= 0 && html.indexOf("<img") < 0,
-       "hostile reason escaped by esc");
-assert(html.indexOf("snapshot") >= 0, "generation summary rendered at review");
+assert(html.indexOf("250 → 350") >= 0,
+       "financial comparison rendered in its column");
+const warning=els.reviewGenerationWarning.textContent;
+assert(warning.indexOf("<img") >= 0 &&
+       els.reviewGenerationWarning.innerHTML === "",
+       "hostile warning reason uses textContent, not HTML");
+assert(html.indexOf("snapshot") < 0 && !els.reviewGenerationBody,
+       "no generation-details filler is rendered");
 assert(state.results[0].generation && state.results[1].generation,
        "generation stays with each review result");
 await queueAll();

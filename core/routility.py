@@ -6,7 +6,7 @@ import threading
 import time
 from decimal import Decimal, InvalidOperation
 
-import requests
+from core import routility_http
 
 
 _ID = re.compile(r"[1-9][0-9]*\Z")
@@ -19,7 +19,7 @@ class RoutilityUnavailable(RuntimeError):
 
 class RoutilityData:
     def __init__(self, *, session=None, clock=None):
-        self.session = session or requests.Session()
+        self.session = session or routility_http.public_session()
         self.session.headers.clear()
         self.session.headers.update({"User-Agent": "UnifiedTradeBot/1.0"})
         self.session.cookies.clear()
@@ -42,10 +42,10 @@ class RoutilityData:
             return None
         return amount if amount.is_finite() and amount > 0 else None
 
-    def _fetch_catalog(self):
+    def _fetch_catalog(self, *, stop_check=lambda: False):
         try:
-            response = self.session.get(
-                _CATALOG_URL, timeout=(5, 20), allow_redirects=False)
+            response = routility_http.get(
+                _CATALOG_URL, session=self.session, stop_check=stop_check)
             if response.status_code != 200 or response.url != _CATALOG_URL:
                 raise ValueError("unexpected catalog response")
             payload = json.loads(
@@ -101,21 +101,28 @@ class RoutilityData:
         except Exception as exc:
             raise RoutilityUnavailable(f"Routility catalog unavailable: {exc}") from exc
 
-    def catalog(self, *, for_generation=False):
-        with self._cache_lock:
+    def catalog(self, *, for_generation=False, stop_check=lambda: False):
+        while not self._cache_lock.acquire(timeout=0.1):
+            if stop_check():
+                raise RoutilityUnavailable("Routility catalog request stopped")
+        try:
+            if stop_check():
+                raise RoutilityUnavailable("Routility catalog request stopped")
             now = self.clock()
             if self._cache and now - self._cache["fetched_at"] < 60:
                 return self._catalog_copy(self._cache, stale=False)
             try:
-                fresh = self._fetch_catalog()
+                fresh = self._fetch_catalog(stop_check=stop_check)
             except RoutilityUnavailable:
-                if (for_generation or not self._cache
+                if (stop_check() or for_generation or not self._cache
                         or now - self._cache["fetched_at"] > 300):
                     raise
                 return self._catalog_copy(self._cache, stale=True)
             self._revision = fresh["revision"]
             self._cache = fresh
             return self._catalog_copy(fresh, stale=False)
+        finally:
+            self._cache_lock.release()
 
     @staticmethod
     def _catalog_copy(catalog, *, stale):
