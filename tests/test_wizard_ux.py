@@ -36,6 +36,7 @@ def _fn(src, name):
 
 
 PREAMBLE = r'''
+globalThis.StableDOM ||= {render:(host,html)=>(host.innerHTML=html)};
 "use strict";
 const STEPS = ["Downgrade","Upgrade","Review","Send"];
 const ICONS = {check:"c", rotate:"r", x:"x", gift:"g"};
@@ -46,6 +47,7 @@ function emptyState(){ return "<EMPTY>"; }
 function toast(){}
 function noteCombo(){}
 let pendingAsset = null;
+let targetReturn = null;
 let comboView = false;
 let comboDrafts = {};
 let quickCfg=null;
@@ -67,6 +69,8 @@ class El {
   }
   set innerHTML(v){ this._html = String(v); if(this.id === "invBody") invInputCache = null; }
   get innerHTML(){ return this._html; }
+  focus(){}
+  querySelectorAll(){ return []; }
 }
 const els = {};
 function $(id){ if(!els[id]) els[id] = new El(id); return els[id]; }
@@ -105,7 +109,7 @@ FUNCTIONS = ["esc", "fmt", "displayValue", "itemBadgesFor", "renderSteps", "reve
              "overrideSync", "validComboTarget", "comboTargetsFor", "configuredComboBases",
              "collectComboPlans", "providerIndicatorsHTML", "renderComboIndicators",
              "stashComboDraft", "toggleSel", "clearTargets", "closeTargets",
-             "showTargets", "comboFor", "renderRobuxHint"]
+             "showTargets", "restoreTargetFocus", "comboFor", "renderRobuxHint"]
 
 SCENARIOS = r'''
 function mkItem(idx, asset, over){
@@ -343,7 +347,7 @@ class WizardUxStaticTest(unittest.TestCase):
         self.assertIn('<h3 id="targetTitle">Combo totals</h3>', self.t)
         self.assertNotIn('targetContext', self.t)
         for fid in ('t2', 't3', 't4'):
-            self.assertRegex(self.t, r'<label for="%s">%s-item combo total</label>' %
+            self.assertRegex(self.t, r'<label for="%s">%s-item total</label>' %
                              (fid, fid[1]))
 
     def test_robux_hint_wiring(self):

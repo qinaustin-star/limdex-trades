@@ -1749,6 +1749,7 @@ class TradeBotService:
             self.client.stop_check = lambda: self._stop_event.is_set()
             self._status.update({"running": True, "started_at": time.time(),
                                  "trades_sent": 0, "last_error": None})
+            self.last_user_priority = None
             self._set_phase("setup", "Preparing run…")
             self._recipient_exclusions_ready = False
 
@@ -1796,7 +1797,8 @@ class TradeBotService:
 
     def status(self):
         with self._cells_lock:
-            out = dict(self._status, phase=self._phase, summary=self._summary)
+            out = dict(self._status, phase=self._phase, summary=self._summary,
+                       users_preview_ready=getattr(self, "last_user_priority", None) is not None)
         # the status poll (~1/s) used to re-read (and prune-rewrite)
         # trade_log.json every call - a 5s cache keeps the count fresh enough
         now = time.time()

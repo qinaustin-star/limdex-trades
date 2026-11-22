@@ -27,6 +27,7 @@ class RecipientControlUiTests(unittest.TestCase):
         self.cfg["app"]["user_id"]="77"
         self.running=False
         self.starts=0
+        self.start_requests=[]
         self.saves=[]
         self.fail_save=False
         self.external=[]
@@ -50,6 +51,7 @@ class RecipientControlUiTests(unittest.TestCase):
                     r.fulfill(json=self.cfg)
             elif u.path=="/api/send/start":
                 self.starts+=1
+                self.start_requests.append(r.request.post_data_json)
                 self.running=True
                 r.fulfill(json={"ok":True,"groups":0})
             elif u.path=="/api/send/stop":
@@ -87,7 +89,7 @@ class RecipientControlUiTests(unittest.TestCase):
         self.page.evaluate("async()=>{show(4);await syncQuickSettings();}")
         self.assertEqual(selector.input_value(),"100")
         self.assertEqual(self.page.locator("#v4").get_by_role("link",name="Data from RoUtility").count(),0)
-        self.assertEqual(self.page.locator("#settingsOverlay").get_by_role("link",name="Data from RoUtility",include_hidden=True).count(),1)
+        self.assertEqual(self.page.locator("#settingsOverlay").get_by_role("link",name="Data from RoUtility",include_hidden=True).count(),0)
         for width in (1440,375):
             self.page.set_viewport_size({"width":width,"height":960})
             for theme in ("light","dark"):
@@ -116,6 +118,17 @@ class RecipientControlUiTests(unittest.TestCase):
         self.assertTrue(self.page.locator("#recipientTopLock").is_hidden())
         self.assertEqual(self.external,[])
 
+    def test_dry_run_is_agent_only_and_submits_the_existing_flag(self):
+        self.assertEqual(self.page.get_by_role("checkbox",name="Dry run").count(),0)
+        self.page.route("**/api/queue",lambda r:r.fulfill(json={"queue":[
+            {"path":"custom","payload":{"offer":{"101":1},"require":{"202":1}}}],
+            "contributions":[],"revision":1}))
+        self.page.evaluate("()=>{void startSend(true)}")
+        self.page.get_by_role("dialog").get_by_role("button",name="Dry run",exact=True).click()
+        self.page.wait_for_function("sendRunning && !sendStarting")
+        self.assertEqual(self.start_requests,[{"dry_run":True}])
+        self.assertEqual(self.external,[])
+
     def test_failed_save_blocks_start_and_double_click_only_starts_once(self):
         selector=self.page.locator("#recipientTopCount")
         self.assertEqual(selector.count(),1,"Compact exclusion selector is missing")
@@ -123,7 +136,7 @@ class RecipientControlUiTests(unittest.TestCase):
         selector.select_option("500")
         self.page.evaluate("async()=>await startSend()")
         self.assertEqual(self.starts,0)
-        self.assertIn("save",self.page.locator("#sendStatus").inner_text().lower())
+        self.assertIn("save",self.page.locator("#sendFeedback").inner_text().lower())
         self.fail_save=False
         selector.select_option("1000")
         self.page.evaluate("()=>{window.pendingStart=Promise.all([startSend(),startSend()]);}")

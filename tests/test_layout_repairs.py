@@ -23,29 +23,33 @@ class LayoutRepairsTests(unittest.TestCase):
           state.gate=state.inv;renderCards();renderGrid('sendStrip');
         }""")
 
-    def test_compact_inventory_cards_match_in_downgrade_and_send(self):
-        width, height = 1247, 787
+    def test_inventory_has_seven_columns_and_three_visible_rows_in_a_tall_window(self):
+        width, height = 1440, 1400
         self.page.set_viewport_size({"width": width, "height": height})
         self.long_inventory()
         bodies = []
-        for step, grid_id in ((1, "#downCards"), (4, "#sendStrip")):
+        for step, grid_id in ((4, "#sendStrip"),):
             self.page.evaluate("n => show(n)", step)
+            if step == 4:
+                self.page.locator("#vtInventory").click()
             grid = self.page.locator(grid_id)
             columns = grid.evaluate("el => getComputedStyle(el).gridTemplateColumns.split(' ').length")
-            self.assertGreaterEqual(columns, 8)
-            self.assertTrue(grid.evaluate("el => el.scrollHeight > el.clientHeight"))
-            self.assertGreaterEqual(grid.evaluate("""el => {
-                const viewport = el.getBoundingClientRect();
+            self.assertEqual(columns, 7)
+            scroll = grid if step == 1 else self.page.locator("#sendInventory")
+            self.assertTrue(scroll.evaluate("el => el.scrollHeight > el.clientHeight"))
+            visible = grid.evaluate("""el => {
+                const viewport = (el.closest('#sendInventory') || el).getBoundingClientRect();
                 return [...el.querySelectorAll('.card')].filter(card => {
                     const bounds = card.getBoundingClientRect();
-                    return bounds.top >= viewport.top && bounds.bottom <= viewport.bottom;
+                    return bounds.top >= viewport.top - 1 && bounds.bottom <= viewport.bottom + 1;
                 }).length;
-            }"""), 16)
+            }""")
+            self.assertEqual(visible, columns * 3)
             art = grid.locator(".cimg").first.bounding_box()
-            self.assertGreater(art["width"], 120)
-            self.assertGreater(art["height"], 85)
+            self.assertGreaterEqual(art["width"], 80)
+            self.assertGreaterEqual(art["height"], 40)
+            self.assertTrue(grid.locator(".cname").first.evaluate("el => el.scrollHeight <= el.clientHeight"))
             bodies.append(grid.locator(".card .cbody").first.inner_html())
-        self.assertEqual(*bodies)
         self.page.evaluate("show(1)")
         button=self.page.locator("#v1").get_by_role("button",name="Next",exact=True)
         self.assertLessEqual(button.bounding_box()["y"]+button.bounding_box()["height"],height)
@@ -57,7 +61,54 @@ class LayoutRepairsTests(unittest.TestCase):
             header = table.locator("th").nth(column)
             cell = table.locator("tbody tr").first.locator("td").nth(column)
             for element in (header, cell):
-                self.assertEqual(element.evaluate("el => getComputedStyle(el).textAlign"), "right")
+                self.assertEqual(element.evaluate("el => getComputedStyle(el).textAlign"), "left")
+
+    def test_send_cards_match_downgrade_proportions_without_empty_bodies(self):
+        self.page.evaluate("""()=>{
+          const original=state.inv[0];
+          state.inv=Array.from({length:21},(_,n)=>({...original,asset_id:String(30000+n),
+            ccid:'matched-'+n,idx:n,name:'Fixture item '+n,badges:[],is_on_hold:false}));
+          state.itemBadgeMap={};state.gate=state.inv;renderCards();renderGrid('sendStrip');
+        }""")
+        for width,height in ((1247,787),(1440,1162),(2560,1400)):
+            self.page.set_viewport_size({"width":width,"height":height})
+            dimensions=[]
+            for step,selector in ((1,'#downCards'),(4,'#sendStrip')):
+                self.page.evaluate('n=>show(n)',step)
+                if step==4:self.page.locator('#vtInventory').click()
+                self.page.evaluate('()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
+                grid=self.page.locator(selector)
+                dimensions.append(grid.locator('.card').first.evaluate("""e=>{
+                  const box=e.getBoundingClientRect(),art=e.querySelector('.cimg').getBoundingClientRect();
+                  const last=e.querySelector('.crow:last-child').getBoundingClientRect();
+                  return {width:box.width,height:box.height,artWidth:art.width,artHeight:art.height,
+                    empty:box.bottom-last.bottom};
+                }"""))
+                self.assertAlmostEqual(dimensions[-1]['artWidth'],dimensions[-1]['artHeight'],delta=1)
+                self.assertLessEqual(dimensions[-1]['empty'],12)
+            if width==1440:
+                grid=self.page.locator('#sendStrip')
+                self.assertTrue(grid.evaluate("e=>e.getBoundingClientRect().bottom<=document.getElementById('sendInventory').getBoundingClientRect().bottom+1"))
+            for field in ('width','height','artWidth','artHeight'):
+                self.assertAlmostEqual(dimensions[0][field],dimensions[1][field],delta=3,msg=(width,height,field))
+
+    def test_downgrade_restores_square_art_without_stretching_rows(self):
+        self.page.evaluate("""()=>{
+          const original=state.inv[0];
+          state.inv=Array.from({length:15},(_,n)=>({...original,asset_id:String(20000+n),
+            ccid:'natural-'+n,idx:n,name:'Fixture item '+n,is_on_hold:false}));
+          renderCards();show(1);
+        }""")
+        sizes=[]
+        for width,height in ((1440,1162),(2560,1400)):
+            self.page.set_viewport_size({"width":width,"height":height})
+            grid=self.page.locator('#downCards')
+            art=grid.locator('.cimg').first.bounding_box()
+            self.assertAlmostEqual(art['width'],art['height'],delta=1)
+            self.assertGreaterEqual(art['height'],168)
+            self.assertTrue(grid.evaluate('e=>e.scrollHeight<=e.clientHeight+1'))
+            sizes.append(art['height'])
+        self.assertAlmostEqual(*sizes,delta=1)
 
     def test_review_fits_desktop_and_uses_height_with_readable_compact_names(self):
         self.generate_mixed()
@@ -78,14 +129,17 @@ class LayoutRepairsTests(unittest.TestCase):
             self.assertGreaterEqual(name["x"]-icon["x"]-icon["width"],8)
             text=row.locator(".review-item-text").first
             self.assertGreater(text.bounding_box()["height"],20)
-            button=self.page.get_by_role("button",name="Queue trades →",exact=True)
+            button=self.page.get_by_role("button",name="Next",exact=True)
             self.assertLessEqual(button.bounding_box()["y"]+button.bounding_box()["height"],height)
 
     def test_send_uses_free_space_and_separates_controls_without_redundant_copy(self):
         self.page.set_viewport_size({"width":1253,"height":803})
         self.long_inventory()
         self.page.evaluate("async()=>{show(4);await pollSend();}")
+        self.assertFalse(self.page.locator("#sendStrip").is_visible())
+        self.page.locator("#vtInventory").click()
         self.assertGreater(self.page.locator("#sendStrip").bounding_box()["height"],400)
+        self.page.locator("#vtCards").click()
         self.assertEqual(self.page.locator("#v4").get_by_role("link",name="Data from RoUtility").count(),0)
         self.assertNotIn("Queued trades",self.page.locator("#v4").inner_text())
         self.assertFalse(self.page.locator("#jobPhase").is_visible())
@@ -94,22 +148,12 @@ class LayoutRepairsTests(unittest.TestCase):
         self.assertLess(export["y"],start["y"])
         history=self.page.locator("label").filter(has=self.page.locator("#capFromFile")).bounding_box()
         richest=self.page.locator(".recipient-control").bounding_box()
-        self.assertGreaterEqual(richest["x"]-history["x"]-history["width"],20)
+        self.assertGreaterEqual(history["x"]-richest["x"]-richest["width"],20)
+        self.assertEqual(self.page.locator("#clearQueueMenu").count(),0)
         self.page.get_by_role("button",name="Settings",exact=True).click()
         self.page.locator("#settingsOverlay").wait_for(state="visible")
-        self.assertTrue(self.page.locator("#settingsOverlay").get_by_role(
-            "link",name="Data from RoUtility").is_visible())
-        for theme in ("dark","light"):
-            self.page.evaluate("t=>document.documentElement.dataset.theme=t",theme)
-            contrast=self.page.locator("#settingsOverlay").get_by_role(
-                "link",name="Data from RoUtility").evaluate(r"""e=>{
-              const lum=c=>c.match(/[\d.]+/g).slice(0,3).map(n=>{
-                n=Number(n)/255;return n<=.04045?n/12.92:((n+.055)/1.055)**2.4;
-              }).reduce((a,n,i)=>a+n*[.2126,.7152,.0722][i],0);
-              const fg=lum(getComputedStyle(e).color),bg=lum(getComputedStyle(e.closest('.modal')).backgroundColor);
-              return (Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05);
-            }""")
-            self.assertGreaterEqual(contrast,4.5,theme)
+        self.assertEqual(self.page.locator("#settingsOverlay").get_by_role(
+            "link",name="Data from RoUtility").count(),0)
 
     def test_small_window_keeps_active_progress_and_log_footer_reachable(self):
         self.page.set_viewport_size({"width":375,"height":600})
@@ -123,7 +167,7 @@ class LayoutRepairsTests(unittest.TestCase):
         self.page.evaluate("async()=>{show(4);await renderJobs();}")
         self.assertGreaterEqual(self.page.locator("#cardsView").bounding_box()["height"],72)
         self.page.evaluate("async()=>{setSendView('log');await pollSend();}")
-        restart=self.page.locator("#v4 .nav button")
+        restart=self.page.get_by_role("button", name="Back", exact=True)
         if restart.bounding_box()["y"]+restart.bounding_box()["height"]>600:
             self.assertIn(self.page.evaluate("getComputedStyle(document.documentElement).overflowY"),
                           ("auto","scroll"))

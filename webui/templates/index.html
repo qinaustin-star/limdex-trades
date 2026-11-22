@@ -94,7 +94,6 @@
     .step-label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     @media(max-width:1080px){
       header h1 { display:none; }
-      .step-tab + .step-tab::before { width:var(--space-4); margin:0 var(--space-2); }
     }
     @media(max-width:880px){ .step-label { display:none; } .step-tab.active .step-label { display:inline; } }
     .step-tab .step-dot { width:20px; height:20px; border-radius:var(--radius-full); display:inline-flex;
@@ -102,13 +101,17 @@
                           font-weight:var(--fw-semibold); border:1px solid var(--line); color:var(--muted); flex:0 0 auto; }
     .step-tab + .step-tab::before { content:""; width:var(--space-6); height:1px; background:var(--border);
                                     margin:0 var(--space-3); }
+    @media(max-width:1080px){
+      .step-tab + .step-tab::before { width:var(--space-4); margin:0 var(--space-2); }
+    }
     .step-tab.active { color:var(--text); font-weight:var(--fw-semibold); }
     .step-tab.active .step-dot { background:var(--accent); border-color:var(--accent); color:var(--on-fill); }
     .step-tab.done { color:var(--muted); }
     .step-tab.done .step-dot { background:var(--ok); border-color:var(--ok); color:var(--on-fill); }
     main { padding:20px 24px; width:100%; max-width:1440px; margin:0 auto; flex:1; min-height:0; min-width:0; }
+    @media(max-width:1080px){ main { padding-block:14px; } }
     .view { display:none; min-width:0; } .view.active { display:flex; flex-direction:column; height:100%; min-height:0; animation:viewIn var(--dur-base) var(--ease-out); }
-    .view > :not(.workspace-scroll):not(#reviewScroll):not(#sendStrip):not(#cardsView):not(#logBox):not(#usersView) { flex-shrink:0; }
+    .view > :not(.workspace-scroll):not(#reviewScroll):not(.send-content) { flex-shrink:0; }
     #downCards,.inventory-scroll { flex:1; min-height:0; overflow:auto; align-content:start; padding:2px; }
     #downCards,#sendStrip { grid-auto-rows:max-content; }
     .view > .hint:empty,.status-line:empty { display:none; }
@@ -210,7 +213,7 @@
     .card.excluded .cimg img { filter:saturate(.15) brightness(.65); }
     .card.excluded .cimg .ph { opacity:.35; }
     .card.excluded .cname { text-decoration:line-through; color:var(--muted); }
-    .cimg { position:relative; aspect-ratio:3/2; max-height:132px; background:var(--avatar); display:flex; align-items:center; justify-content:center; }
+    .cimg { position:relative; width:100%; aspect-ratio:3/2; max-height:132px; background:var(--avatar); display:flex; align-items:center; justify-content:center; }
     .cimg img { width:80%; height:80%; object-fit:contain; display:none; }
     .cimg img.on { display:block; }
     .provider-indicators { position:absolute; left:6px; bottom:6px; z-index:3; display:flex; align-items:center; gap:3px; padding:3px 4px; border:1px solid var(--border); border-radius:999px; background:var(--panel); pointer-events:none; }
@@ -226,7 +229,7 @@
     .cimg .cbadge img.hold-icon { display:inline-block; }
     .iclock { width:11px; height:11px; margin-left:2px; vertical-align:-1px; }
     .iclock circle, .iclock path { stroke:var(--text); stroke-width:2.2; fill:none; stroke-linecap:round; }
-    .card.allheld { opacity:.5; }
+    .card.allheld { border-style:dashed; }
     .ckmark { position:absolute; bottom:6px; right:6px; width:20px; height:20px; border-radius:50%; background:var(--fill); display:flex; align-items:center; justify-content:center; opacity:0; transform:scale(.6); transition:opacity .15s, transform .15s; pointer-events:none; }
     .ckmark svg { width:11px; height:11px; }
     .card.excluded .ckmark { opacity:0; transform:scale(.6); }
@@ -238,7 +241,8 @@
 .xbtn { width:34px; padding:2px 0; text-align:center; line-height:1.2; display:inline-flex; align-items:center; justify-content:center; }
 tr.row-excluded td { opacity:.4; }
     .cbody { padding:9px 10px 10px; }
-    .card .cbody { padding:7px 8px; }
+    .card .cbody { padding:6px 8px; }
+    .card .cname { margin-bottom:4px; }
     .item-badges { display:flex; flex-wrap:wrap; align-items:center; gap:2px; padding:2px; min-width:0; max-width:100%; box-sizing:border-box; overflow:visible; }
     .badge-overlay { position:absolute; z-index:3; pointer-events:auto; }
     .badge-overlay.top-left { top:4px; left:4px; }
@@ -247,20 +251,23 @@ tr.row-excluded td { opacity:.4; }
     .item-badges .item-badge img { display:block; width:18px; height:18px; object-fit:contain; filter:none; opacity:1; }
     .item-badge-status { display:flex; align-items:center; gap:4px; padding:3px 6px; color:var(--muted); font-size:11px; }
     .item-badge-status img.hold-icon, .item-badge-status .iclock { width:16px; height:16px; object-fit:contain; }
-    .robux-icon { width:16px; height:16px; object-fit:contain; vertical-align:-3px; }
+    .robux-icon { display:block; flex:none; width:16px; height:16px; object-fit:contain; }
     [data-theme="light"] .robux-icon { filter:brightness(.55); }
-    .robux-amount { display:inline-flex; align-items:center; gap:3px; white-space:nowrap; }
+    .robux-amount { display:inline-flex; align-items:center; gap:3px; white-space:nowrap; vertical-align:middle; line-height:20px; }
+    .review-robux { display:inline-flex; align-items:center; gap:4px; }
     .review-item-badges { display:flex; align-items:center; flex-wrap:nowrap; gap:3px; }
     .review-item-badges .item-badges { flex-wrap:nowrap; padding:0; }
     .review-item-badges .review-item-name { position:absolute; top:0; left:0; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
     .uitem { min-width:0; }
     .uitem .item-badges { padding:2px 0 0; }
     @media(max-width:560px){ #customModal .slots { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-    .cname { font-size:var(--fs-base); font-weight:var(--fw-semibold); color:var(--text); line-height:1.3; margin-bottom:var(--space-2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .cname { font-size:var(--fs-base); font-weight:var(--fw-semibold); color:var(--text); line-height:1.3;
+      margin-bottom:var(--space-2); min-height:2.6em; overflow:hidden; overflow-wrap:anywhere;
+      display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
     .crow { display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:2px; }
     .crow:last-child { margin-bottom:0; }
     .crow span { min-width:0; overflow:hidden; text-overflow:ellipsis; font-family:var(--mono); font-size:var(--fs-xs); color:var(--muted); text-transform:uppercase; letter-spacing:.06em; white-space:nowrap; }
-    .crow .source-icon { width:13px; height:13px; vertical-align:-2px; }
+    .crow .source-icon { width:16px; height:16px; vertical-align:-4px; }
     .crow b { font-family:var(--mono); font-size:var(--fs-sm); color:var(--text); font-weight:var(--fw-semibold); white-space:nowrap; }
     .ccc { font-family:var(--mono); font-size:10px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; letter-spacing:.03em; border-top:1px solid var(--border); padding-top:6px; margin-top:4px; }
     .ccc strong { color:var(--muted); }
@@ -276,8 +283,8 @@ tr.row-excluded td { opacity:.4; }
     table.inv th { text-align:left; font-family:var(--mono); font-size:11px; color:var(--muted);
                    padding:6px 8px; border-bottom:1px solid var(--border); }
     table.inv td { padding:6px 8px; border-bottom:1px solid var(--hairline); }
-    table.inv .inv-number { text-align:right; font-variant-numeric:tabular-nums; }
-    table.inv input.val { width:110px; text-align:right; }
+    table.inv .inv-number { text-align:left; font-variant-numeric:tabular-nums; }
+    table.inv input.val { width:110px; text-align:left; }
     /* modal */
     .modal-back { position:fixed; inset:0; background:var(--scrim); display:none;
                   align-items:center; justify-content:center; z-index:200; }
@@ -305,10 +312,11 @@ tr.row-excluded td { opacity:.4; }
     #reviewTable input.rn { width:100%; min-width:0; font-family:inherit; font-size:12px; }
     #reviewTable .review-items { overflow:hidden; text-overflow:ellipsis; }
     #reviewTable .review-side { display:flex; align-items:center; gap:4px; min-width:0; }
-    #reviewTable .review-item-text { min-width:0; overflow:hidden; white-space:normal; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-height:15px; overflow-wrap:anywhere; }
+    #reviewTable th { white-space:normal; }
+    #reviewTable .review-item-text { min-width:0; white-space:normal; line-height:15px; overflow-wrap:anywhere; }
     #reviewTable .review-robux { flex:none; font-variant-numeric:tabular-nums; }
     #reviewTable .review-flag-item { display:inline-flex; align-items:center; }
-    #reviewTable .review-number { font-variant-numeric:tabular-nums; text-align:right; overflow:hidden; text-overflow:ellipsis; }
+    #reviewTable .review-number { font-variant-numeric:tabular-nums; text-align:left; overflow:hidden; text-overflow:ellipsis; }
     #reviewTable td:focus-visible,#reviewScroll:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
     #reviewTable .review-flags { overflow-x:auto; padding-left:4px; padding-right:4px; }
     #reviewTable .btn-x { width:24px; min-height:28px; padding:2px; }
@@ -327,7 +335,7 @@ tr.row-excluded td { opacity:.4; }
                  border-radius:0; padding:7px 0; margin-bottom:0; display:flex; gap:9px;
                  align-items:center; flex-wrap:wrap; }
     .trade-row:last-child { border-bottom:none; }
-    .trade-row .tline { color:var(--text-dim); flex:0 0 auto; min-width:24px; text-align:right; }
+    .trade-row .tline { color:var(--text-dim); flex:0 0 auto; min-width:24px; text-align:left; }
     .trade-row .tname { font-family:var(--mono); color:var(--accent); flex:0 0 180px; min-width:0; }
     .trade-row .tdetail { flex:1 1 320px; font-size:12px; color:var(--muted); word-break:break-word;
                           padding-left:2.2em; text-indent:-2.2em; }
@@ -349,16 +357,39 @@ tr.row-excluded td { opacity:.4; }
     .status-line { font-family:var(--mono); font-size:12px; color:var(--muted); margin-bottom:10px; user-select:text; }
     .status-line.err { color:var(--fail); }
     .status-line.ok { color:var(--sent); }
-    #sendStrip { flex:1; min-height:120px; overflow-y:auto; padding:2px 4px 2px 2px; align-content:start; }
-    .send-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 20px; margin-bottom:12px; }
-    .send-heading h2,.send-heading .row { margin:0; }
-    .run-limits { column-gap:24px; row-gap:12px; }
+    .send-heading { margin:0 0 8px; }
+    .send-toolbar,.run-limits { margin-bottom:8px; }
+    .send-history { margin:0; }
+    .send-queue { position:relative; }
+    .send-queue > summary { list-style:none; }
+    .send-queue > summary::-webkit-details-marker { display:none; }
+    .send-queue > summary::after { content:""; display:inline-block; margin-left:8px;
+      width:6px; height:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-2px) rotate(45deg); }
+    #queueList { position:absolute; z-index:25; top:calc(100% + 4px); right:0; width:min(540px, calc(100vw - 48px));
+      max-height:clamp(110px, 40dvh, 340px); overflow:auto; padding:4px 12px;
+      color:var(--text); background:var(--panel); border:1px solid var(--border); border-radius:8px; box-shadow:var(--shadow-3); }
+    @media(max-width:720px){ #queueList { position:static; } }
+    .send-toolbar .viewtoggle { margin-left:auto; }
+    .send-content { flex:1 1 0; min-height:0; overflow:hidden; display:flex; }
+    .send-pane { flex:1; min-width:0; min-height:0; overflow:auto; padding:2px; }
+    .send-pane[hidden] { display:none; }
+    #sendStrip { align-content:start; }
+    .send-footer { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;
+      border-top:1px solid var(--border); padding-top:8px; margin-top:8px; }
+    .send-footer .row { margin:0; }
+    #v4 .send-footer { margin-top:8px; }
+    #v4 .clear-menu-options { top:auto; bottom:calc(100% + 4px); left:auto; right:0;
+      max-height:calc(100dvh - 100px); overflow:auto; }
+    #sendRunStatus:not(:empty),#sendStatus:not(:empty),#sendFeedback:not(:empty) { margin-bottom:6px; }
+    .run-limits { column-gap:24px; row-gap:8px; }
     .run-limits > label { display:inline-flex; align-items:center; }
     .run-limits .recipient-control { padding-left:24px; border-left:1px solid var(--border); }
-    #cardsView { flex:0 1 auto; max-height:42%; min-height:0; overflow:auto; }
-    #cardsView:has(#cellsGrid:not(:empty)) { margin-top:12px; min-height:96px; }
-    #logBox { flex:1; min-height:100px; height:auto; margin-top:12px; }
-    #usersView { flex:1; min-height:0; overflow:auto; }
+    #logBox { height:auto; padding:10px; overflow-wrap:anywhere; }
+    #usersView .tdesc { white-space:normal; overflow-wrap:anywhere; }
+    .log-link { display:inline-flex; width:22px; height:20px; align-items:center; justify-content:center; }
+    .log-link svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.75; }
+    .cell .trow[role="button"]:hover { color:var(--link-soft); }
+    .cell .trow[role="button"]:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
     @media(max-width:800px){
       #reviewTable { min-width:1040px; }
       .run-limits .recipient-control { padding-left:0; border-left:0; }
@@ -368,9 +399,9 @@ tr.row-excluded td { opacity:.4; }
       body { height:auto; min-height:100dvh; overflow:visible; }
       main { flex:auto; }
       .view.active { height:auto; }
-      #downCards,.inventory-scroll,#reviewScroll,#sendStrip { flex:auto; max-height:55dvh; }
-      #cardsView,#logBox { max-height:42dvh; }
-      #usersView { max-height:65dvh; }
+      #downCards,.inventory-scroll,#reviewScroll { flex:auto; max-height:55dvh; }
+      #v4 .send-content { flex:1 1 auto; min-height:140px; max-height:55dvh; }
+      .send-footer { position:sticky; bottom:0; background:var(--bg); z-index:5; }
     }
     /* send-cards view */
     .viewtoggle { display:inline-flex; background:var(--card); border:1px solid var(--border);
@@ -403,6 +434,9 @@ tr.row-excluded td { opacity:.4; }
                     flex:0 0 auto; overflow:hidden; }
     .cell .avatar img { width:100%; height:100%; object-fit:cover; display:block; }
     .cell .cbody { flex:1; min-width:0; }
+    #cellsGrid .cbody { padding:0; }
+    #cellsGrid .log-link { height:17px; }
+    #cellsGrid .trow { padding-block:1px; }
     .cell .uname { font-weight:var(--fw-semibold); font-size:var(--fs-md); }
     .cell .uinfo { font-family:var(--mono); font-size:var(--fs-xs); color:var(--muted); margin-bottom:3px; }
     .cell .trow { display:flex; gap:8px; align-items:center; font-size:12px;
@@ -468,6 +502,7 @@ tr.row-excluded td { opacity:.4; }
       background-size:200% 100%; animation:shimmer 1.5s linear infinite; }
     .sk-line.w60 { width:60%; } .sk-line.w80 { width:80%; }
     .state { text-align:center; padding:var(--space-8) var(--space-4); color:var(--muted); }
+    .grid > .state { grid-column:1/-1; }
     .state .state-title { font-size:var(--fs-base); font-weight:var(--fw-semibold); color:var(--text); margin-bottom:var(--space-1); }
     .state .state-msg { font-size:var(--fs-sm); margin-bottom:var(--space-4); }
     .source-icon { width:16px; height:16px; object-fit:contain; vertical-align:-3px; margin-right:4px; }
@@ -487,6 +522,28 @@ tr.row-excluded td { opacity:.4; }
     #queueList .trade-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px 16px; padding:10px 0; border-bottom:1px solid var(--border); }
     #queueList .trade-row > span:nth-child(2) { grid-column:1; overflow-wrap:anywhere; color:var(--muted); }
     #queueList .trade-row button { grid-column:2; grid-row:1 / span 2; align-self:center; }
+    .step-tab { border:0; background:none; padding:0; cursor:pointer; }
+
+    .inventory-badges { margin:0 0 4px; padding:0; }
+    .inventory-badges:empty { display:none; }
+    .inventory-badges + .crow { margin-top:auto; }
+    #displayBasis,#comboNote,#targetModal .source-button { color:var(--text); }
+    #v1 .btn-ghost,header .btn-ghost { color:var(--text); }
+    #targetModal .field span { margin-bottom:7px; }
+    #targetModal .btn-ghost { color:var(--text); }
+
+
+
+
+
+    .run-limits .hint { color:var(--text); }
+    @media(min-width:1100px){
+      .send-toolbar,.run-limits { margin-bottom:5px; }
+      #v4 .send-footer { margin-top:6px; }
+    }
+
+
+    .review-actions { display:flex; justify-content:flex-end; gap:2px; }
     @media(max-width:640px){
       header { flex-wrap:wrap; gap:8px; padding:12px 16px; }
       header .steps { flex-basis:100%; padding-right:144px; }
@@ -501,16 +558,129 @@ tr.row-excluded td { opacity:.4; }
       *,*::before,*::after { animation-duration:.01ms !important; animation-iteration-count:1 !important;
         transition-duration:.01ms !important; scroll-behavior:auto !important; }
     }
-  </style>
+      input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none;box-shadow:0 0 0 1px var(--accent);border-color:var(--accent)}
+    #targetModal .field label{display:block;margin-bottom:8px}
+    #targetModal .field{margin-bottom:16px}
+    table.inv .inv-number,table.inv input.val,#reviewTable .review-number,.trade-row .tline{text-align:left}
+    #reviewTable .review-actions{display:flex;justify-content:flex-end;gap:2px}
+    .robux-amount{vertical-align:middle;line-height:20px}
+    .robux-icon{display:block;flex:none;vertical-align:initial}
+    .review-robux{display:inline-flex;align-items:center;gap:4px}
+    .is-generating{position:relative;background:var(--card)!important;color:var(--text)!important;padding-right:36px}
+    .is-generating::after{content:"";position:absolute;right:12px;top:calc(50% - 6px);width:12px;height:12px;border:2px solid var(--muted);border-right-color:transparent;border-radius:50%;animation:generateSpin .7s linear infinite}
+    @keyframes generateSpin{to{transform:rotate(360deg)}}
+    .send-content{flex:1;min-height:0;overflow:hidden;display:flex}
+    .send-pane{flex:1;min-width:0;min-height:0;overflow:auto;padding:2px}
+    .send-pane[hidden]{display:none}
+    #v4>.send-content{flex-shrink:1}
+    #v4 .run-limits{gap:10px 14px;margin-bottom:4px}
+    #v4 .run-limits .hint{margin:0}
+    #v4 .run-limits .recipient-control{border:0;padding:0}
+    .send-toolbar{justify-content:flex-end;margin-bottom:8px}
+    .send-footer{border-top:1px solid var(--border);padding-top:10px;margin-top:10px}
+    .send-footer .row{margin:0}
+    #cardsView,#usersView,#logBox{max-height:none;min-height:0;margin:0}
+    #sendStrip{overflow:visible;min-height:0}
+    #queueList{position:static;width:100%;max-height:none;overflow:visible;border:0;box-shadow:none;padding:0;background:transparent}
+    #queueList .trade-row{display:grid;grid-template-columns:180px minmax(0,1fr);padding:10px;gap:12px}
+    .history-cap{margin-left:auto}
+    #customModal .invcard > .qbadge{left:6px;right:auto;top:6px}
+    #customModal .invcard > .cbadge{left:auto;right:6px;top:6px}
+    #customModal .picker-badges{display:flex;min-height:20px;align-items:center;gap:2px;margin:2px 0 4px}
+    #customModal .picker-badges img{width:16px;height:16px;object-fit:contain;display:block}
+    #customModal .invimg .item-badge img{width:16px;height:16px;display:block}
+    #customModal .slot-art .badge-overlay{max-width:calc(100% - 42px)}
+    @media(max-width:800px){.history-cap{margin-left:0}.send-footer{position:sticky;bottom:0;background:var(--bg)}}
+
+  #settingsOverlay{animation:none;align-items:center;padding:20px 16px;--settings-surface:#1a1a1c;--settings-group:#2a2a2d;--settings-field:#2a2a2d;--settings-line:#38383a}
+  [data-theme="light"] #settingsOverlay{--settings-surface:#f5f5f7;--settings-group:#fff;--settings-field:#fff;--settings-line:#d2d2d7}
+  #settingsOverlay .modal{width:min(900px,92vw);padding:22px;border-radius:12px;background:var(--settings-surface);border-color:var(--settings-line);animation:none;box-shadow:0 12px 40px rgba(0,0,0,.4);font-size:13px}
+  #settingsOverlay details{background:var(--settings-group);border:1px solid var(--settings-line);border-radius:8px;padding:10px 14px;margin:0 0 10px}
+  #settingsOverlay summary{font-size:13px}
+  #settingsOverlay input,#settingsOverlay select,#settingsOverlay textarea{background:var(--settings-field);border-color:var(--settings-line);font-size:13px}
+  #settingsOverlay .settings-actions{margin-top:16px}
+
+    #cardsView,#usersView,#sendInventory{flex:1;min-width:0;overflow:auto}
+    .run-limits .send-history{margin:0}
+    #customModal .invcard{position:relative;padding-top:22px}
+    #customModal .picker-badges{justify-content:flex-start;height:auto;min-height:20px}
+    #customModal .picker-badges .item-badge{width:20px;height:20px;flex:0 0 20px}
+    #customModal .invimg .ph{pointer-events:none}
+    #customModal .invname{height:2.6em;line-height:1.3;white-space:normal;overflow:auto;text-overflow:clip}
+    #customModal .slot-art>.badge-overlay{top:4px;left:4px;bottom:auto;right:auto}
+    #customModal .slot-art>.cbadge.hold{top:4px;right:4px;left:auto}
+    #settingsOverlay .modal>h3{font-size:16px;margin:0 0 14px}
+    #settingsOverlay input[type="checkbox"]{width:16px;height:16px}
+#settingsOverlay{--dim:#9a9aa0;--muted:#9a9aa0}
+[data-theme="light"] #settingsOverlay{--dim:#6e6e73;--muted:#6e6e73}
+#settingsOverlay input:not([type="checkbox"]),#settingsOverlay select,#settingsOverlay textarea{border-radius:8px;padding:8px 12px}
+
+:is(#downCards,#sendStrip) .card{ background:var(--card); border:1px solid var(--border); border-radius:var(--radius-lg); overflow:hidden; cursor:pointer; user-select:none; position:relative; transition:border-color var(--dur-base) var(--ease-out), background var(--dur-base) var(--ease-out), transform var(--dur-fast) var(--ease-out); padding:0; }
+:is(#downCards,#sendStrip) .card:hover{ background:var(--card-hover); transform:translateY(-2px); border-color:var(--card-hover-border); }
+:is(#downCards,#sendStrip) .card.excluded{ background:var(--card); border-color:var(--fail); box-shadow:0 0 0 1px var(--fail); }
+:is(#downCards,#sendStrip) .card.excluded .cimg img{ filter:saturate(.15) brightness(.65); }
+:is(#downCards,#sendStrip) .card.excluded .cimg .ph{ opacity:.35; }
+:is(#downCards,#sendStrip) .card.excluded .cname{ text-decoration:line-through; color:var(--muted); }
+:is(#downCards,#sendStrip) .cimg{ position:relative; aspect-ratio:1/1; max-height:none; background:var(--avatar); display:flex; align-items:center; justify-content:center; }
+:is(#downCards,#sendStrip) .cimg img{ width:80%; height:80%; object-fit:contain; display:none; }
+:is(#downCards,#sendStrip) .cimg img.on{ display:block; }
+:is(#downCards,#sendStrip) .provider-indicators{ position:absolute; left:6px; bottom:6px; z-index:3; display:flex; align-items:center; gap:3px; padding:3px 4px; border:1px solid var(--border); border-radius:999px; background:var(--panel); pointer-events:none; }
+:is(#downCards,#sendStrip) .provider-indicators img{ display:block!important; width:15px!important; height:15px!important; object-fit:contain; margin:0; }
+:is(#downCards,#sendStrip) .ph{ font-size:34px; color:var(--muted); }
+:is(#downCards,#sendStrip) .cbadge{ position:absolute; top:6px; left:6px; font-size:12px; line-height:1; font-family:inherit; filter:none; background:transparent; color:var(--text); border:0; border-radius:var(--radius-xs); padding:1px 5px; text-shadow:0 1px 2px rgba(0,0,0,.75); pointer-events:auto; }
+:is(#downCards,#sendStrip) .cbadge.hold{ left:auto; right:6px; }
+:is(#downCards,#sendStrip) .qbadge{ top:6px; right:6px; font-size:12px; line-height:1; font-family:inherit; color:var(--text); background:transparent; border:0; border-radius:var(--radius-xs); padding:1px 5px; text-shadow:0 1px 2px rgba(0,0,0,.75); }
+:is(#downCards,#sendStrip) .cimg .cbadge img.hold-icon{ display:inline-block; }
+:is(#downCards,#sendStrip) .card.allheld{ opacity:.5; }
+:is(#downCards,#sendStrip) .ckmark{ position:absolute; bottom:6px; right:6px; width:20px; height:20px; border-radius:50%; background:var(--fill); display:flex; align-items:center; justify-content:center; opacity:0; transform:scale(.6); transition:opacity .15s, transform .15s; pointer-events:none; }
+:is(#downCards,#sendStrip) .ckmark svg{ width:11px; height:11px; }
+:is(#downCards,#sendStrip) .card.excluded .ckmark{ opacity:0; transform:scale(.6); }
+:is(#downCards,#sendStrip) .xmark{ position:absolute; bottom:6px; right:6px; width:20px; height:20px; border-radius:50%; background:var(--fail); display:flex; align-items:center; justify-content:center; opacity:0; transform:scale(.6); transition:opacity .15s, transform .15s; pointer-events:none; }
+:is(#downCards,#sendStrip) .xmark svg{ width:11px; height:11px; }
+:is(#downCards,#sendStrip) .card.excluded .xmark{ opacity:1; transform:scale(1); }
+:is(#downCards,#sendStrip) .card.selected{ border-color:var(--accent); box-shadow:0 0 0 2px var(--accent); }
+:is(#downCards,#sendStrip) .card.selected .ckmark{ opacity:1; transform:scale(1); }
+:is(#downCards,#sendStrip) .cbody{ padding:9px 10px 10px; }
+:is(#downCards,#sendStrip) .card .cbody{ padding:9px 10px 10px; }
+:is(#downCards,#sendStrip) .cname{ font-size:var(--fs-base); font-weight:var(--fw-semibold); color:var(--text); line-height:1.3; margin-bottom:var(--space-2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+:is(#downCards,#sendStrip) .crow{ display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:3px; }
+:is(#downCards,#sendStrip) .crow:last-child{ margin-bottom:0; }
+:is(#downCards,#sendStrip) .crow span{ min-width:0; overflow:hidden; text-overflow:ellipsis; font-family:var(--mono); font-size:var(--fs-xs); color:var(--muted); text-transform:uppercase; letter-spacing:.06em; white-space:nowrap; }
+:is(#downCards,#sendStrip) .crow .source-icon{ width:13px; height:13px; vertical-align:-2px; }
+:is(#downCards,#sendStrip) .crow b{ font-family:var(--mono); font-size:var(--fs-sm); color:var(--text); font-weight:var(--fw-semibold); white-space:nowrap; }
+#settingsOverlay .secret-eye{min-width:36px;min-height:36px;padding:6px}
+#settingsOverlay .secret-eye svg{width:20px;height:20px;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:2}
+#settingsOverlay .secret-eye[aria-pressed="true"]{color:var(--accent)}
+
+  #settingsOverlay .modal{max-height:calc(100dvh - 40px);min-height:0;box-sizing:border-box}
+  #settingsOverlay .modal>h3,#settingsOverlay .modal-top,#settingsOverlay .settings-actions{flex:0 0 auto}
+  #settingsBody,#settingsOverlay #tab-settings{flex:1 1 auto;min-height:0;overflow:auto;padding:2px 4px 12px 2px;scroll-padding:12px;display:block}
+  #settingsOverlay details{flex:none;overflow:visible}
+  #settingsOverlay input[type="checkbox"]{appearance:none;-webkit-appearance:none;box-sizing:border-box;flex:0 0 16px!important;width:16px!important;min-width:16px;max-width:16px;height:16px!important;min-height:16px;max-height:16px;padding:0!important;margin:0;border:1px solid #606067;border-radius:4px;background:var(--settings-field);cursor:pointer;vertical-align:middle}
+  #settingsOverlay input[type="checkbox"]:checked{background-color:#1470c9;border-color:#1470c9;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3.5 8 3 3 6-6' stroke='white' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-size:14px;background-position:center;background-repeat:no-repeat}
+  #settingsOverlay input[type="checkbox"]::after{content:none}
+  #settingsOverlay input[type="checkbox"]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  #settingsOverlay input[type="checkbox"]:disabled{opacity:.5}
+
+  #settingsOverlay .rngrow .btn{flex:0 0 34px;width:34px;min-width:34px;height:34px;padding:0;font-size:20px}
+  #settingsOverlay .rngrow{display:grid;grid-template-columns:minmax(0,1fr) 90px 34px;gap:8px}
+  #settingsOverlay .rngrow label{display:flex;align-items:center;gap:8px;min-width:0}
+  #settingsOverlay .rngrow label input[data-kind="range"]{flex:1;min-width:0;width:100%}
+  #settingsOverlay .rngrow input.rbuf{width:100%;min-width:0;box-sizing:border-box}
+  :is(#downCards,#sendStrip){grid-template-columns:repeat(auto-fill,minmax(min(100%,168px),1fr));gap:12px}
+  #sendStrip{height:auto;grid-auto-rows:max-content;align-content:start}
+  #v4 .run-limits>.send-toolbar{margin:0 0 0 auto;flex:0 0 auto}
+  #downCards .cname,#sendStrip .card .cname,#customModal .invname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:0;height:1.3em;line-height:1.3}
+</style>
 </head>
 <body>
 <header>
   <h1>Unified App</h1>
-  <div class="steps" id="steps"></div>
+  <nav class="steps" id="steps" aria-label="Trade steps"></nav>
   <button class="btn btn-ghost" onclick="openSaveModal()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg> Save</button>
   <button class="btn btn-ghost" onclick="openLoadModal()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg> Load</button>
-  <button class="btn btn-ghost" onclick="openSettings()"><svg class="ico" viewBox="0 0 24 24" style="vertical-align:-2px"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg> Settings</button>
-  <button class="btn btn-ghost" id="themeBtn" onclick="cycleTheme()"><span id="themeLbl">Dark</span></button>
+  <button class="btn btn-ghost" onclick="openSettings()" aria-label="Settings"><svg class="ico" viewBox="0 0 24 24" style="vertical-align:-2px"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+  <button class="btn btn-ghost" id="themeBtn" onclick="cycleTheme()" aria-label="Switch to light theme"><span id="themeLbl" aria-hidden="true"></span></button>
   <span class="winbtns">
     <button class="winbtn" onclick="winMin()" aria-label="Minimize">&#xE921;</button>
     <button class="winbtn" id="winMaxBtn" onclick="winMax()" aria-label="Maximize">&#xE922;</button>
@@ -571,9 +741,9 @@ tr.row-excluded td { opacity:.4; }
     <div id="reviewScroll" tabindex="0" role="region" aria-label="Trade comparisons">
       <table id="reviewTable" aria-label="Generated trades">
         <colgroup>
-          <col style="width:2.5%"><col style="width:15.5%"><col style="width:19%"><col style="width:16%">
-          <col style="width:11.5%"><col style="width:11.5%"><col style="width:6.5%"><col style="width:8.5%">
-          <col style="width:6%"><col style="width:3%">
+          <col style="width:2.5%"><col style="width:13%"><col style="width:20%"><col style="width:17%">
+          <col style="width:11.5%"><col style="width:11.5%"><col style="width:6%"><col style="width:7%">
+          <col style="width:5.5%"><col style="width:6%">
         </colgroup>
         <thead><tr><th scope="col" class="review-number">#</th><th scope="col">Trade</th><th scope="col">Give</th><th scope="col">Get</th>
           <th scope="col" class="review-number">Value</th><th scope="col" class="review-number">RAP</th><th scope="col" class="review-number">Overpay</th><th scope="col" class="review-number">Avg demand</th>
@@ -594,24 +764,17 @@ tr.row-excluded td { opacity:.4; }
           <button onclick="clearReviewSource('all')">All</button>
         </div>
       </details>
-      <button class="btn btn-primary" style="margin-left:auto" onclick="queueAll()">Queue trades →</button>
+      <button class="btn btn-primary" style="margin-left:auto" onclick="queueAll()">Next</button>
     </div>
   </section>
 
   <!-- STEP 4: send -->
   <section class="view" id="v4">
-    <div class="send-heading">
-      <h2>Send</h2>
-      <div class="row" role="group" aria-label="History and exports">
-        <button class="btn btn-ghost" style="padding:8px 10px" onclick="exportDrops()">Export drops/excluded</button>
-        <button class="btn btn-ghost" style="padding:8px 10px" onclick="clearSentTrades()">Delete sent history</button>
-      </div>
-    </div>
+    <h2 class="send-heading">Send</h2>
     <div class="row run-limits" role="group" aria-label="Run limits">
       <label class="hint" style="margin:0">Max trades / run
         <input id="capInput" type="number" min="1" style="width:80px;margin-left:6px;height:32px;padding:0 8px" placeholder="no limit" onchange="pushCapCfg()"></label>
-      <label class="hint" style="margin:0">
-        <input id="capFromFile" type="checkbox" onchange="pushCapCfg()"> Count history towards the cap</label>
+
       <div class="recipient-control">
         <label for="recipientTopCount" class="hint" style="margin:0">Exclude richest</label>
         <span class="recipient-select">
@@ -625,36 +788,46 @@ tr.row-excluded td { opacity:.4; }
           </svg>
         </span>
       </div>
+
+      <div class="row send-history" role="group" aria-label="History and exports">
+        <button class="btn btn-ghost" onclick="exportDrops()">Export drops/excluded</button>
+        <button class="btn btn-ghost" onclick="clearSentTrades()">Delete sent history</button>
+      </div>
+      <label class="hint history-cap" style="margin:0">
+        <input id="capFromFile" type="checkbox" onchange="pushCapCfg()"> Count history towards the cap</label>
+    <div class="row send-toolbar">
+      <div class="viewtoggle" role="group" aria-label="Send view" onkeydown="sendViewKeys(event)">
+        <button id="vtCards" class="on" aria-controls="cardsView" aria-pressed="true" onclick="setSendView('cards')">Progress</button>
+        <button id="vtUsers" aria-controls="usersView" aria-pressed="false" onclick="setSendView('users')">Users</button>
+        <button id="vtInventory" aria-controls="sendInventory" aria-pressed="false" onclick="setSendView('inventory')">Inventory</button>
+      </div>
+
     </div>
-    <div class="row" style="align-items:center;margin-bottom:10px">
-      <button class="btn btn-ok" id="startBtn" onclick="startSend()">Start send</button>
-      <details class="clear-menu" id="clearQueueMenu"><summary class="btn btn-ghost">Clear queued</summary>
-        <div class="clear-menu-options" role="group" aria-label="Clear queued trades by source">
-          <button onclick="clearQueueSource('rolimons_value')"><img class="source-icon" src="{{ url_for('static', filename='rolimons.svg') }}" alt="">Rolimons Value</button>
-          <button onclick="clearQueueSource('routility_value')"><img class="source-icon" src="{{ url_for('static', filename='routility.png') }}" alt="">Routility Value</button>
-          <button onclick="clearQueueSource('routility_usd')"><img class="source-icon" src="{{ url_for('static', filename='usd.svg') }}" alt="">USD</button>
-          <button onclick="clearQueueSource('custom')">Custom</button>
-          <button onclick="clearQueueSource('all')">All</button>
-        </div>
-      </details>
-      <button id="stopBtn" class="btn btn-danger" onclick="stopSend()">Stop</button>
-      <div class="viewtoggle" style="margin-left:auto">
-        <button id="vtCards" class="on" onclick="setSendView('cards')">Cards</button>
-        <button id="vtLog" onclick="setSendView('log')">Log</button>
-        <button id="vtUsers" onclick="setSendView('users')">Users</button>
+    </div>
+    <div class="status-line" id="sendRunStatus" role="status"></div>
+    <div class="status-line" id="sendStatus" role="status"></div>
+    <div class="status-line" id="sendFeedback" role="status"></div>
+    <div class="send-content">
+      <div class="send-pane" id="cardsView" tabindex="0" role="region" aria-label="Send cards">
+        <div class="status-line" id="jobPhase" role="status"></div>
+        <button class="btn btn-ghost" id="jobsRetry" onclick="renderJobs()" hidden>Retry</button>
+        <div class="chips" id="runReport" style="display:none"></div>
+        <div id="queueList" hidden></div>
+        <div class="cells-grid" id="cellsGrid"></div>
+      </div>
+      <div class="logbox send-pane" id="logBox" tabindex="0" role="region" aria-label="Send log" hidden style="display:none"></div>
+      <div class="cells-grid send-pane" id="usersView" tabindex="0" role="region" aria-label="Priority users" hidden></div>
+      <div class="send-pane" id="sendInventory" tabindex="0" role="region" aria-label="Send inventory" hidden>
+        <div class="grid" id="sendStrip"></div>
       </div>
     </div>
-    <div class="status-line" id="sendStatus" role="status" aria-live="polite"></div>
-    <div id="queuedRecipes" hidden><span id="queueCount"></span><div id="queueList"></div></div>
-    <div class="grid" id="sendStrip"></div>
-    <div id="cardsView">
-      <div class="status-line" id="jobPhase" role="status" aria-live="polite"></div>
-      <div class="chips" id="runReport" style="display:none"></div>
-      <div class="cells-grid" id="cellsGrid"></div>
-    </div>
-    <div class="logbox" id="logBox" style="display:none"></div>
-    <div class="cells-grid" id="usersView" style="display:none"></div>
-    <div class="nav"><button class="btn btn-ghost" onclick="show(1)">Restart wizard</button>
+    <div class="nav send-footer">
+      <button class="btn btn-ghost" id="sendBack" onclick="backToReview()">Back</button>
+      <div class="row" role="group" aria-label="Send controls">
+        <button class="btn btn-ok" id="startBtn" onclick="startSend()">Start send</button>
+        <button id="stopBtn" class="btn btn-danger" onclick="stopSend()">Stop</button>
+
+      </div>
     </div>
   </section>
 </main>
@@ -662,11 +835,10 @@ tr.row-excluded td { opacity:.4; }
 <!-- full config editor -->
 <div class="modal-back" id="settingsOverlay">
   <div class="modal" role="dialog" aria-modal="true" aria-label="Settings">
-    <h3><svg class="ico" viewBox="0 0 24 24" style="vertical-align:-2px"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg> Settings</h3>
+    <h3>Settings</h3>
 
     <div id="settingsBody"></div>
     <div class="hint" id="settingsStatus"></div>
-    <p class="hint"><a href="https://routility.io" target="_blank" rel="noopener noreferrer">Data from RoUtility</a></p>
     <div class="nav">
       <button class="btn btn-ghost" onclick="closeSettings()">Close</button>
       <button class="btn btn-primary" onclick="saveSettings()">Save changes</button>
@@ -711,9 +883,9 @@ tr.row-excluded td { opacity:.4; }
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="targetTitle">
     <h3 id="targetTitle">Combo totals</h3>
     <div class="row"><button class="btn btn-ghost source-button" id="comboBasis" onclick="rotateGenerationBasis('combo')">Rolimons Value</button><div id="comboProviderIndicators" class="combo-provider-indicators" role="status" aria-live="polite"></div></div>
-    <div class="field"><label for="t2">2-item combo total</label><input type="text" id="t2" oninput="stashComboDraft();renderComboIndicators()" onkeydown="return numOnly(event)" /></div>
-    <div class="field"><label for="t3">3-item combo total</label><input type="text" id="t3" oninput="stashComboDraft();renderComboIndicators()" onkeydown="return numOnly(event)" /></div>
-    <div class="field"><label for="t4">4-item combo total</label><input type="text" id="t4" oninput="stashComboDraft();renderComboIndicators()" onkeydown="return numOnly(event)" /></div>
+    <div class="field"><label for="t2">2-item total</label><input type="text" id="t2" oninput="stashComboDraft();renderComboIndicators()" onkeydown="return numOnly(event)" /></div>
+    <div class="field"><label for="t3">3-item total</label><input type="text" id="t3" oninput="stashComboDraft();renderComboIndicators()" onkeydown="return numOnly(event)" /></div>
+    <div class="field"><label for="t4">4-item total</label><input type="text" id="t4" oninput="stashComboDraft();renderComboIndicators()" onkeydown="return numOnly(event)" /></div>
     <div class="row" style="justify-content:flex-end;margin:0">
       <button class="btn btn-ghost" onclick="closeTargets()">Cancel</button>
       <button class="btn btn-primary" id="comboGenBtn" onclick="runCombo()">Generate combos</button>
@@ -725,17 +897,17 @@ tr.row-excluded td { opacity:.4; }
 <div class="modal-back" id="customModal">
   <div class="modal" role="dialog" aria-modal="true" aria-label="Custom trade" style="width:min(1100px,96vw)">
     <div class="row" style="margin-bottom:10px">
-      <input type="text" id="cName" placeholder="Trade name…" style="flex:1" oninput="customLocked=true">
+      <input type="text" id="cName" aria-label="Trade name" placeholder="Trade name" style="flex:1" oninput="customLocked=true">
     </div>
     <div class="offreq">
-      <div class="offcell" id="cOfferStation" onclick="customFocus('offer')">
+      <div class="offcell" id="cOfferStation" onclick="customFocus('offer',event)">
         <h4>Offer</h4>
         <div class="slots" id="cOfferSlots"></div>
         <div class="totals" id="cOfferTotals">Value 0 · RAP 0</div>
         <div class="stationrobux"><label class="hint" style="margin:0">Robux you offer <input type="text" id="cRobux" placeholder="0" oninput="renderCustomTotals();robuxCheck()" onkeydown="return numOnly(event)" style="width:90px;margin-left:6px"></label></div>
         <div class="hint" id="robuxNote" style="text-align:center;color:var(--err);margin:4px 0 0"></div>
       </div>
-      <div class="offcell" id="cReqStation" onclick="customFocus('request')">
+      <div class="offcell" id="cReqStation" onclick="customFocus('request',event)">
         <h4>Request</h4>
         <div class="slots" id="cReqSlots"></div>
         <div class="totals" id="cReqTotals">Value 0 · RAP 0</div>
@@ -747,10 +919,10 @@ tr.row-excluded td { opacity:.4; }
       <div id="cSearchGrid" class="catgrid" style="margin-top:8px"></div>
     </div>
     <div class="row" style="justify-content:space-between;margin-top:10px">
-      <span class="hint" id="cError" style="margin:0;color:var(--err)"></span>
+      <span class="hint" id="cError" role="status" style="margin:0;color:var(--err)"></span>
       <span class="row" style="margin:0">
         <button class="btn btn-ghost" onclick="closeCustomTrade()">Cancel</button>
-        <button class="btn btn-primary" onclick="saveCustomTrade()">Add trade</button>
+        <button class="btn btn-primary" id="cSubmit" onclick="saveCustomTrade()">Add trade</button>
       </span>
     </div>
   </div>
@@ -782,6 +954,7 @@ tr.row-excluded td { opacity:.4; }
 </div>
 
 <div id="toast" role="status" aria-live="polite"></div>
+<script src="{{ url_for('static', filename='stable-dom.js') }}"></script>
 <script src="{{ url_for('static', filename='pricing-state.js') }}"></script>
 <script src="{{ url_for('static', filename='settings-layout.js') }}"></script>
 <script src="{{ url_for('static', filename='item-badges.js') }}"></script>
@@ -801,7 +974,7 @@ function emptyState(title,msg,action){
     + (msg ? `<div class="state-msg">${esc(msg)}</div>` : "") + `${action||""}</div>`;
 }
 function showSkeletons(host,n){
-  if(!host) return;
+  if(!host || host.querySelector(".card")) return;
   host.innerHTML = Array.from({length:n},()=>`<div class="skeleton-card"><div class="sk-img"></div>`
     + `<div class="sk-body"><div class="sk-line w80"></div><div class="sk-line w60"></div></div></div>`).join("");
 }
@@ -851,7 +1024,7 @@ function providerIndicatorsHTML(bases){
 }
 function renderComboIndicators(){
   const bases=pendingAsset===null?[]:configuredComboBases(pendingAsset);
-  $("comboProviderIndicators").innerHTML=providerIndicatorsHTML(bases).replace('class="provider-indicators"','class="combo-provider-indicators"');
+  StableDOM.render($("comboProviderIndicators"), providerIndicatorsHTML(bases).replace('class="provider-indicators"','class="combo-provider-indicators"'));
 }
 function collectComboPlans(anchor,drafts=comboDrafts){
   const plans=[];
@@ -883,7 +1056,7 @@ function updateBasisIcons(){
     const button=$(id); if(!button) continue;
     const label=BASIS_LABELS[basis]||BASIS_LABELS.rolimons_value;
     const icon=basis==="rolimons_value"?"rolimons.svg":basis==="routility_usd"?"usd.svg":"routility.png";
-    button.innerHTML=`<img class="source-icon" src="/static/${icon}" alt=""><span>${label}</span>`;
+    StableDOM.render(button, `<img class="source-icon" src="/static/${icon}" alt=""><span>${label}</span>`);
     button.setAttribute("aria-label",`${id==="displayBasis"?"Displayed prices":"Generate using"}: ${label}. Activate to change source.`);
     button.value=basis;
   }
@@ -891,7 +1064,7 @@ function updateBasisIcons(){
   for(const n of [2,3,4]){
     const input=$("t"+n); input.inputMode=state.comboBasis==="routility_usd"?"decimal":"numeric";
     const label=document.querySelector(`label[for="t${n}"]`);
-    if(label) label.textContent=`${n}-item combo total (${BASIS_LABELS[state.comboBasis]})`;
+    if(label) label.textContent=`${n}-item total`;
   }
 }
 async function rotateDisplayBasis(){
@@ -941,11 +1114,18 @@ function removeResult(id){
 }
 function editResultName(id,name){const x=state.pricing.resultContributions.find(c=>c.contributionId===id);if(x)x.group_name=name;state.results=PricingState.visible(state.pricing.resultContributions);}
 setupPricingControls();
+const sendDisclosures = ["clearReviewMenu"];
 document.addEventListener("keydown",e=>{
-  if(e.key==="Escape") for(const id of ["clearReviewMenu","clearQueueMenu"]){const menu=$(id);if(menu) menu.open=false;}
+  if(e.key !== "Escape") return;
+  for(const id of sendDisclosures){
+    const menu = $(id);
+    if(!menu?.open) continue;
+    if(menu.contains(document.activeElement)) menu.querySelector("summary").focus();
+    menu.open = false;
+  }
 });
 document.addEventListener("click",e=>{
-  for(const id of ["clearReviewMenu","clearQueueMenu"]){const menu=$(id);if(menu&&menu.open&&!menu.contains(e.target)) menu.open=false;}
+  for(const id of sendDisclosures){const menu=$(id);if(menu&&menu.open&&!menu.contains(e.target)) menu.open=false;}
 });
 let invError = false;
 let pendingAsset = null;
@@ -971,18 +1151,19 @@ function renderSteps(cur){
     const n=i+1, cls=n===cur?"active":n<cur?"done":"";
     const mark=n<cur?ICONS.check:n;
     const curAttr=n===cur?' aria-current="step"':'';
-    return `<span class="step-tab ${cls}" role="button" tabindex="0"${curAttr}`
-      + ` onclick="show(${n})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();show(${n})}">`
-      + `<span class="step-dot">${mark}</span><span class="step-label">${s}</span></span>`;
+    return `<button type="button" class="step-tab ${cls}" aria-label="${s}" aria-controls="v${n}"${curAttr} onclick="show(${n},true)">`
+      + `<span class="step-dot" aria-hidden="true">${mark}</span><span class="step-label">${s}</span></button>`;
   }).join("");
   revealActiveStep();
 }
 function revealActiveStep(){ $("steps").querySelector(".active .step-label")?.scrollIntoView({block:"nearest",inline:"nearest"}); }
 window.addEventListener("resize", revealActiveStep);
-function show(n){
+function show(n, restoreStepFocus=false){
+  if(n===3 && $("v4").classList.contains("active") && state.pricing.queueContributions.length && !returningToReview){backToReview();return;}
   document.querySelectorAll(".view").forEach(v=>v.classList.remove("active"));
   $("v"+n).classList.add("active");
   renderSteps(n);
+  if(restoreStepFocus) $("steps").querySelector("[aria-current=step]")?.focus();
   if(n===2){ loadInventory().then(renderInv); syncQuickSettings(); }
   if(n===3) renderReview();
   // adopt a running send when landing on step 4 (e.g. after a reload)
@@ -997,8 +1178,10 @@ let recipientPendingSaves = 0;
 let sendStarting = false, sendRunning = false;
 function lockRecipientControl(){
   const active=sendStarting||sendRunning;
+  $("sendBack").disabled=active;
   $("recipientTopCount").disabled=active||!recipientConfigReady;
   $("recipientTopLock").toggleAttribute("hidden",!active);
+
 }
 function saveRecipientCount(){
   const count=Number($("recipientTopCount").value);
@@ -1014,7 +1197,7 @@ function saveRecipientCount(){
       return true;
     }catch(e){
       recipientSaveFailed=true;
-      setSendStatus("Could not save recipient exclusions. Choose again before starting.","err");
+      setSendFeedback("Could not save recipient exclusions. Choose again before starting.","err");
       return false;
     }finally{
       recipientPendingSaves--;
@@ -1108,7 +1291,8 @@ function inventoryCardBody(i){
   const sourceIcon = routility ? "routility.png" : "rolimons.svg";
   const sourceName = routility ? "Routility" : "Rolimons";
   return `<div class="cbody">
-    <div class="cname">${esc(i.name)}</div>
+    <div class="cname" title="${esc(i.name)}" data-item-name="${esc(i.name)}" data-item-acronym="${esc(i.acronym||'')}">${esc(i.name)}</div>
+    <div class="item-badges inventory-badges">${ItemBadges.render(itemBadgesFor(i))}</div>
     <div class="crow"><span>Serial</span><b>${i.serial_number ?? "-"}</b></div>
     <div class="crow"><span>RAP</span><b>${fmt(i.rap)}</b></div>
     <div class="crow"><span><img class="source-icon" src="/static/${sourceIcon}" alt="${sourceName}">Value</span><b>${fmt(displayValue(i))}</b></div>
@@ -1124,7 +1308,6 @@ function cardHTML(i, onclickExpr, extraClass=""){
         ${i.image_url?`<img alt="" decoding="async" src="${esc(img(i.image_url))}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:''}
         <div class="ph">${ICONS.gift}</div>
         ${i.is_on_hold?`<div class="cbadge hold" aria-label="On Hold: Roblox holds limiteds for 2 days after a trade and 7 days after a catalog buy." title="On Hold: Roblox holds limiteds for 2 days after a trade and 7 days after a catalog buy.">${holdIcon}</div>`:''}
-        ${ItemBadges.render(itemBadgesFor(i))?`<div class="item-badges badge-overlay top-left" aria-label="Item badges">${ItemBadges.render(itemBadgesFor(i))}</div>`:""}
         <div class="ckmark"><svg viewBox="0 0 12 12"><path d="M1.5 6l3 3 6-6" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
         <div class="xmark"><svg viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="white" stroke-width="2" fill="none" stroke-linecap="round"/></svg></div>
       </div>
@@ -1157,9 +1340,8 @@ async function loadGate(force=false, quiet=false){
   renderGrid("sendStrip");
 }
 function renderGrid(elId, list=state.gate){
-  $(elId).innerHTML =
-    list.map(i=>cardHTML(i, `toggleHard('${i.ccid}',this)`)).join("")
-    || emptyState("No Tradable Instances", "Let the extension sync your inventory, then refresh.");
+  StableDOM.render($(elId), list.map(i=>cardHTML(i, `toggleHard('${i.ccid}',this)`)).join("")
+    || emptyState("No Tradable Instances", "Let the extension sync your inventory, then refresh."));
 }
 
 /* ---- inventory: state.inv holds EVERY physical copy ---- */
@@ -1215,15 +1397,27 @@ function itemGroups(){
   }
   return groups;
 }
+function downgradeCardBody(i){
+  const routility = state.displayValueBasis === "routility_value";
+  const sourceIcon = routility ? "routility.png" : "rolimons.svg";
+  const sourceName = routility ? "Routility" : "Rolimons";
+  return `<div class="cbody">
+    <div class="cname" title="${esc(i.name)}" data-item-name="${esc(i.name)}" data-item-acronym="${esc(i.acronym||'')}">${esc(i.name)}</div>
+    <div class="crow"><span>Serial</span><b>${i.serial_number ?? "-"}</b></div>
+    <div class="crow"><span>RAP</span><b>${fmt(i.rap)}</b></div>
+    <div class="crow"><span><img class="source-icon" src="/static/${sourceIcon}" alt="${sourceName}">Value</span><b>${fmt(displayValue(i))}</b></div>
+    <div class="crow"><span>USD</span><b>${esc(displayUsd(i))}</b></div>
+  </div>`;
+}
 function renderCards(){
   if(invError){
-    $("downCards").innerHTML = emptyState("Couldn't load inventory",
+    StableDOM.render($("downCards"), emptyState("Couldn't load inventory",
       "The extension didn't return your items. Make sure it's running and signed in, then retry.",
-      '<button class="btn" onclick="loadInventory({force:true}).then(renderCards)">Retry</button>');
+      '<button class="btn" onclick="loadInventory({force:true}).then(renderCards)">Retry</button>'));
     return;
   }
   const groups = itemGroups();
-  $("downCards").innerHTML = [...groups.entries()].map(([asset,copies])=>{
+  StableDOM.render($("downCards"), [...groups.entries()].map(([asset,copies])=>{
     const first = copies[0];
     const sel = copies.some(c=>c.selected);
     const held = copies.filter(c=>c.is_on_hold).length;
@@ -1238,9 +1432,9 @@ function renderCards(){
         <div class="ckmark"><svg viewBox="0 0 12 12"><path d="M1.5 6l3 3 6-6" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
         ${providerIndicatorsHTML(configuredComboBases(asset,{}))}
       </div>
-      ${inventoryCardBody(first)}
+      ${downgradeCardBody(first)}
     </div>`;
-  }).join("") || emptyState("Nothing to trade yet", "", '<button class="btn" onclick="loadInventory({force:true}).then(renderCards)">Refresh inventory</button>');
+  }).join("") || emptyState("Nothing to trade yet", "", '<button class="btn" onclick="loadInventory({force:true}).then(renderCards)">Refresh inventory</button>'));
 }
 function toggleSel(asset, el){
   const copies = state.inv.filter(c=>String(c.asset_id)===asset);
@@ -1271,6 +1465,15 @@ function toggleSel(asset, el){
 function clearTargets(){
   $("t2").value = ""; $("t3").value = ""; $("t4").value = "";
 }
+let targetReturn = null;
+function restoreTargetFocus(){
+  if(!targetReturn) return;
+  const {asset,edit} = targetReturn;
+  targetReturn = null;
+  const targets = [...$("downCards").querySelectorAll("[data-asset]")];
+  const find = selector => targets.find(el => el.dataset.asset === asset && el.matches(selector));
+  (edit && find(".edit-targets") || find(".card"))?.focus();
+}
 function closeTargets(){
   // Dismissing the editor discards pending input and preserves prior state.
   pendingAsset = null;
@@ -1278,10 +1481,13 @@ function closeTargets(){
   comboDrafts={};
   clearTargets();
   $("targetModal").classList.remove("open");
+  restoreTargetFocus();
 }
 function showTargets(){
   renderComboIndicators();
+  targetReturn = {asset:String(pendingAsset),edit:document.activeElement?.classList.contains("edit-targets")};
   $("targetModal").classList.add("open");
+  $("t2").focus();
 }
 function renderInv(){
   const firstOfAsset = new Map();
@@ -1289,7 +1495,7 @@ function renderInv(){
     const k = String(c.asset_id);
     if(!c.upgrade_excluded && !firstOfAsset.has(k)) firstOfAsset.set(k, c.idx);
   }
-  $("invBody").innerHTML = state.inv.map((i)=>{
+  StableDOM.render($("invBody"), state.inv.map((i)=>{
     const dup = firstOfAsset.get(String(i.asset_id)) !== i.idx;
     return `<tr class="${i.upgrade_excluded?'row-excluded':''}">
         <td>${esc(i.name)}${i.is_on_hold?' <span role="img" aria-label="On hold">'+holdIcon+'</span>':''}${ItemBadges.render(itemBadgesFor(i))?`<div class="item-badges">${ItemBadges.render(itemBadgesFor(i))}</div>`:""}</td><td class="inv-number">${i.serial_number ?? "-"}</td><td class="inv-number">${fmt(i.rap)}</td><td class="inv-number">${state.upgradeBasis==="routility_usd"?esc(displayUsd(i)):fmt(displayValue(i,state.upgradeBasis))}</td>
@@ -1297,7 +1503,7 @@ function renderInv(){
         aria-label="${esc(i.name)} override ${esc(BASIS_LABELS[state.upgradeBasis])}" inputmode="${state.upgradeBasis==="routility_usd"?"decimal":"numeric"}" ${i.upgrade_excluded?"disabled":""}${dup?' readonly':""} oninput="overrideSync(this)"></td>
       <td><button class="btn btn-warn xbtn" aria-label="${i.upgrade_excluded?'include this copy again in upgrades':'exclude this copy from upgrades'}"
         onclick="exclItem(${i.idx})">${i.upgrade_excluded?ICONS.rotate:ICONS.x}</button></td></tr>`;
-  }).join("") || `<tr><td colspan="6">${emptyState("No items", "", '<button class="btn btn-primary" onclick="loadInventory({force:true}).then(renderInv)">Refresh inventory</button>')}</td></tr>`;
+  }).join("") || `<tr><td colspan="6">${emptyState("No items", "", '<button class="btn btn-primary" onclick="loadInventory({force:true}).then(renderInv)">Refresh inventory</button>')}</td></tr>`);
 }
 function overrideSync(inputEl){
   const asset = inputEl.dataset.asset;
@@ -1325,8 +1531,11 @@ async function exclItem(idx){
 let genBusy = false; // one generation at a time (double-click guard, not a rate-limit need)
 function setGenBusy(b){
   for(const id of ["comboGenBtn","upgradeBtn"]){
-    const el = $(id); if(el) el.disabled = b;
+    const el=$(id);if(el){el.disabled=b;el.classList.toggle("is-generating",b);el.setAttribute("aria-busy",String(b));}
   }
+}
+function generationComplete(id,asset){
+  // Completion restores the button in setGenBusy(false).
 }
 async function generationRequest(url,body,timeoutMs){
   const controller=new AbortController();
@@ -1395,6 +1604,7 @@ async function runCombo(){
     comboTargets={2:"",3:"",4:""};comboTargetsByItem=PricingState.inputsFor(state.pricing,state.comboBasis).combo_targets_by_item;
     state.results=PricingState.visible(state.pricing.resultContributions);noteCombo(state.results.filter(x=>x.path==="downgrade").length);
     pendingAsset=null;comboView=false;comboDrafts={};clearTargets();$("targetModal").classList.remove("open");renderCards();
+    restoreTargetFocus();
     if($("v3").classList.contains("active"))renderReview();
     return;
   }
@@ -1435,7 +1645,7 @@ async function runCombo(){
     syncComboSelection();
     state.results=PricingState.visible(state.pricing.resultContributions);
     renderCards();
-    $("comboNote").textContent=`Generating ${plans.length} provider${plans.length===1?"":"s"}...`;
+    $("comboNote").textContent="";
     for(const {plan,scope,token} of work){
       if(!PricingState.acceptsRun(state.pricing,scope,token))break;
       state.results=PricingState.visible(state.pricing.resultContributions);
@@ -1444,13 +1654,13 @@ async function runCombo(){
   }finally{genBusy=false;setGenBusy(false);}
   const failed=outcomes.filter(x=>x.error);
   const successes=outcomes.filter(x=>x.ok);
-  const summary=[...successes.map(x=>`${BASIS_LABELS[x.basis]}: ${x.count} combo${x.count===1?"":"s"}`),
-    ...failed.map(x=>`${BASIS_LABELS[x.basis]} failed: ${x.error}`)];
-  $("comboNote").textContent=summary.join(" · ")||"Generation cancelled.";
+  $("comboNote").textContent=failed.map(x=>`${BASIS_LABELS[x.basis]} failed: ${x.error}`).join(" · ");
   if(!failed.length&&successes.length===plans.length&&String(pendingAsset)===anchor&&comboDrafts===submittedDrafts&&JSON.stringify(comboDrafts)===submittedInputs){
     pendingAsset=null;comboView=false;comboDrafts={};clearTargets();$("targetModal").classList.remove("open");
   }
   renderCards();if($("v3").classList.contains("active"))renderReview();
+  if(!failed.length&&successes.length) generationComplete("comboGenBtn",anchor);
+  if(!$("targetModal").classList.contains("open")) restoreTargetFocus();
 }
 function generationSummary(gen){
   if(!gen) return "";
@@ -1506,7 +1716,7 @@ async function runUpgrade(fromLoad=false,basis=state.upgradeBasis){
     overrides[String(i.asset_id)] = basis==="routility_usd"?v:Number(v);
   }
   genBusy = true; setGenBusy(true);
-  $("upgradeNote").textContent = "Generating upgrades...";
+  $("upgradeNote").textContent = "";
   try{
     const saving=fromLoad?null:pushUpgradeCfg();
     const generationSettings=savedInputs||JSON.parse(JSON.stringify(PricingState.inputsFor(state.pricing,basis)));
@@ -1524,16 +1734,19 @@ async function runUpgrade(fromLoad=false,basis=state.upgradeBasis){
     state.pricing.resultContributions=state.pricing.resultContributions.filter(x=>x.scope!==scope);
     state.pricing.resultContributions=state.pricing.resultContributions.concat(made.map(x=>({...x,scope,contributionId:`c${++contributionSeq}`})));
     state.results=PricingState.visible(state.pricing.resultContributions);
-    noteUpgrade(made.length);
-    
+    noteUpgrade(made.length,true);
+
     if($("v3").classList.contains("active")) renderReview();
   } catch(e){ $("upgradeNote").textContent="Generation failed: "+(e.message||"Check your connection and retry."); }
   finally { genBusy = false; setGenBusy(false); }
 }
 
 /* ---- review ---- */
-function noteCombo(n){ $("comboNote").textContent = n ? `Generated ${n} downgrade trade${n>1?"s":""}.` : ""; }
-function noteUpgrade(n){ $("upgradeNote").textContent = n ? `Generated ${n} upgrade trade${n>1?"s":""}.` : "No upgrades found."; }
+function noteCombo(n){ $("comboNote").textContent = ""; }
+function noteUpgrade(n,complete=false){
+  $("upgradeNote").textContent = "";
+  if(complete) generationComplete("upgradeBtn");
+}
 function pathBadge(p){
   if(p==="upgrade") return '<span class="badge-path up">Up</span>';
   if(p==="custom")  return '<span class="badge-path custom">Custom</span>';
@@ -1587,7 +1800,11 @@ function reviewComparison(t,inventory,format=fmt,usdFormat=PricingState.formatUs
     value:"—",rap:"—",overpay:"—",demand:"—"};
 }
 function robuxAmountHTML(formattedAmount){
-  return `<span class="robux-amount"><img class="robux-icon" src="/static/item-badges/robux.png" alt="Robux">${esc(formattedAmount)}</span>`;
+  return `<span class="robux-amount"><img class="robux-icon" src="/static/robux_icon.png" alt="Robux">${esc(formattedAmount)}</span>`;
+}
+function editReviewTrade(button){
+  const trade=state.results[button.closest("tr").sectionRowIndex];
+  if(trade) addCustomTrade(trade);
 }
 function renderReview(){
   const inventory=reviewInventoryIndex();
@@ -1605,7 +1822,7 @@ function renderReview(){
     return `<td class="review-items" tabindex="0" title="${esc(full)}" aria-label="${esc(full)}">
       <div class="review-side"><span class="review-item-text">${esc(name)}</span>${robux>0?`<span class="review-robux">+ ${robuxAmountHTML(format(robux))}</span>`:""}</div></td>`;
   };
-  $("reviewList").innerHTML = state.results.map((t,i)=>{
+  StableDOM.render($("reviewList"), state.results.map((t,i)=>{
     const c=reviewComparison(t,inventory,format,usdFormat);
     return `<tr class="trade-row">
       <td class="tline">${i+1}</td>
@@ -1616,9 +1833,9 @@ function renderReview(){
       <td class="review-number" tabindex="0" title="${esc(c.value)}" aria-label="${esc(c.value)}">${esc(c.value)}</td><td class="review-number" tabindex="0" title="${esc(c.rap)}" aria-label="${esc(c.rap)}">${esc(c.rap)}</td>
       <td class="review-number">${esc(c.overpay)}</td><td class="review-number">${esc(c.demand)}</td>
       <td class="review-flags">${reviewBadgeLine(t,inventory)}</td>
-      <td><button class="btn btn-ghost btn-x" aria-label="Remove trade" onclick="removeResult('${t.contributionId}');renderReview()">${ICONS.x}</button></td>
+      <td><div class="review-actions"><button type="button" class="btn btn-ghost btn-x edit-trade" onclick="editReviewTrade(this)" aria-label="Edit trade ${i + 1}" title="Edit trade"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16-1 5 5-1L20 8l-4-4L4 16Zm10-10 4 4"/></svg></button><button class="btn btn-ghost btn-x" aria-label="Remove trade" onclick="removeResult('${t.contributionId}');renderReview()">${ICONS.x}</button></div></td>
     </tr>`;
-  }).join("") || `<tr><td colspan="10">${emptyState("Nothing generated yet", "", '<button class="btn btn-ghost" onclick="show(2)">Back to Upgrade</button>')}</td></tr>`;
+  }).join("") || `<tr><td colspan="10">${emptyState("No trades generated")}</td></tr>`);
   renderGenerationInfo("review",state.results.map(t=>t.generation));
   filterReview();
 }
@@ -1678,16 +1895,68 @@ function reviewBadgeLine(trade,inventory){
 function customHeldCount(id){
   return state.inv.filter(c=>String(c.asset_id)===String(id) && c.is_on_hold).length;
 }
-function addCustomTrade(){
+let customReturn = null, customEditId = null;
+function addCustomTrade(trade=null){
+  customReturn = document.activeElement;
   customOffer = []; customReq = []; customFocusSide = null; customLocked = false; customCache = {}; customArmed = null;
+  customEditId = trade?.contributionId || null;
+  customSeq++;
   $("cName").value = ""; $("cRobux").value = ""; $("cReqRobux").value = "";
   $("cSearch").value = ""; $("cSearchGrid").innerHTML = ""; $("cError").textContent = "";
-  $("cName").placeholder = "Trade name…";
+  if(trade){
+    const p = trade.payload;
+    const expand = items => Array.isArray(items) ? items :
+      Object.entries(items || {}).flatMap(([id, count]) => Array(Math.min(count, 5)).fill(id));
+    customOffer = (trade.path === "downgrade" ? [p.anchor_asset_id] :
+      trade.path === "upgrade" ? p.give_ids : expand(p.offer)).map(String);
+    customReq = (trade.path === "downgrade" ? p.item_ids :
+      trade.path === "upgrade" ? [p.get_id] : expand(p.require)).map(String);
+    const inventory = reviewInventoryIndex();
+    for(const [side, names] of [[customOffer, trade.review?.give_names || [trade.review?.base_name]],
+                                [customReq, trade.review?.item_names || [trade.review?.get_name]]]){
+      side.forEach((id, index) => {
+        const owned = inventory.get(id);
+        const catalog = state.pricingCatalog?.[id];
+        customCache[id] = {...catalog, ...owned, ...trade.reviewItems?.[id],
+          name: trade.reviewItems?.[id]?.name || owned?.name || names[index] || catalog?.name || "ID:"+id};
+      });
+    }
+    $("cName").value = trade.group_name || "Trade";
+    $("cRobux").value = p.offer_robux || p.robux_added || "";
+    $("cReqRobux").value = p.require_robux || "";
+    customLocked = true;
+  }
+  $("cSubmit").textContent = customEditId ? "Save changes" : "Add trade";
   renderCustomTrade();
   $("customModal").classList.add("open");
+  hydrateCustomThumbnails();
+  $("cName").focus();
 }
-function closeCustomTrade(){ $("customModal").classList.remove("open"); }
-function customFocus(side){
+async function hydrateCustomThumbnails(){
+  const cache=customCache,ids=[...new Set([...customOffer,...customReq].filter(id=>id!=null).map(String))];
+  if(!ids.length) return;
+  try{
+    const response=await fetch('/api/catalog/lookup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids})});
+    if(!response.ok) return;
+    const data=await response.json();
+    if(customCache!==cache || !$("customModal").classList.contains("open")) return;
+    for(const item of data.rows||[]){
+      const id=String(item.id);customCache[id]={...customCache[id],...item,
+        image_url:item.image_url||customCache[id]?.image_url};
+    }
+    renderCustomTrade();
+  }catch(e){console.error('Could not hydrate trade images',e);}
+}
+
+function closeCustomTrade(){
+  $("customModal").classList.remove("open");
+  clearTimeout(customTimer);
+  customSeq++;
+  customReturn?.focus();
+  customReturn = null;
+}
+function customFocus(side, ev){
+  if(ev && ev.target.closest(".slot")) return;
   if(customFocusSide === side){ renderCustomTrade(); return; }
   customFocusSide = side; renderCustomTrade(); customSearch();
 }
@@ -1734,7 +2003,7 @@ function customSlotHTML(id, side, idx){
   const imgTag = c.image_url
     ? '<img src="'+esc(img(c.image_url))+'" alt="" onerror="this.classList.add(\'imgfail\')">'
     : '<span style="color:var(--muted);font-size:20px">?</span>';
-  return '<div class="slot" role="button" tabindex="0" aria-label="Remove '+esc(c.name || ("ID:"+id))+'" title="'+esc(c.name || ("ID:"+id))+'" onclick="customRemove(\''+side+'\','+idx+')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();this.click();}"><div class="slot-art">'+imgTag+(badges?'<div class="badge-overlay top-left'+(held?' with-hold':'')+'">'+badges+'</div>':'')+(held?'<div class="cbadge hold" aria-label="On Hold: Roblox holds limiteds for 2 days after a trade and 7 days after a catalog buy." title="On Hold: Roblox holds limiteds for 2 days after a trade and 7 days after a catalog buy.">'+held+'x'+holdIcon+'</div>':'')+'<span class="slot-remove" aria-hidden="true">−</span></div></div>';
+  return '<div class="slot" role="button" tabindex="0" aria-label="Remove '+esc(c.name || ("ID:"+id))+'" title="'+esc(c.name || ("ID:"+id))+'" onclick="event.stopPropagation();customRemove(\''+side+'\','+idx+')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();this.click();}"><div class="slot-art">'+imgTag+(badges?'<div class="badge-overlay top-left'+(held?' with-hold':'')+'">'+badges+'</div>':'')+(held?'<div class="cbadge hold" aria-label="On Hold: Roblox holds limiteds for 2 days after a trade and 7 days after a catalog buy." title="On Hold: Roblox holds limiteds for 2 days after a trade and 7 days after a catalog buy.">'+held+'x'+holdIcon+'</div>':'')+'<span class="slot-remove" aria-hidden="true">−</span></div></div>';
 }
 function customTotals(list, robux=0){
   let v = 0, r = 0;
@@ -1743,8 +2012,8 @@ function customTotals(list, robux=0){
   return "Value " + fmt(v) + " · RAP " + fmt(r) + (rob > 0 ? " + " + robuxAmountHTML(fmt(rob)) : "");
 }
 function renderCustomTotals(){
-  $("cOfferTotals").innerHTML = customTotals(customOffer, $("cRobux").value);
-  $("cReqTotals").innerHTML = customTotals(customReq, $("cReqRobux").value);
+  StableDOM.render($("cOfferTotals"), customTotals(customOffer, $("cRobux").value));
+  StableDOM.render($("cReqTotals"), customTotals(customReq, $("cReqRobux").value));
 }
 function customOfferRap(){
   let r = 0;
@@ -1766,12 +2035,12 @@ function renderCustomTrade(){
       const id = list[i];
       if(id != null){ h += customSlotHTML(id, side, i); continue; }
       const armed = customArmed && customArmed.side === side && customArmed.idx === i;
-       h += '<div class="slot empty" role="button" tabindex="0" aria-label="Add item" onclick="customArm(\''+side+'\','+i+')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();this.click();}"><div class="slot-art">'+(armed ? '<span>SELECT</span>' : '<span class="pp">'+ICONS.plus+'</span>')+'</div></div>';
+       h += '<div class="slot empty" role="button" tabindex="0" aria-label="Add item" onclick="event.stopPropagation();customArm(\''+side+'\','+i+')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();this.click();}"><div class="slot-art">'+(armed ? '<span>SELECT</span>' : '<span class="pp">'+ICONS.plus+'</span>')+'</div></div>';
     }
     return h;
   };
-  $("cOfferSlots").innerHTML = cells(customOffer, "offer");
-  $("cReqSlots").innerHTML = cells(customReq, "request");
+  StableDOM.render($("cOfferSlots"), cells(customOffer, "offer"));
+  StableDOM.render($("cReqSlots"), cells(customReq, "request"));
   renderCustomTotals();
   const so = $("cOfferStation"), sr = $("cReqStation");
   if(so) so.classList.toggle("active", customFocusSide === "offer");
@@ -1781,10 +2050,12 @@ function renderCustomTrade(){
   robuxCheck();
 }
 function customArm(side, idx){
+  if(customArmed && customArmed.side === side && customArmed.idx === idx){
+    customArmed=null;renderCustomTrade();return;
+  }
   const changed = customFocusSide !== side;
   customFocusSide = side;
-  if(customArmed && customArmed.side === side && customArmed.idx === idx) customArmed = null;
-  else customArmed = {side, idx};
+  customArmed = {side, idx};
   renderCustomTrade();
   if(changed) customSearch();
 }
@@ -1805,9 +2076,9 @@ function searchCard(c, onclick, sel, qty, prefix, badge){
     <div class="invimg">
       ${c.image_url?`<img alt="" decoding="async" src="${esc(img(c.image_url))}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:""}
       <div class="ph">${ICONS.dice}</div>
-      ${ItemBadges.render(itemBadgesFor(c))?`<div class="item-badges badge-overlay ${prefix==="cc_"&&qty>1?'bottom-left':'top-left'}">${ItemBadges.render(itemBadgesFor(c))}</div>`:""}
     </div>
-    <div class="invname">${esc(c.name)}</div>
+    <div class="item-badges picker-badges">${ItemBadges.render(itemBadgesFor(c))}</div>
+    <div class="invname" title="${esc(c.name)}" data-item-name="${esc(c.name)}" data-item-acronym="${esc(c.acronym||'')}">${esc(c.name)}</div>
     <div class="invmeta">${valRap(c)}</div>
     ${qty>1?`<div class="qbadge">x${qty}</div>`:""}${badge||""}
   </div>`;
@@ -1845,7 +2116,7 @@ async function customSearch(){
     }
     for(const c of rows) customCache[String(c.id)] = c;
     grid.style.opacity = "1";
-    grid.innerHTML = rows.map(c=>customCardHTML(c, customOnActiveSide(c.id))).join("") || '<span class="hint">your inventory is empty</span>';
+    StableDOM.render(grid, rows.map(c=>customCardHTML(c, customOnActiveSide(c.id))).join("") || '<span class="hint">your inventory is empty</span>');
     return;
   }
   grid.style.opacity = "0.6";
@@ -1854,7 +2125,7 @@ async function customSearch(){
     const r = await fetch("/api/catalog/search?q="+encodeURIComponent(q)+"&limit=14");
     data = await r.json();
     if(!r.ok) throw new Error(data.error || ("HTTP "+r.status));
-  }catch(e){ if(seq === customSeq){ grid.innerHTML = '<span class="hint">search failed: '+esc(String(e))+'</span>'; grid.style.opacity = "1"; } return; }
+  }catch(e){ if(seq === customSeq){ StableDOM.render(grid, '<span class="hint">search failed: '+esc(String(e))+'</span>'); grid.style.opacity = "1"; } return; }
   if(seq !== customSeq) return;
   if(data.item_badges) state.itemBadgeMap=data.item_badges;
   const all = (data.rows || []).filter(c => side !== "offer" || customOwnedCount(c.id) > 0);
@@ -1864,8 +2135,8 @@ async function customSearch(){
   const rows = pinned.concat(rest);
   for(const c of rows) customCache[String(c.id)] = c;
   renderCustomTrade();
-  grid.innerHTML = rows.map(c=>customCardHTML(c, customOnActiveSide(c.id))).join("")
-    || '<span class="hint">' + (side === "offer" ? "no owned items match" : "no matches") + '</span>';
+  StableDOM.render(grid, rows.map(c=>customCardHTML(c, customOnActiveSide(c.id))).join("")
+    || '<span class="hint">' + (side === "offer" ? "no owned items match" : "no matches") + '</span>');
   grid.style.opacity = "1";
 }
 async function clearTrades(){
@@ -1877,7 +2148,7 @@ async function clearTrades(){
   state.wantUpgrades = false;
   state.generationReports={};
   renderGenerationInfo("combo",[]);renderGenerationInfo("upgrade",[]);
-  
+
   pendingAsset = null;
   $("targetModal").classList.remove("open");
   for(const c of state.inv) c.selected = false;
@@ -1888,6 +2159,7 @@ async function clearTrades(){
 }
 async function clearReviewSource(source){
   $("clearReviewMenu").open=false;
+  $("clearReviewMenu").querySelector("summary").focus();
   if(source==="all") return clearTrades();
   const current=state.pricing.resultContributions;
   const remaining=PricingState.clearType(current,source), removed=current.length-remaining.length;
@@ -1908,6 +2180,7 @@ async function clearReviewSource(source){
 }
 async function clearQueueSource(source){
   $("clearQueueMenu").open=false;
+  $("clearQueueMenu").querySelector("summary").focus();
   if(!await refreshQueue()){toast("Could not refresh the queue. Retry before clearing trades.");return;}
   const current=state.pricing.queueContributions;
   const remaining=source==="all"?[]:PricingState.clearType(current,source);
@@ -1929,22 +2202,43 @@ function saveCustomTrade(){
   if(!name){ $("cError").textContent = "Give the trade a name."; return; }
   const offItems = customOffer.filter(x=>x != null), reqItems = customReq.filter(x=>x != null);
   if(!offItems.length || !reqItems.length){ $("cError").textContent = "Add at least one offer and one request item."; return; }
+  if(offItems.length > 4 || reqItems.length > 4){ $("cError").textContent = "Use up to 4 items per side."; return; }
   if(offR !== "" && !/^\d+$/.test(offR)){ $("cError").textContent = "Offer Robux must be a number."; return; }
   if(reqR !== "" && !/^\d+$/.test(reqR)){ $("cError").textContent = "Request Robux must be a number."; return; }
   const offer = {}; for(const id of offItems) offer[String(id)] = (offer[String(id)]||0) + 1;
   const require = {}; for(const id of reqItems) require[String(id)] = (require[String(id)]||0) + 1;
+  if(Object.entries(offer).some(([id, qty]) => qty > customOwnedCount(id))){
+    $("cError").textContent = "Remove any offered copies you no longer own.";
+    return;
+  }
   const oR = Number(offR) || 0, rR = Number(reqR) || 0;
+  if(!Number.isSafeInteger(oR) || !Number.isSafeInteger(rR)){
+    $("cError").textContent = "Enter a smaller Robux amount.";
+    return;
+  }
+  const payload = {offer, require, offer_robux:oR, require_robux:rR};
+  const recipe = PricingState.recipeKey({path:"custom", payload});
+  if(state.pricing.resultContributions.some(t => t.contributionId !== customEditId && PricingState.recipeKey(t) === recipe)){
+    $("cError").textContent = "That trade is already in Review. Change an item or a Robux amount.";
+    return;
+  }
   const custom={path:"custom", group_name:name,
-    payload:{offer, require, offer_robux:oR, require_robux:rR},
+    payload,
     reviewItems:Object.fromEntries([...new Set([...offItems,...reqItems])].map(id=>{
       const item=customCache[id]||state.inv.find(x=>String(x.asset_id)===String(id))||customEntry(id);
       return [String(id),{name:item.name,badges:itemBadgesFor(item)}];
     })),
     detail:`custom | offer ${offItems.join(",")} | require ${reqItems.join(",")} | robux ${oR}` + (rR ? ` | req robux ${rR}` : ""),
-    scope:"custom", contributionId:`c${++contributionSeq}`};
-  state.pricing.resultContributions.push(custom); state.results=PricingState.visible(state.pricing.resultContributions);
-  $("customModal").classList.remove("open");
+    scope:"custom", contributionId:customEditId || `c${++contributionSeq}`};
+  const index = state.pricing.resultContributions.findIndex(t => t.contributionId === customEditId);
+  if(index < 0) state.pricing.resultContributions.push(custom);
+  else state.pricing.resultContributions[index] = custom;
+  state.results=PricingState.visible(state.pricing.resultContributions);
+  closeCustomTrade();
   renderReview();
+  const row = $("reviewList").rows[state.results.indexOf(custom)];
+  if(row && row.style.display !== "none") row.querySelector(".edit-trade")?.focus();
+  else $("reviewSearch").focus();
 }
 function queueAll(){
  return (async()=>{
@@ -1966,6 +2260,20 @@ function queueAll(){
  })();
 }
 
+let returningToReview=false;
+async function backToReview(){
+  if(sendRunning||sendStarting) return;
+  if(!await refreshQueue()){toast("Could not restore queued trades. Try again.");return;}
+  const queued=state.pricing.queueContributions.slice();
+  const proposals=state.pricing.resultContributions.slice();
+  for(const trade of queued) if(!proposals.some(t=>t.contributionId===trade.contributionId)) proposals.push(trade);
+  state.pricing.queueContributions=[];
+  try{if(!await saveQueue()){state.pricing.queueContributions=queued;return;}}
+  catch(e){state.pricing.queueContributions=queued;toast("Could not restore trades. Try again.");return;}
+  state.pricing.resultContributions=proposals;
+  state.results=PricingState.visible(proposals);returningToReview=true;show(3);returningToReview=false;
+}
+
 async function refreshQueue(){
   try{
     const r=await fetch("/api/queue"); if(!r.ok) return false;
@@ -1985,51 +2293,82 @@ async function saveQueue(){
 
 /* ---- send ---- */
 let sendView = "cards";
+const sendViews = {cards:["vtCards","cardsView"],users:["vtUsers","usersView"],
+                   inventory:["vtInventory","sendInventory"]};
 async function exportDrops(){
   try{
     const r = await fetch('/api/export/save',{method:'POST'});
     const j = await r.json().catch(()=>({}));
-    if(!r.ok){ setSendStatus('Export failed: '+(j.error||('HTTP '+r.status)), "err"); return; }
-    setSendStatus('Exported to '+j.path+' ✓', "ok");
-  }catch(e){ setSendStatus('Export failed: '+e, "err"); }
+    if(!r.ok){ setSendFeedback('Export failed: '+(j.error||('HTTP '+r.status)), "err"); return; }
+    setSendFeedback('Exported to '+j.path+' ✓', "ok");
+  }catch(e){ setSendFeedback('Export failed: '+e, "err"); }
 }
 function setSendView(v){
+  if(v === "log") return;
   sendView = v;
-  $("vtCards").classList.toggle("on", v==="cards");
-  $("vtLog").classList.toggle("on", v==="log");
-  $("vtUsers").classList.toggle("on", v==="users");
-  $("cardsView").style.display = v==="cards" ? "" : "none";
-  $("logBox").style.display = v==="log" ? "" : "none";
-  $("usersView").style.display = v==="users" ? "" : "none";
-  $("sendStrip").style.display = v==="users" ? "none" : "";
-  if(v==="users") loadUsersPreview();
+  for(const [view,[button,pane]] of Object.entries(sendViews)){
+    const selected = v === view;
+    $(button).classList.toggle("on", selected);
+    $(button).setAttribute("aria-pressed", String(selected));
+    $(pane).hidden = !selected;
+  }
+  setSendStatus("", "");
+  if(v==="users"){
+    if(usersPreviewCache) renderUsersPreview(usersPreviewCache);
+    pollSend();
+  }
+  else {
+    if(v==="inventory" && !state.gate.length) loadGate();
+    pollSend();
+  }
 }
-let usersPreviewCache = null;
+function sendViewKeys(event){
+  const buttons = [...event.currentTarget.querySelectorAll("button")];
+  const index = buttons.indexOf(event.target);
+  const last = buttons.length - 1;
+  const next = {ArrowLeft:(index + last) % buttons.length,ArrowRight:(index + 1) % buttons.length,Home:0,End:last}[event.key];
+  if(index < 0 || next === undefined) return;
+  event.preventDefault();
+  buttons[next].focus();
+  buttons[next].click();
+}
+let usersPreviewCache = null, usersPreviewRequest = 0, usersPreviewKey = null;
 async function loadUsersPreview(force=false){
   if(usersPreviewCache && !force){ renderUsersPreview(usersPreviewCache); return; }
+  const request = ++usersPreviewRequest;
   setSendStatus("Loading users…", "");
-  let j;
+  let j, noPreview;
   try {
     const r = await fetch("/api/users/preview");
     j = await r.json();
-    const noPreview = r.status === 400 && Array.isArray(j.preview) && !j.preview.length;
+    noPreview = r.status === 400 && Array.isArray(j.preview) && !j.preview.length;
     if((!r.ok && !noPreview) || !Array.isArray(j.preview)) throw new Error(j.error || "");
   } catch {
+    if(request !== usersPreviewRequest) return;
+    if(sendView !== "users"){ usersPreviewKey = null; return; }
     usersPreviewCache = null;
     setSendStatus("", "");
     $("usersView").innerHTML = emptyState("Could not load users", "",
       '<button class="btn btn-ghost" onclick="loadUsersPreview(true)">Retry</button>');
     return;
   }
+  if(request !== usersPreviewRequest) return;
+  if(sendView !== "users"){ usersPreviewKey = null; return; }
   if(j.item_badges) state.itemBadgeMap=j.item_badges;
-  usersPreviewCache = j.preview.length ? j : null;
+  if(noPreview){
+    setSendStatus("", "");
+    $("usersView").innerHTML = emptyState(sendRunning ? "Finding users" : "No users yet");
+    return;
+  }
+  usersPreviewCache = j;
   renderUsersPreview(j);
 }
-function setSendStatus(text, cls){
-  const el = $("sendStatus");
-  el.textContent = text;
+function setSendStatus(text, cls, id="sendStatus"){
+  const el = $(id);
+  if(el.textContent !== text) el.textContent = text;
   el.className = "status-line" + (cls ? " "+cls : "");
 }
+function setSendFeedback(text, cls){ setSendStatus(text, cls, "sendFeedback"); }
 function qtyVal(items, rob){
   let total=Number(rob)||0;
   for(const i of items||[]){const value=displayValue(i);if(value==null||!Number.isFinite(Number(value))) return null;total+=Number(value)*(i.qty||1);}
@@ -2057,15 +2396,15 @@ function renderUsersPreview(j){
         `${t.pricing&&t.pricing.usd_available?`<span class="muted">USD: ${esc(PricingState.formatUsd(t.pricing.offer_usd))} → ${esc(PricingState.formatUsd(t.pricing.request_usd))}</span>`:""}</div>`);
     }
     const p = gV==null||bV==null?null:bV-gV;
-    out.push(`<div class="cell">${u.avatar?`<img class="avatar" src="${esc(img(u.avatar))}" alt="" onerror="this.remove();">`:""}`+
+    out.push(`<div class="cell" data-user-id="${esc(u.user_id)}">${u.avatar?`<img class="avatar" src="${esc(img(u.avatar))}" alt="" onerror="this.remove();">`:""}`+
       `<div class="cbody"><div class="uname">#${u.rank||""} ${esc(u.username)}</div>`+
       `<div class="uinfo">oldest item: ${esc(String(u.oldest_days))} days</div>${rows}`+
       (u.trades&&u.trades.length&&!usd?`<div class="uinfo">${esc(source)}: give ${esc(fmtNum(gV))} · get ${esc(fmtNum(bV))} · `+
         `<b style="color:${p==null?"var(--muted)":p>=0?"var(--sent)":"var(--fail)"}">${p==null?"unavailable":p>=0?"+"+esc(fmtNum(p)):esc(fmtNum(p))} for me</b></div>`:"")+
       `</div></div>`);
   }
-  $("usersView").innerHTML = out.join("") || emptyState("No users yet", "");
   const count = j.preview.length;
+  StableDOM.render($("usersView"), count ? out.join("") : emptyState("No matching users"));
   const label = `${count} priority ${count === 1 ? "user" : "users"}`;
   const status = j.preview_truncated ? `Showing first ${label}` : label;
   setSendStatus(count ? status : "", count ? "ok" : "");
@@ -2106,13 +2445,7 @@ function queueOfferSummary(entries){
   return lines.join("\n");
 }
 function renderQueue(){
-  $("queueCount").textContent=`Queued trades (${state.queue.length})`;
-  const side=(counts,robux)=>esc(counts.map(([id,qty])=>`${qty}× ${state.inv.find(i=>String(i.asset_id)===id)?.name||"ID:"+id}`).join(", "))
-    +(robux ? ` + ${robuxAmountHTML(fmt(robux))}` : "");
-  $("queueList").innerHTML=state.queue.map((t,index)=>{
-    const [offer,ro,request,rr]=JSON.parse(PricingState.recipeKey(t));
-    return `<div class="trade-row"><span>${esc(t.group_name||"Trade "+(index+1))}</span><span>${side(offer,ro)} → ${side(request,rr)}</span><button class="btn btn-ghost" onclick="removeQueuedRecipe(${index})" aria-label="Remove queued trade ${index+1}">Remove</button></div>`;
-  }).join("")||'<p class="hint">No queued trades.</p>';
+  $("queueList").hidden=true;
 }
 async function removeQueuedRecipe(index){
   const entry=state.queue[index];if(!entry||!await askOk("Remove this queued trade?","Remove")) return;
@@ -2124,34 +2457,39 @@ async function removeQueuedRecipe(index){
     state.queueRevision=data.revision;state.queue=data.queue;state.pricing.queueContributions=data.contributions;renderQueue();
   }catch(e){toast("Queue changed or could not be updated. Refresh and try again.");await refreshQueue();}
 }
-async function startSend(){
+async function startSend(previewOnly=false){
   if(sendStarting||sendRunning)return;
-  if(!recipientConfigReady){await syncQuickSettings();if(!recipientConfigReady){setSendStatus("Could not load recipient exclusions. Retry before starting.","err");return;}}
+  setSendFeedback("", "");
+  if(!recipientConfigReady){await syncQuickSettings();if(!recipientConfigReady){setSendFeedback("Could not load recipient exclusions. Retry before starting.","err");return;}}
   if(sendStarting||sendRunning)return;
   sendStarting=true;
   $("startBtn").disabled=true;
   lockRecipientControl();
   try{
-  if(!await recipientSavePromise||recipientSaveFailed){setSendStatus("Could not save recipient exclusions. Choose again before starting.","err");return;}
-  if(!await refreshQueue()){setSendStatus("Could not refresh the queued trades. Retry before sending.","err");return;}
+  if(!await recipientSavePromise||recipientSaveFailed){setSendFeedback("Could not save recipient exclusions. Choose again before starting.","err");return;}
+  if(!await refreshQueue()){setSendFeedback("Could not refresh the queued trades. Retry before sending.","err");return;}
   renderQueue();
   await pushCapCfg();
-  const dry = localStorage.getItem("tb_dry") === "1"; // dev flag: localStorage.tb_dry="1"
+  const dry = previewOnly;
   // Recap before the sender fires real trades — nothing else says the size.
   const n = state.queue.length;
+  if(previewOnly && !n){
+    setSendFeedback("Queue trades in Review before starting a preview.", "err");
+    return;
+  }
   const recap = n
     ? `${dry ? "DRY RUN — " : ""}Send ${n} queued trade${n===1?"":"s"}?\nOffered estimates by source:\n${queueOfferSummary(state.queue)}${dry ? "\nNo real offers will be sent." : ""}`
     : `Start the sender${dry ? " (dry run)" : ""}?\nThe staged queue looks empty - generate trades first unless you know a saved run is queued.`;
   if(!await askOk(recap, dry ? "Dry run" : "Start send")) return;
   const r = await fetch("/api/send/start",{method:"POST",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({dry_run: dry})});
-  if(!r.ok){ setSendStatus("Start failed: "+((await r.json()).error||"unknown error"), "err"); }
+  if(!r.ok){ setSendFeedback("Start failed: "+((await r.json()).error||"unknown error"), "err"); }
   else sendRunning=true;
   // poll regardless: a 409 "already running" still needs a live view (reload adoption)
   if(!state.pollTimer) state.pollTimer = setInterval(pollSend, 1000);
   await pollSend();
   }catch(e){
-    setSendStatus("Could not confirm sender status. Refresh before starting again.","err");
+    setSendFeedback("Could not confirm sender status. Refresh before starting again.","err");
   }finally{
     sendStarting=false;
     $("startBtn").disabled=sendRunning;
@@ -2159,34 +2497,57 @@ async function startSend(){
   }
 }
 async function clearSentTrades(){
-  if(!(await askOk("Delete sent_trades.json? Clears the trade history used for session dedup.", "Delete"))) return;
+  if(!(await askOk("Delete sent history? Previously sent trades may be sent again.", "Delete"))) return;
   try{
     const r = await fetch("/api/sent-trades/clear",{method:"POST"});
-    if(!r.ok){ setSendStatus("Delete failed: "+((await r.json()).error||("HTTP "+r.status)), "err"); return; }
-    setSendStatus("sent_trades.json cleared ✓", "ok");
-  }catch(e){ setSendStatus("Delete failed: "+e, "err"); }
+    if(!r.ok){ setSendFeedback("Delete failed: "+((await r.json()).error||("HTTP "+r.status)), "err"); return; }
+    setSendFeedback("Sent history deleted.", "ok");
+  }catch(e){ setSendFeedback("Delete failed: "+e, "err"); }
 }
 let logPin = null; // absolute line index pinned by a clickable-error jump (blocks live tail)
 async function stopSend(){
+  setSendFeedback("", "");
   const b = $("stopBtn");
   b.textContent = "Stopping…";
   try{
     const r = await fetch("/api/send/stop",{method:"POST"});
-    if(!r.ok){ setSendStatus("Stop failed: HTTP "+r.status, "err"); b.textContent = "Stop"; }
-  }catch(e){ setSendStatus("Stop failed: "+e, "err"); b.textContent = "Stop"; }
+    if(!r.ok){ setSendFeedback("Stop failed: HTTP "+r.status, "err"); b.textContent = "Stop"; }
+  }catch(e){ setSendFeedback("Stop failed: "+e, "err"); b.textContent = "Stop"; }
 }
 async function jumpToLog(i){
-  setSendView("log");
-  const l = await (await fetch(`/api/log?start=${Math.max(0,i-5)}`)).json();
-  const box = $("logBox");
   logPin = i;
-  box.innerHTML = `<button class="btn btn-x livebtn" onclick="logPin=null">back to live</button>` +
+  setSendView("log");
+  $("logBox").focus();
+  let l;
+  try{
+    const r = await fetch(`/api/log?start=${Math.max(0,i-5)}`);
+    if(!r.ok) throw new Error();
+    l = await r.json();
+    if(!Array.isArray(l.lines)) throw new Error();
+  }catch{
+    if(logPin === i){
+      logPin = null;
+      if(sendView === "log") setSendStatus("Could not open log entry.", "err");
+    }
+    return;
+  }
+  if(sendView !== "log" || logPin !== i) return;
+  const box = $("logBox");
+  box.innerHTML = `<button class="btn btn-x livebtn" onclick="logPin=null;state.logSig=null;pollSend()">Live log</button>` +
     l.lines.map((ln,k)=>`<div class="logline${((l.start??0)+k)===i?" hl":""}">${esc(ln)}</div>`).join("");
   const el = box.querySelector(".logline.hl");
   if(el) el.scrollIntoView({block:"center"});
 }
 async function pollSend(){
-  const s = await (await fetch("/api/send/status")).json();
+  let s;
+  try{
+    const r = await fetch("/api/send/status");
+    if(!r.ok) throw new Error();
+    s = await r.json();
+  }catch{
+    setSendStatus("Could not check send status.", "err", "sendRunStatus");
+    return;
+  }
   sendRunning=!!s.running;
   lockRecipientControl();
   $("startBtn").disabled = !!s.running||sendStarting;
@@ -2194,11 +2555,30 @@ async function pollSend(){
   if(!s.running){ const b=$("stopBtn"); if(b.textContent!=="Stop") b.textContent="Stop"; }
   setSendStatus(
     `${s.running?"Running":"Stopped"} | sent ${s.trades_sent??0} | 24h: ${s.trades_24h??0}/${s.cap_24h??100}${s.summary?` | ${s.summary}`:""}${s.last_error?" | last error: "+s.last_error:""}`,
-    s.last_error ? "err" : (s.running ? "" : ""));
+    s.last_error ? "err" : "", "sendRunStatus");
   if(sendView === "cards") await renderJobs();
-  else if(logPin === null){
+  else if(sendView === "users"){
+    const key = JSON.stringify([s.started_at, s.running, s.users_preview_ready]);
+    if(key !== usersPreviewKey || !$("usersView").innerHTML){
+      usersPreviewKey = key;
+      usersPreviewCache = null;
+      await loadUsersPreview();
+    }
+  }
+  else if(sendView === "log" && logPin === null){
     try{ renderWarning(await (await fetch("/api/send/jobs")).json()); }catch(e){}
-    const l = await (await fetch("/api/log?n=200")).json();
+    let l;
+    try{
+      const r = await fetch("/api/log?n=200");
+      if(!r.ok) throw new Error();
+      l = await r.json();
+      if(!Array.isArray(l.lines)) throw new Error();
+    }catch{
+      if(sendView === "log" && logPin === null) setSendStatus("Could not load log.", "err");
+      return;
+    }
+    if(sendView !== "log" || logPin !== null) return;
+    if($("sendStatus").classList.contains("err")) setSendStatus("", "");
     const box = $("logBox");
     // rebuild only when lines changed - same 200 lines repainted every
     // second was most of the send page's churn
@@ -2218,8 +2598,19 @@ const PHASE_TEXT = {setup:"Fetching inventory & resolving item names…",
                     sending:"Sending trades…"};
 async function renderJobs(){
   let j;
-  try { j = await (await fetch("/api/send/jobs")).json(); } catch(e){ return; }
+  try{
+    const response = await fetch("/api/send/jobs");
+    if(!response.ok) throw new Error();
+    j = await response.json();
+    if(!Array.isArray(j.cells)) throw new Error();
+  }catch{
+    setSendStatus("Could not refresh send cards.", "err", "jobPhase");
+    $("jobsRetry").hidden = false;
+    return;
+  }
+  $("jobsRetry").hidden = true;
   renderWarning(j);
+  $("queueList").hidden=true;
   const done = j.phase === "done";
   const rep = j.report || [];
   if(done && rep.length){
@@ -2227,18 +2618,19 @@ async function renderJobs(){
     const sent = rep.reduce((a,r)=>a+(r.sent||0),0);
     const failed = rep.reduce((a,r)=>a+(r.failed||0),0);
     const skipped = rep.reduce((a,r)=>a+(r.skipped||0),0);
-    $("runReport").innerHTML = `Sent ${sent} trade${sent===1?"":"s"}`
-      + (failed?` · ${failed} failed`:"") + (skipped?` · ${skipped} skipped`:"");
-  } else { $("runReport").style.display = "none"; $("runReport").innerHTML = ""; }
+    StableDOM.render($("runReport"), `Sent ${sent} trade${sent===1?"":"s"}`
+      + (failed?` · ${failed} failed`:"") + (skipped?` · ${skipped} skipped`:""));
+  } else { $("runReport").style.display = "none"; StableDOM.render($("runReport"), ""); }
   const phaseBase = j.summary || PHASE_TEXT[j.phase] || "";
-  $("jobPhase").textContent = done
+  const phaseText = done
     ? (j.summary || "Finished")
     : (j.cells.length
         ? `${phaseBase} · sent ${j.sent??0} trades · ${j.cells.length} candidate users`
         : phaseBase);
+  setSendStatus(phaseText, "", "jobPhase");
   const grid = $("cellsGrid");
   if(!j.cells.length && !done && j.phase!=="idle"){
-    if(state.jobsSig){ state.jobsSig = null; grid.innerHTML = ""; }
+    if(state.jobsSig){ state.jobsSig = null; StableDOM.render(grid, ""); }
     return;
   }
   // skip the rebuild when nothing visible changed - an identical payload
@@ -2258,17 +2650,17 @@ async function renderJobs(){
     const to = Math.min(all.length, from+5);
     const rows = (from>0?`<div class="trow"><span class="tdesc" style="opacity:.6">… ${from} earlier</span></div>`:"")
       + all.slice(from,to).map(t=>{
-      const clickable = t.log_line != null;
+      const clickable = false;
       return `<div class="trow" ${clickable?`role="button" tabindex="0" style="cursor:pointer" onclick="jumpToLog(${t.log_line})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();jumpToLog(${t.log_line})}"`:""}>
         <span class="badge-st st-${t.status}">${ST_LABEL[t.status]||t.status}</span>
         <span>${esc(t.name)}</span>
         <span class="tdesc">${esc(t.desc)}</span>
         ${t.detail?`<span class="tdet" ${clickable?`style="text-decoration:underline dotted" onclick="event.stopPropagation();jumpToLog(${t.log_line})"`:""}>${esc(t.detail)}</span>`:""}
-        ${clickable?`<span class="tdet">Show in log</span>`:""}
+        ${clickable?`<span class="sr-only">Open log</span><span class="log-link" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M7 4H4v12h12v-3m-5-9h5v5m0-5-7 7"/></svg></span>`:""}
       </div>`;}).join("")
       + (to<all.length?`<div class="trow"><span class="tdesc" style="opacity:.6">… ${all.length-to} later</span></div>`:"");
     const hint = all.length>5 ? `<div class="thint">${from+1}–${to} of ${all.length}</div>` : "";
-    return `<div class="cell ${c.state}">
+    return `<div class="cell ${c.state}" data-user-id="${esc(c.user_id)}">
       <span class="rank">#${i+1}</span>
       <div class="avatar">${av?`<img src="${esc(img(av))}" alt="">`:""}</div>
       <div class="cbody">
@@ -2284,8 +2676,8 @@ async function renderJobs(){
   const anchor = activeIndex >= 0 ? activeIndex : j.cells.findIndex(c=>c.state==="queued");
   let from = 0, to = Math.min(cards.length, 5);
   if(anchor >= 0){ from = Math.max(0, anchor-1); to = Math.min(cards.length, from+5); }
-  grid.innerHTML = cards.slice(from,to).join("")
-    + (cards.length>5 ? `<div class="thint" style="grid-column:1/-1">${from+1}–${to} of ${cards.length} users</div>` : "");
+  StableDOM.render(grid, cards.slice(from,to).join("")
+    + (cards.length>5 ? `<div class="thint" style="grid-column:1/-1">${from+1}–${to} of ${cards.length} users</div>` : ""));
 }
 
 /* ---- warning popup (Auto startup wait / still-held) ---- */
@@ -2389,7 +2781,9 @@ function displayUsd(i){
 function applyTheme(){
   var p = document.documentElement.dataset.themePref || "dark";
   document.documentElement.dataset.theme = p === "light" ? "light" : "dark";
-  $("themeLbl").innerHTML = p === "light" ? ICONS.sun + " Light" : ICONS.moon + " Dark";
+  $("themeLbl").innerHTML = p === "light" ? ICONS.sun : ICONS.moon;
+  const label = p === "light" ? "Switch to dark theme" : "Switch to light theme";
+  $("themeBtn").setAttribute("aria-label", label);
 }
 function cycleTheme(){
   var next = document.documentElement.dataset.themePref === "light" ? "dark" : "light";
@@ -2403,7 +2797,10 @@ function winApi(){ return (window.pywebview && window.pywebview.api) || null; }
 function winMin(){ var a = winApi(); if(a) a.minimize(); }
 function winMax(){ var a = winApi(); if(!a) return; var r = a.toggle_maximize();
   if(r && r.then) r.then(function(m){ var b = document.getElementById("winMaxBtn");
-    if(b) b.innerHTML = m ? "&#xE923;" : "&#xE922;"; }); }
+    if(b){
+      b.innerHTML = m ? "&#xE923;" : "&#xE922;";
+      b.setAttribute("aria-label", m ? "Restore window" : "Maximize");
+    } }); }
 function winClose(){ var a = winApi(); if(a) a.close(); }
 (function(){
   var hdr = document.querySelector("header");
@@ -2651,7 +3048,7 @@ async function applySave(){
   comboTargetsByItem = activeInputs.combo_targets_by_item || {};
   closeLoadModal();
   renderInv(); renderCards();
-  
+
   show(1);
   const applied = ids.filter(a=>byId.has(a) && String(assets[a]).trim()!=="").length;
   const selCount = new Set(state.inv.filter(i=>i.selected).map(i=>String(i.asset_id))).size;
@@ -2706,7 +3103,7 @@ async function clearUpgrades(){
     if(report.prefix==="upgrade") delete state.generationReports[scope];
   }
   renderGenerationInfo("upgrade",[]);
-  
+
   if($("v3").classList.contains("active")) renderReview();
 }
 
@@ -2722,21 +3119,21 @@ const SET_GROUPS = [
   ["Sender", ["trading_limits.only_one_trade_per_tradegroup","delays.start_time_delay_minutes","delays.between_trade_types_seconds","delays.between_users_seconds","delays.disable_startup_warnings","filters.owned_since_min_days","filters.owned_since_max_days","filters.last_online_max_days"]]
 ];
 const SET_LABELS = {
-  "app.user_id":"Roblox User ID",
+  "app.user_id":"Roblox ID",
   "credentials.roblox_cookie":"Roblox Cookie",
   "credentials.opt_secret":"2FA Secret",
   "credentials.roblox_cloud_api_key":"Roblox Cloud API Key",
   "rolimons.roli_data":"Rolimons _RoliData",
   "rolimons.roli_verification":"Rolimons _RoliVerification",
-  "discord.bot_token":"Discord Bot Token","discord.channel_id":"Bot Channel ID",
+  "discord.bot_token":"Bot token","discord.channel_id":"Channel ID",
   "drop_detection.enabled":"Enabled",
-  "drop_detection.drop_whitelist":"Whitelist (Item IDs)",
+  "drop_detection.drop_whitelist":"Allowed IDs",
   "drop_detection.max_value_threshold":"Max Item Value",
-  "drop_detection.price_ranges":"Tolerance by Value Range",
+  "drop_detection.price_ranges":"Value range tolerance",
   "routility_drop_detection.enabled":"Enabled",
-  "routility_drop_detection.drop_whitelist":"Whitelist (Item IDs)",
+  "routility_drop_detection.drop_whitelist":"Allowed IDs",
   "routility_drop_detection.max_value_threshold":"Max Item Value",
-  "routility_drop_detection.price_ranges":"Tolerance by Value Range",
+  "routility_drop_detection.price_ranges":"Value range tolerance",
   "pricing.display_value_basis":"Displayed Value Source",
   "pricing.robux_conversion.enabled":"Convert Robux to USD",
   "pricing.robux_conversion.usd_per_1000":"USD per 1,000 Robux",
@@ -2779,14 +3176,14 @@ function addRangeRow(owner="drop_detection"){
 function rangeRow(range, buf, owner="drop_detection"){
   return `<div class="setrow rngrow" data-owner="${owner}"><label>Buffer for <input type="text" data-kind="range" value="${esc(range)}"></label>
     <input class="rbuf" type="text" data-kind="buffer" aria-label="Drop detection buffer" placeholder="buffer" value="${esc(buf)}">
-    <button class="btn btn-ghost" aria-label="Remove drop detection range" onclick="this.closest('.rngrow').remove()">Remove</button></div>`;
+    <button class="btn btn-ghost" aria-label="Remove drop detection range" onclick="this.closest('.rngrow').remove()">&times;</button></div>`;
 }
 function openSettings(){
   fetch("/api/config?full=1").then(r=>r.json()).then(cfg=>{
     state.settingsCfg = cfg;
     PricingState.inputsFor(state.pricing,"routility_usd").usd_options={...cfg.pricing.basis_inputs.routility_usd.usd_options};
     $("settingsBody").innerHTML = SettingsLayout.groups(SET_GROUPS).map(([title, sections])=>
-      `<details${title==="Credentials"||title==="Connections"?" open":""}><summary>${esc(title)}</summary>${sections.map(([heading,paths])=>(heading?`<h4>${esc(heading)}</h4>`:"")+paths.map(p=>{
+      `<details><summary>${esc(title)}</summary>${sections.map(([heading,paths])=>(heading?`<h4>${esc(heading)}</h4>`:"")+paths.map(p=>{
         if(p==="drop_detection.price_ranges"||p==="routility_drop_detection.price_ranges"){
           const owner=p.split(".")[0];
           const pr = setGet(p) || {};
@@ -2823,6 +3220,19 @@ function closeTop(){
   document.querySelectorAll(".modal-back").forEach(function(b){
     b.addEventListener("mousedown", function(e){ if(e.target === b) closeTop(); });
   });
+  const menus = document.querySelectorAll(".clear-menu,#queuedRecipes");
+  for(const menu of menus){
+    menu.addEventListener("keydown",e=>{
+      if(e.key !== "Escape" || !menu.open) return;
+      e.preventDefault();
+      e.stopPropagation();
+      menu.open = false;
+      menu.querySelector("summary").focus();
+    });
+  }
+  document.addEventListener("click",e=>{
+    for(const menu of menus) if(menu.open && !menu.contains(e.target)) menu.open = false;
+  });
   document.addEventListener("keydown", function(e){
     if(e.key === "Escape") closeTop();
     if(e.key!=="Tab") return;
@@ -2852,14 +3262,14 @@ function editor(path, val){
   }
   const secret = /cookie|secret|key|token|verification|webhook|roli_data/i.test(path);
   const type = secret ? "password" : "text";
-  const reveal=secret?`<button type="button" class="btn btn-ghost secret-eye" aria-label="Show ${label}" aria-pressed="false" onclick="toggleSettingsSecret('${fid}',this)">Show</button>`:"";
+  const reveal=secret?`<button type="button" class="btn btn-ghost secret-eye" aria-label="Show ${label}" aria-pressed="false" onclick="toggleSettingsSecret('${fid}',this)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>`:"";
   return `<div class="setrow"><label for="${fid}">${label}</label><div class="row" style="margin:0;flex:1"><input type="${type}" id="${fid}"${secret?' autocomplete="off" spellcheck="false"':""} data-path="${dp}" data-kind="scalar" data-wasnum="${typeof val==="number"?1:0}" data-wasnull="${val===null?1:0}" value="${esc(String(val ?? ""))}">${reveal}</div></div>`;
 }
 function toggleSettingsSecret(id,button){
   const field=$(id),show=button.getAttribute("aria-pressed")!=="true";
   field.type=show?"text":"password";
   button.setAttribute("aria-pressed",String(show));
-  button.textContent=show?"Hide":"Show";
+
   button.setAttribute("aria-label",`${show?"Hide":"Show"} ${SET_LABELS[field.dataset.path]||"secret"}`);
 }
 function settingsChanges(before,after){
@@ -2937,6 +3347,20 @@ async function saveSettings(){
     quickCfg = null; syncQuickSettings();
   }catch(e){ $("settingsStatus").textContent = "Save failed: "+e; }
 }
+</script>
+<script>
+function fitItemNames(root=document){
+  for(const el of root.querySelectorAll('[data-item-name]')){
+    if(!el.clientWidth) continue;
+    const full=el.dataset.itemName, short=el.dataset.itemAcronym;
+    const canvas=fitItemNames.canvas ||= document.createElement('canvas');
+    const ctx=canvas.getContext('2d');ctx.font=getComputedStyle(el).font;
+    const text=short && ctx.measureText(full).width>el.clientWidth ? short : full;
+    if(el.textContent!==text) el.textContent=text;
+  }
+}
+new MutationObserver(()=>fitItemNames()).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:["class","style"]});
+new ResizeObserver(()=>fitItemNames()).observe(document.documentElement);
 </script>
 </body>
 </html>

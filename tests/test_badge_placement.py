@@ -91,16 +91,26 @@ console.log(customSlotHTML('1','offer',0));
                                         : searchCard(c,"void(0)",false,0,"sc_","");
                                     }""", view)
                                 selector = "#downCards" if view == "inventory" else "#cSearchGrid"
-                                self.assertGreater(page.locator(selector + " .badge-overlay").count(), 0, view)
+                                if view == "inventory":
+                                    badges = page.locator("#downCards .badge-overlay").first
+                                    self.assertTrue(badges.is_visible())
+                                    self.assertEqual(badges.inner_text(), "")
+                                    self.assertEqual(badges.locator(".item-badge").count(), 4)
+                                    for badge in badges.locator(".item-badge").all():
+                                        self.assertTrue(badge.get_attribute("title"))
+                                        self.assertTrue(badge.get_attribute("aria-label"))
+                                    self.assertTrue(badges.evaluate("el => el.scrollHeight <= el.clientHeight + 1"))
+                                    continue
+                                self.assertGreater(page.locator(selector + " .picker-badges").count(), 0, view)
                                 page.locator(selector + " .item-badge img").first.wait_for(state="visible")
                                 page.wait_for_function("""selector => [...document.querySelectorAll(selector+" .item-badge img")]
                                   .every(img=>img.complete&&img.naturalWidth>0)""", arg=selector)
                                 problems = page.locator(selector).evaluate("""root => {
                                   const bad=[], box=e=>e.getBoundingClientRect();
                                   const overlap=(a,b)=>a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom;
-                                  for(const rail of root.querySelectorAll(".badge-overlay")){
+                                  for(const rail of root.querySelectorAll(".picker-badges")){
                                     const card=rail.closest(".card,.invcard");
-                                    const art=box(card.querySelector(".cimg,.invimg")), r=box(rail);
+                                    const art=box(card), r=box(rail);
                                     if(r.left<art.left-1||r.right>art.right+1||r.top<art.top-1||r.bottom>art.bottom+1) bad.push("outside art");
                                     for(const badge of rail.querySelectorAll(".item-badge")){
                                       const a=box(badge), img=badge.querySelector("img");
@@ -158,8 +168,8 @@ console.log(customSlotHTML('1','offer',0));
         self.assertIn("Lots of attention right now, so the price can swing.", BADGES)
         self.assertIn("Very few copies exist.", BADGES)
         self.assertIn("On Hold: Roblox holds limiteds for 2 days after a trade and 7 days after a catalog buy.", TEMPLATE)
-        self.assertIn("badge-overlay ${prefix===", TEMPLATE)
-        self.assertIn("qty>1?'bottom-left':'top-left'", TEMPLATE)
+        self.assertIn("picker-badges", TEMPLATE)
+        self.assertIn("invcard > .qbadge{left:6px;right:auto", TEMPLATE)
         self.assertIn('title="${labels[key][0]}\\n${labels[key][1]}"', BADGES)
         modal_hold = re.search(r"#customModal \.cbadge \{([^}]*)\}", TEMPLATE)
         self.assertIsNotNone(modal_hold)

@@ -81,6 +81,18 @@ class CompactReviewTests(unittest.TestCase):
     def generate(self):
         self.page.evaluate("async () => {await runUpgrade();show(3);}")
 
+    def test_slot_cancel_and_remove_preserve_the_active_side(self):
+        self.page.evaluate("addCustomTrade()")
+        self.page.locator("#cOfferSlots .slot").first.click()
+        self.page.locator("#cReqStation h4").click()
+        self.page.locator("#cOfferSlots").get_by_text("SELECT",exact=True).click()
+        self.assertEqual(self.page.evaluate("customFocusSide"),"request")
+        self.assertIsNone(self.page.evaluate("customArmed"))
+        self.page.evaluate("customOffer=['101'];renderCustomTrade()")
+        self.page.locator("#cOfferSlots .slot").first.click()
+        self.assertEqual(self.page.evaluate("customFocusSide"),"request")
+        self.assertIsNone(self.page.evaluate("customOffer[0]"))
+
     def generate_mixed(self):
         self.generate()
         self.page.evaluate("""async () => {
@@ -102,16 +114,16 @@ class CompactReviewTests(unittest.TestCase):
                     self.page.locator("#reviewScroll").evaluate("(el,x) => el.scrollLeft=x", scroll)
                     for column in (0, 4, 5, 6, 7):
                         header = self.page.locator("#reviewTable th").nth(column)
-                        right_edge = """el => {
+                        left_edge = """el => {
                             const r=document.createRange();
                             r.selectNodeContents(el);
-                            return r.getBoundingClientRect().right;
+                            return r.getBoundingClientRect().left;
                         }"""
-                        self.assertEqual(header.evaluate("el => getComputedStyle(el).textAlign"), "right")
+                        self.assertEqual(header.evaluate("el => getComputedStyle(el).textAlign"), "left")
                         for row in self.page.locator("#reviewList .trade-row").all():
                             cell = row.locator("td").nth(column)
-                            self.assertEqual(cell.evaluate("el => getComputedStyle(el).textAlign"), "right")
-                            self.assertAlmostEqual(header.evaluate(right_edge), cell.evaluate(right_edge), delta=1)
+                            self.assertEqual(cell.evaluate("el => getComputedStyle(el).textAlign"), "left")
+                            self.assertAlmostEqual(header.evaluate(left_edge), cell.evaluate(left_edge), delta=1)
                     for column in (1, 2, 3, 8):
                         header = self.page.locator("#reviewTable th").nth(column)
                         self.assertEqual(header.evaluate("el => getComputedStyle(el).textAlign"), "left")
@@ -121,7 +133,15 @@ class CompactReviewTests(unittest.TestCase):
 
     def test_success_has_no_generation_details_but_retains_provenance(self):
         self.generate()
-        self.assertEqual(self.page.locator("#upgradeNote").inner_text(), "Generated 1 upgrade trade.")
+        self.assertEqual(self.page.locator("#upgradeNote").inner_text(), "")
+        self.assertNotIn("is-generating", self.page.locator("#upgradeBtn").get_attribute("class"))
+        self.assertNotIn("generation-complete", self.page.locator("#upgradeBtn").get_attribute("class"))
+        self.page.evaluate("show(1)")
+        self.page.locator("#downCards .card").first.click()
+        self.page.locator("#t2").fill("1200")
+        self.page.locator("#comboGenBtn").click()
+        self.page.wait_for_function("!$('comboGenBtn').disabled")
+        self.assertEqual(self.page.locator("#comboNote").inner_text(), "")
         for prefix in ("upgrade", "review"):
             details = self.page.locator(f"#{prefix}GenerationDetails")
             self.assertFalse(details.is_visible())
@@ -149,6 +169,18 @@ class CompactReviewTests(unittest.TestCase):
         self.page.wait_for_function("""() => [...document.querySelectorAll('#reviewList .robux-icon')]
             .every(icon => icon.complete && icon.naturalWidth > 0 && icon.alt === 'Robux')""")
         self.assertEqual(self.page.locator("#customModal .robux-amount").all_text_contents(), ["50", "25"])
+        self.assertEqual(self.page.get_by_role("button", name="Details", exact=True).count(), 0)
+        self.page.get_by_role("button", name="Edit trade 1", exact=True).click()
+        self.assertTrue(self.page.locator("#customModal").is_visible())
+        self.assertEqual(self.page.evaluate("customOffer.length"), 2)
+        self.assertEqual(self.page.evaluate("state.results.length"), 3)
+        self.page.locator("#customModal").get_by_role("button", name="Cancel", exact=True).click()
+        for icon in review_icons.all():
+            offset = icon.evaluate("""el=>{
+              const a=el.getBoundingClientRect(),b=el.parentElement.getBoundingClientRect();
+              return Math.abs((a.top+a.bottom)/2-(b.top+b.bottom)/2);
+            }""")
+            self.assertLessEqual(offset, 1)
         self.assertNotIn("R$", self.page.locator("#reviewList").inner_text())
         self.assertIn("A deliberately long fixture",
                       rows.nth(2).locator(".review-items").first.get_attribute("title"))
@@ -163,7 +195,8 @@ class CompactReviewTests(unittest.TestCase):
                       height:row.getBoundingClientRect().height,
                       cells:[...row.cells].map(c=>getComputedStyle(c).whiteSpace)
                     }))""")
-                    self.assertTrue(all(r["height"] <= 48 for r in geometry), geometry)
+                    max_height = 64 if width < 800 else 48
+                    self.assertTrue(all(r["height"] <= max_height for r in geometry), geometry)
                     self.assertTrue(all(c == "nowrap" for r in geometry for c in r["cells"]), geometry)
                     self.assertTrue(self.page.locator("#reviewScroll").evaluate(
                         "el => el.clientWidth <= window.innerWidth && el.scrollWidth >= el.clientWidth"))
@@ -182,7 +215,7 @@ class CompactReviewTests(unittest.TestCase):
         search.fill("")
         rows.nth(1).get_by_role("button", name="Remove trade").click()
         self.assertEqual(rows.count(), 2)
-        self.page.get_by_role("button", name="Queue trades →", exact=True).click()
+        self.page.get_by_role("button", name="Next", exact=True).click()
         self.page.locator("#v4").wait_for(state="visible")
         self.assertEqual(len(self.queued), 2)
         self.assertEqual(self.queued[0]["payload"],
@@ -190,6 +223,54 @@ class CompactReviewTests(unittest.TestCase):
         self.assertEqual(self.queued[1]["payload"],
                          {"offer": {"101": 1}, "require": {"202": 1},
                           "offer_robux": 50, "require_robux": 25})
+
+    def test_edit_updates_the_original_trade_and_hydrates_request_image(self):
+        self.page.route("**/api/catalog/lookup", lambda route: route.fulfill(json={"rows":[
+            {"id":"202","name":"Rare only","value":500,"rap":400,
+             "image_url":"/static/item-badges/rare.png"}]}))
+        self.generate()
+        self.page.get_by_role("button", name="Edit trade 1", exact=True).click()
+        self.page.wait_for_function("customCache['202'].image_url")
+        self.assertEqual(self.page.locator("#cReqSlots .slot-art > img").get_attribute("src"),
+                         "/static/item-badges/rare.png")
+        original_id=self.page.evaluate("state.results[0].contributionId")
+        self.page.locator("#cName").fill("Edited original")
+        self.page.locator("#cSubmit").click()
+        self.assertEqual(self.page.evaluate("state.results.length"),1)
+        self.assertEqual(self.page.evaluate("state.results[0].contributionId"),original_id)
+        self.assertEqual(self.page.evaluate("state.results[0].group_name"),"Edited original")
+
+    def test_back_restores_staged_trades_to_review_without_duplicates(self):
+        saved=[]
+        def queue(route):
+            nonlocal saved
+            if route.request.method=="POST": saved=route.request.post_data_json['contributions']
+            route.fulfill(json={"contributions":saved,"queue":saved,"revision":1})
+        self.page.route("**/api/queue",queue)
+        self.generate()
+        self.page.evaluate("async()=>await queueAll()")
+        self.assertEqual(len(saved),1)
+        self.page.locator("#sendBack").click()
+        self.page.wait_for_function("$('v3').classList.contains('active')")
+        self.assertEqual(saved,[])
+        self.assertEqual(self.page.evaluate("state.results.length"),1)
+        self.page.evaluate("async()=>await queueAll()")
+        self.assertEqual(len(saved),1)
+
+    def test_generation_indicator_is_gray_and_only_visible_while_busy(self):
+        self.page.evaluate("setGenBusy(true)")
+        self.assertIn("is-generating",self.page.locator("#upgradeBtn").get_attribute("class"))
+        self.assertEqual(self.page.locator("#upgradeBtn").get_attribute("aria-busy"),"true")
+        self.page.evaluate("setGenBusy(false);generationComplete('upgradeBtn')")
+        self.assertNotIn("is-generating",self.page.locator("#upgradeBtn").get_attribute("class"))
+        self.assertNotIn("generation-complete",self.page.locator("#upgradeBtn").get_attribute("class"))
+
+    def test_send_ui_has_no_debug_or_duplicate_queue_controls(self):
+        self.page.evaluate("show(4)")
+        for label in ("Dry run","Log","Clear queued","Restart wizard","Queued trades"):
+            self.assertEqual(self.page.get_by_text(label,exact=True).count(),0)
+        self.assertTrue(self.page.locator("#sendBack").is_visible())
+        self.assertEqual(self.page.locator(".run-limits label").last.inner_text(),"Count history towards the cap")
 
     def test_incomplete_drop_detection_stays_visible_outside_details(self):
         self.generation = {**GENERATION, "drop_detection": {

@@ -1291,6 +1291,7 @@ class TestGenerationSummaryJs(unittest.TestCase):
         fns = "\n".join(self._extract_fn(src, n)
                         for n in ("esc", "generationSummary", "maybeDropWarn"))
         harness = fns + r"""
+globalThis.StableDOM ||= {render:(host,html)=>(host.innerHTML=html)};
 const els = {};
 const document = { getElementById: id =>
   els[id] || (els[id] = {textContent: "", classList: {add(){ this.open = true; }}}) };
@@ -1363,6 +1364,7 @@ console.log("JS-OK");
         badges = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "webui",
                                               "static", "item-badges.js"))
         harness = "const ItemBadges=require(%r);\n" % badges + fns + r"""
+globalThis.StableDOM ||= {render:(host,html)=>(host.innerHTML=html)};
 const els = {};
 const document = { getElementById: id =>
   els[id] || (els[id] = {innerHTML: "", textContent: ""}) };

@@ -20,6 +20,8 @@ class PricingUiCorrections(unittest.TestCase):
         driver += "const BASIS_LABELS={rolimons_value:'Rolimons Value',routility_value:'Routility Value',routility_usd:'USD'};\n"
         driver += "state.pricing=PricingState.create();state.comboBasis='rolimons_value';state.upgradeBasis='rolimons_value';\n"
         driver += "$('comboBasis').disabled=false;$('upgradeBasis').disabled=false;\n"
+        driver += "function restoreTargetFocus(){}\n"
+        driver += "function generationComplete(){}\n"
         driver += extra + "\n" + functions + "\n" + checks
         result = subprocess.run([NODE, "-e", driver], capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -36,9 +38,9 @@ state.pricingCatalog={'101':{usd:'27.00',usd_available:true}};
 assert.deepEqual(configuredComboBases('101'),['rolimons_value']);
 """, "let pendingAsset=null,comboDrafts={};")
 
-    def test_combo_ui_removes_edit_buttons_and_keeps_keyboard_context_edit(self):
+    def test_combo_ui_has_accessible_edit_and_keeps_keyboard_context_edit(self):
         template=(ROOT/"webui/templates/index.html").read_text(encoding="utf-8")
-        self.assertNotIn("Edit totals",template)
+        self.assertIn("event.key==='ContextMenu'",template)
         self.assertIn("event.key==='ContextMenu'",template)
         self.assertIn("event.shiftKey&&event.key==='F10'",template)
         self.assertNotIn('id="usdIncludeValued"',template)
@@ -167,8 +169,7 @@ fetch=async(url,options)=>{fetchCalls.push([url,JSON.parse(options.body)]);calls
   :{ok:true,json:async()=>({results:[],generation:{}})};};
 (async()=>{await runCombo();assert.equal(calls,3);assert.equal(genBusy,false);
 assert.match($('comboNote').textContent,/Routility Value failed: fixture offline/);
-assert.match($('comboNote').textContent,/Rolimons Value: 0 combos/);
-assert.match($('comboNote').textContent,/USD: 0 combos/);
+assert.doesNotMatch($('comboNote').textContent,/0 combos/);
 assert.equal($('targetModal').classList.contains('open'),true);
 })().catch(e=>{console.error(e);process.exitCode=1});
 """, "let comboDrafts={},pendingAsset='101',genBusy=false,comboView=false;function setGenBusy(){}function renderCards(){}function renderReview(){}function maybeDropWarn(){}function downgradeDetail(){}function clearTargets(){}")

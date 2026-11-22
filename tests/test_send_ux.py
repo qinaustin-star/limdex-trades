@@ -35,10 +35,11 @@ class SendUxStaticTest(unittest.TestCase):
         self.assertIn('aria-label="Remove trade"', btn)
 
     def test_control_groups_and_handlers(self):
-        order = ['aria-label="History and exports"', 'onclick="exportDrops()"',
-                 'onclick="clearSentTrades()"', 'aria-label="Run limits"',
-                 'id="capInput"', 'id="capFromFile"', 'id="recipientTopCount"',
-                 'id="startBtn"', 'id="stopBtn"', 'class="viewtoggle"', 'id="sendStatus"']
+        order = ['aria-label="Run limits"', 'id="capInput"',
+                 'id="recipientTopCount"', 'aria-label="History and exports"',
+                 'onclick="exportDrops()"', 'onclick="clearSentTrades()"', 'id="capFromFile"',
+                 'class="viewtoggle"', 'id="sendStatus"', 'id="cardsView"',
+                 'class="nav send-footer"', 'id="startBtn"', 'id="stopBtn"']
         pos, prev = [], self.t.index('id="v4"')
         for needle in order:
             prev = self.t.index(needle, prev)
@@ -68,7 +69,7 @@ class SendUxStaticTest(unittest.TestCase):
         req = re.search(r'<input type="text" id="cReqRobux"[^>]*>', self.t).group(0)
         self.assertIn('oninput="renderCustomTotals()"', req)
         self.assertIn("Offered Robux is more than half the offered RAP (", self.t)
-        self.assertEqual(1, self.t.count('emptyState("No users yet", "")'))
+        self.assertIn('emptyState("No matching users")', self.t)
         self.assertNotIn("This read-only view", self.t)
 
     def test_theme_tokens(self):
@@ -81,6 +82,7 @@ class SendUxStaticTest(unittest.TestCase):
 
 
 PREAMBLE = r'''
+globalThis.StableDOM ||= {render:(host,html)=>(host.innerHTML=html)};
 "use strict";
 const ICONS = {check:"c", rotate:"r", x:"x", gift:"g", plus:"+"};
 function emptyState(t, m, action=""){ return "<EMPTY:"+t+"|"+m+">"+action; }
@@ -89,7 +91,9 @@ function syncQuickSettings(){}
 function toast(){}
 let customOffer = [], customReq = [], customFocusSide = null, customLocked = false;
 let customCache = {}, customArmed = null;
-let usersPreviewCache = null, warnShown = false, warnCapFit = null, quickCfg = null;
+let usersPreviewCache = null, usersPreviewRequest = 0, usersPreviewKey = null;
+let sendView = "users", sendRunning = false;
+let warnShown = false, warnCapFit = null, quickCfg = null;
 let logPin = null;
 const state = {queue:[], inv:[], results:[], jobsSig:null, logSig:null, pollTimer:null, itemBadgeMap:{}};
 class El {
@@ -103,8 +107,10 @@ class El {
       contains: c => s.has(c)
     };
   }
+  setAttribute(k,v){this[k]=v;}
   set innerHTML(v){ this._html = String(v); }
   get innerHTML(){ return this._html; }
+  querySelector(){ return {focus(){}}; }
 }
 const els = {};
 function $(id){ if(!els[id]) els[id] = new El(id); return els[id]; }
@@ -168,13 +174,14 @@ await renderJobs();
 assert.strictEqual($("jobPhase").textContent,
   "Sending trades… · sent 7 trades · 2 candidate users");
 const grid = $("cellsGrid").innerHTML;
-assert.strictEqual((grid.match(/Show in log/g)||[]).length, 2);
+assert.strictEqual((grid.match(/class="log-link"/g)||[]).length, 0);
+assert(!grid.includes("Show in log"));
 const tags = [...grid.matchAll(/<div class="trow"[^>]*>/g)].map(m=>m[0]);
 const click = tags.filter(t=>t.includes('role="button"'));
 const plain = tags.filter(t=>!t.includes('role="button"'));
-assert.strictEqual(click.length, 2);
+assert.strictEqual(click.length, 0);
 assert(plain.length >= 2);
-assert(tags.some(t=>t.includes("jumpToLog(0)")) && tags.some(t=>t.includes("jumpToLog(5)")));
+assert(!grid.includes("jumpToLog("));
 for(const tag of click){
   const n = Number(tag.match(/jumpToLog\((\d+)\)/)[1]);
   const kd = tag.match(/onkeydown="([^"]*)"/)[1], cl = tag.match(/onclick="([^"]*)"/)[1];
@@ -231,10 +238,14 @@ assert.deepStrictEqual(fetchCalls.map(c=>c[1].answer), ["proceed","wait","cancel
 
 RESP_OK = false; RESP = {error:"no preview", preview:[]}; usersPreviewCache = null;
 await loadUsersPreview();
-assert.strictEqual($("usersView").innerHTML, "<EMPTY:No users yet|>");
+assert($("usersView").innerHTML.includes("No users yet"));
 assert.strictEqual($("sendStatus").textContent, "");
+sendRunning = true;
+await loadUsersPreview();
+assert($("usersView").innerHTML.includes("Finding users"));
+sendRunning = false;
 renderUsersPreview({preview:[]});
-assert.strictEqual($("usersView").innerHTML, "<EMPTY:No users yet|>");
+assert($("usersView").innerHTML.includes("No matching users"));
 RESP_STATUS = 500;
 await loadUsersPreview();
 assert($("usersView").innerHTML.includes("Could not load users"));

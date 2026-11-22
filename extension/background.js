@@ -15,12 +15,10 @@ function setBadge(ok, text) {
   chrome.action.setBadgeText({ text });
 }
 
-function recordOutcome(ok, text, detail) {
+function recordOutcome(ok, text, detail, title) {
   const entry = { ok, text, detail: detail || "", time: new Date().toISOString() };
   chrome.storage.local.set({ lastSync: entry });
-  chrome.action.setTitle({
-    title: `Credential sync ${text} @ ${entry.time}${detail ? `\n${detail}` : ""}`,
-  });
+  chrome.action.setTitle({ title });
 }
 
 async function collectCredentials() {
@@ -68,24 +66,28 @@ async function syncNow(reason) {
     const creds = await collectCredentials();
     if (!creds) {
       setBadge(false, "!");
-      recordOutcome(false, "!", "No .ROBLOSECURITY cookie - log into roblox.com in this browser.");
+      recordOutcome(false, "!", "No .ROBLOSECURITY cookie - log into roblox.com in this browser.",
+        "Credential Sync: Sign in to Roblox");
       return;
     }
     // sendNativeMessage starts the registered host per call and closes it after the reply.
     const reply = await chrome.runtime.sendNativeMessage(HOST_NAME, creds);
     if (reply && reply.ok) {
       setBadge(true, "OK");
-      recordOutcome(true, "OK", `reason=${reason}; updated: ${(reply.updated || []).join(", ") || "nothing changed"}`);
+      recordOutcome(true, "OK", `reason=${reason}; updated: ${(reply.updated || []).join(", ") || "nothing changed"}`,
+        reply.updated?.length ? "Credentials synced" : "Credentials up to date");
       console.log(`[sync] pushed via native host (${reason}), updated: ${(reply.updated || []).join(", ") || "nothing changed"}`);
     } else {
       setBadge(false, "ERR");
-      recordOutcome(false, "ERR", "Sync failed: native host rejected the update.");
+      recordOutcome(false, "ERR", "Sync failed: native host rejected the update.",
+        "Credential Sync: Host rejected update");
       console.log(`[sync] host rejected sync (${reason}): ${JSON.stringify(reply)}`);
     }
   } catch (e) {
     const diag = `err=${e} | extId=${chrome.runtime.id} | mv=${chrome.runtime.getManifest().version} | ${navigator.userAgent}`;
     setBadge(false, "ERR");
-    recordOutcome(false, "ERR", "Sync failed: native host unreachable.");
+    recordOutcome(false, "ERR", "Sync failed: native host unreachable.",
+      "Credential Sync: Host unavailable");
     console.log(`[sync] DIAG ${diag}`);
   }
 }

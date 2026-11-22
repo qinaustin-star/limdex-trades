@@ -55,7 +55,8 @@ class TestStaticLabels(unittest.TestCase):
         self.assertIn('id="upgradeValueHeading"', html)
         self.assertNotIn('Effective Value', html)
         self.assertIn('displayValue(i,state.upgradeBasis)', html)
-        self.assertIn('${fmt(displayValue(first))}', html)
+        self.assertIn('${downgradeCardBody(first)}', html)
+        self.assertIn('${fmt(displayValue(i))}', html)
         self.assertIn('displayUsd(i)', html)
         self.assertNotIn('effective_value:i.effective_value', html)
 

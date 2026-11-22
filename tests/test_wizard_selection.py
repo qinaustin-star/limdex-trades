@@ -5,10 +5,11 @@ import unittest
 from tests.test_wizard_ux import NODE, PREAMBLE, _fn, _script
 
 FUNCTIONS = (
-    "esc", "fmt", "displayValue", "displayUsd", "itemBadgesFor", "toggleSel", "itemGroups", "cardHTML", "renderCards", "renderInv",
+    "esc", "fmt", "displayValue", "displayUsd", "itemBadgesFor", "toggleSel", "itemGroups",
+    "inventoryCardBody", "downgradeCardBody", "cardHTML", "renderCards", "renderInv",
     "validComboTarget", "comboTargetsFor", "configuredComboBases", "collectComboPlans", "stashComboDraft",
     "providerIndicatorsHTML", "renderComboIndicators", "generationRequest", "generateComboProvider",
-    "clearTargets", "closeTargets", "showTargets", "comboFor", "runCombo",
+    "clearTargets", "closeTargets", "showTargets", "restoreTargetFocus", "comboFor", "runCombo",
     "noteCombo", "countNames", "pctStr", "downgradeDetail", "autoGenerate", "setComboBasis", "syncComboSelection", "setUpgradeBasis",
 )
 SUPPORT = r'''
@@ -22,6 +23,7 @@ let invError=false, genBusy=false, acceptOdd=true, responseResults=[];
 const requests=[], toastMessages=[];
 function toast(msg){toastMessages.push(msg);}
 function setGenBusy(b){ $('comboGenBtn').disabled=b; }
+function generationComplete(){}
 async function askOk(){ return acceptOdd; }
 async function fetch(url,options){
   requests.push({url,body:JSON.parse(options.body)});
@@ -161,7 +163,7 @@ assert.equal($('targetModal').classList.contains('open'),false);
 assert.equal(state.results.length,1);
 ''')
 
-    def test_real_empty_result_reports_zero_combos_for_provider(self):
+    def test_successful_empty_result_does_not_leave_a_count_summary(self):
         self.assert_js(r'''
 const card=setup();
 responseResults=[];
@@ -169,7 +171,7 @@ toggleSel('50',card);
 $('t2').value='100';
 await runCombo();
 assert.equal(requests.length,1);
-assert.match($('comboNote').textContent,/0 combos/);
+assert.equal($('comboNote').textContent,'');
 ''')
 
     def test_deselect_removes_results_without_false_empty_message(self):

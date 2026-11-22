@@ -8,6 +8,21 @@ WAIT_ABANDONED = 0x80
 WAIT_TIMEOUT = 0x102
 
 
+def release(handle):
+    """Release and close the guard on the thread that acquired it."""
+    if not handle:
+        return
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.ReleaseMutex.argtypes = (ctypes.c_void_p,)
+    kernel32.ReleaseMutex.restype = ctypes.c_int
+    kernel32.CloseHandle.argtypes = (ctypes.c_void_p,)
+    kernel32.CloseHandle.restype = ctypes.c_int
+    try:
+        kernel32.ReleaseMutex(handle)
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 def acquire(name, wait_seconds=0):
     if os.name != "nt":
         raise OSError("single-instance mutex requires Windows")

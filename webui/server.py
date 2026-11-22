@@ -1430,11 +1430,15 @@ def create_app(*, warm_context=False):
     def users_preview():
         ctx = _build_context()
         bot = ctx["bot"]
-        priority = getattr(bot, "last_user_priority", None) or []
-        if not priority:
-            return jsonify({"error": "no preview yet: load the wizard queue and run a generation", "preview": []}), 400
-        users = list(priority[:100])
-        groups = {g["name"]: g for g in state.load_trade_groups()}
+        with _lock:
+            priority = getattr(bot, "last_user_priority", None)
+            if priority is None:
+                return jsonify({"error": "no preview yet: load the wizard queue and run a generation", "preview": []}), 400
+            if not priority:
+                return jsonify({"preview": [], "preview_truncated": False})
+            users = deepcopy(priority[:100])
+            groups = {g["name"]: g for g in state.load_trade_groups()}
+            pricing = getattr(bot, "_pricing_context_by_group", {})
         client = ctx["client"]
         details = client.fetch_rolimons_item_details() or {}
         badge_snapshot = _item_badge_snapshot(ctx, rolimons_details=details)
@@ -1493,7 +1497,7 @@ def create_app(*, warm_context=False):
                     "offer_value": offer_val,
                     "required_value": req_val,
                     "profit": req_val - offer_val,
-                    "pricing": deepcopy(getattr(bot, "_pricing_context_by_group", {}).get(tname)),
+                    "pricing": deepcopy(pricing.get(tname)),
                 })
         return jsonify({"preview": users, "preview_truncated": len(priority) > len(users),
                         "item_badges": badge_snapshot["items"]})

@@ -75,6 +75,13 @@ class TestUsersPreview(BaseTest):
         self.assertEqual(j["preview"], [])
         self.assertIn("no preview", j["error"])
 
+    def test_completed_preview_without_matches_is_successful(self):
+        self.bot.last_user_priority = []
+        resp = self.c.get("/api/users/preview")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.get_json(), {"preview": [], "preview_truncated": False})
+        self.cli.fetch_user_thumbnails.assert_not_called()
+
     def test_preview_only_reports_truncation_when_users_are_omitted(self):
         st = self._state()
         st.load_trade_groups.return_value = []

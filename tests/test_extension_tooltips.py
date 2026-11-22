@@ -54,17 +54,17 @@ const event = {addListener(){}};
       for (const detail of ['HOST_REPLY_DIAGNOSTIC', 'TRANSPORT_DIAGNOSTIC',
                             'EXTENSION_DIAGNOSTIC', 'BROWSER_DIAGNOSTIC', '9.9.9'])
         assert(!titles[0].includes(detail), `${scenario}: diagnostic leaked into hover: ${detail}`);
-      assert.match(titles[0], /host rejected|host unreachable/i);
+      assert.match(titles[0], /host rejected|host unavailable/i);
       assert.equal(badges.at(-1), 'ERR');
       assert.equal(saved[0].ok, false);
       assert(logs.some(msg => msg.includes(scenario === 'rejected'
         ? 'HOST_REPLY_DIAGNOSTIC' : 'TRANSPORT_DIAGNOSTIC')));
       if (scenario === 'unreachable') assert(logs.some(msg => msg.includes('BROWSER_DIAGNOSTIC')));
     } else if (scenario === 'success') {
-      assert.match(titles[0], /Credential sync OK @ .*\nreason=manual-click; updated: user_id/);
+      assert.equal(titles[0], 'Credentials synced');
       assert.equal(badges.at(-1), 'OK');
     } else {
-      assert.match(titles[0], /log into roblox\.com in this browser/);
+      assert.equal(titles[0], 'Credential Sync: Sign in to Roblox');
       assert.equal(badges.at(-1), '!');
     }
   }

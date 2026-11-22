@@ -12,6 +12,21 @@ import time
 from webui.server import create_app
 
 
+def _initial_window_size():
+    """Give the restored inventory cards room while staying inside the desktop."""
+    width, height = 1440, 1200
+    if os.name == "nt":
+        try:
+            from ctypes import wintypes
+            work = wintypes.RECT()
+            if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(work), 0):
+                width = min(width, max(960, work.right - work.left - 64))
+                height = min(height, max(600, work.bottom - work.top - 64))
+        except (AttributeError, OSError):
+            pass
+    return width, height
+
+
 class _Tee:
     """Writes to every stream it is given, ignoring a dead one."""
 
@@ -187,7 +202,7 @@ class WindowApi:
 
 def main():
     global _single_instance_handle
-    from core.single_instance import acquire
+    from core.single_instance import acquire, release
     recovery = "--recovery-wait" in sys.argv
     try:
         _single_instance_handle = acquire(
@@ -202,6 +217,25 @@ def main():
         except Exception:
             print(message)
         return
+    startup_failed = False
+    try:
+        _run_app()
+    except Exception:
+        startup_failed = True
+        logging.exception("Trade Bot startup failed")
+    finally:
+        release(_single_instance_handle)
+        _single_instance_handle = None
+    if startup_failed:
+        try:
+            ctypes.windll.user32.MessageBoxW(
+                0, "Trade Bot could not open. See app.log for details.",
+                "Trade Bot", 0x10)
+        except Exception:
+            print("Trade Bot could not open. See app.log for details.")
+
+
+def _run_app():
     _redirect_output_to_log()
     logging.getLogger('werkzeug').setLevel(logging.ERROR)  # silence /api poll spam
     from core import config as core_config
@@ -221,8 +255,9 @@ def main():
     try:
         import webview
         api = WindowApi()
+        initial_width, initial_height = _initial_window_size()
         window = webview.create_window("Unified App", f"http://127.0.0.1:{port}",
-                                       width=1280, height=860, resizable=True,
+                                       width=initial_width, height=initial_height, resizable=True,
                                        frameless=True, easy_drag=False, min_size=(960, 600),
                                        shadow=False, js_api=api)
         api._window = window
@@ -299,6 +334,9 @@ def main():
         print(f"pywebview not available - server running at http://127.0.0.1:{port}")
         while True:
             time.sleep(3600)
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 if __name__ == "__main__":
