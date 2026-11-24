@@ -48,6 +48,28 @@ class ThumbnailStabilityTests(unittest.TestCase):
         self.page.evaluate("()=>{window.byAsset=new Map([...document.querySelectorAll('#downCards [data-asset]')].map(c=>[c.dataset.asset,c.querySelector('.cimg>img')]));state.inv.reverse();renderCards();}")
         self.assertTrue(self.page.evaluate("()=>[...document.querySelectorAll('#downCards [data-asset]')].every(c=>c.querySelector('.cimg>img')===byAsset.get(c.dataset.asset))&&imageLoads===0"))
 
+    def test_downgrade_switch_updates_value_in_place(self):
+        self.page.evaluate("""()=>{
+          state.displayValueBasis='rolimons_value';
+          const item=state.inv.find(i=>String(i.asset_id)==='101');
+          item.value=100;
+          item.demand=1;
+          state.pricingCatalog={'101':{value:200,demand:'Amazing'}};
+          updateBasisIcons();
+          renderCards();
+        }""")
+        self.remember('#downCards .cimg>img')
+        self.assertEqual(self.page.locator('#downCards [data-display-price="101"]').text_content(), '100')
+        self.assertEqual(self.page.locator('header #displayBasis').count(), 0)
+        self.page.locator('#v1 #displayBasis').click()
+        self.page.wait_for_function("state.displayValueBasis==='routility_value'")
+        self.assertEqual(self.page.locator('#downCards [data-display-price="101"]').text_content(), '200')
+        self.assertEqual(self.page.locator('#downCards [data-display-demand]').count(), 0)
+        self.assertIn('Routility Value', self.page.locator('#v1 #displayBasis').inner_text())
+        self.assertEqual(self.page.locator('#downCards [data-display-provider]').first.get_attribute('src'),
+                         '/static/routility.png')
+        self.unchanged('#downCards .cimg>img')
+
     def test_user_previews_and_progress_updates_keep_their_images(self):
         self.page.evaluate("""()=>{
           const url='/static/item-badges/rare.png';

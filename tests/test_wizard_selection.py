@@ -5,7 +5,8 @@ import unittest
 from tests.test_wizard_ux import NODE, PREAMBLE, _fn, _script
 
 FUNCTIONS = (
-    "esc", "fmt", "displayValue", "displayUsd", "itemBadgesFor", "toggleSel", "itemGroups",
+    "esc", "fmt", "displayValue", "displayUsd", "displayValueRow",
+    "itemBadgesFor", "toggleSel", "itemGroups",
     "inventoryCardBody", "downgradeCardBody", "cardHTML", "renderCards", "renderInv",
     "validComboTarget", "comboTargetsFor", "configuredComboBases", "collectComboPlans", "stashComboDraft",
     "providerIndicatorsHTML", "renderComboIndicators", "generationRequest", "generateComboProvider",

@@ -693,7 +693,7 @@ tr.row-excluded td { opacity:.4; }
     <h2>Downgrade</h2>
     <div class="grid workspace-scroll" id="downCards"></div>
     <div class="row" style="margin-top:14px">
-      <button class="btn btn-ghost source-button" id="displayBasis" aria-label="Value display source: Rolimons Value" onclick="rotateDisplayBasis()"><img class="source-icon" src="{{ url_for('static', filename='rolimons.svg') }}" alt=""><span>Rolimons Value</span></button>
+      <button class="btn btn-ghost source-button" id="displayBasis" type="button" aria-label="Show values from Rolimons" onclick="rotateDisplayBasis()"><img class="source-icon" src="{{ url_for('static', filename='rolimons.svg') }}" alt=""><span>Rolimons Value</span></button>
       <button class="btn btn-ghost" onclick="loadInventory({force:true}).then(renderCards)">Refresh</button>
       <button class="btn btn-primary" onclick="show(2)" style="margin-left:auto">Next</button>
     </div>
@@ -1051,15 +1051,19 @@ function stashComboDraft(){
 function setupPricingControls(){
   updateBasisIcons();
 }
+function updateBasisIcon(id,basis){
+  const button=$(id); if(!button) return;
+  const label=BASIS_LABELS[basis]||BASIS_LABELS.rolimons_value;
+  const icon=basis==="rolimons_value"?"rolimons.svg":basis==="routility_usd"?"usd.svg":"routility.png";
+  const display=id==="displayBasis";
+  StableDOM.render(button, `<img class="source-icon" src="/static/${icon}" alt=""><span>${label}</span>`);
+  button.setAttribute("aria-label", display ? `Show values from ${basis==="rolimons_value"?"Rolimons":"RoUtility"}` : `Generate using: ${label}. Activate to change source.`);
+  button.value=basis;
+}
 function updateBasisIcons(){
-  for(const [id,basis] of [["displayBasis",state.displayValueBasis],["comboBasis",state.comboBasis],["upgradeBasis",state.upgradeBasis]]){
-    const button=$(id); if(!button) continue;
-    const label=BASIS_LABELS[basis]||BASIS_LABELS.rolimons_value;
-    const icon=basis==="rolimons_value"?"rolimons.svg":basis==="routility_usd"?"usd.svg":"routility.png";
-    StableDOM.render(button, `<img class="source-icon" src="/static/${icon}" alt=""><span>${label}</span>`);
-    button.setAttribute("aria-label",`${id==="displayBasis"?"Displayed prices":"Generate using"}: ${label}. Activate to change source.`);
-    button.value=basis;
-  }
+  updateBasisIcon("displayBasis",state.displayValueBasis);
+  updateBasisIcon("comboBasis",state.comboBasis);
+  updateBasisIcon("upgradeBasis",state.upgradeBasis);
   $("upgradeValueHeading").textContent=BASIS_LABELS[state.upgradeBasis];
   for(const n of [2,3,4]){
     const input=$("t"+n); input.inputMode=state.comboBasis==="routility_usd"?"decimal":"numeric";
@@ -1068,10 +1072,16 @@ function updateBasisIcons(){
   }
 }
 async function rotateDisplayBasis(){
+  const button=$("displayBasis");
+  if(button.disabled) return;
+  button.disabled=true;
   state.displayValueBasis=state.displayValueBasis==="rolimons_value"?"routility_value":"rolimons_value";
-  updateBasisIcons();spinSource("displayBasis");renderCards();
+  updateBasisIcon("displayBasis", state.displayValueBasis);
+  spinSource("displayBasis");
+  refreshDisplayedPricing();
   try{const r=await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pricing:{display_value_basis:state.displayValueBasis}})});if(!r.ok) throw new Error("save failed");}
   catch(e){toast("Display source changed for this session; could not save the preference.");}
+  finally{button.disabled=false;}
 }
 function spinSource(id){const icon=$(id)?.querySelector("img");if(icon){icon.classList.remove("spin-source");requestAnimationFrame(()=>icon.classList.add("spin-source"));}}
 function rotateGenerationBasis(kind){
@@ -1287,15 +1297,12 @@ async function fetchInstances(quiet){
   return list;
 }
 function inventoryCardBody(i){
-  const routility = state.displayValueBasis === "routility_value";
-  const sourceIcon = routility ? "routility.png" : "rolimons.svg";
-  const sourceName = routility ? "Routility" : "Rolimons";
   return `<div class="cbody">
     <div class="cname" title="${esc(i.name)}" data-item-name="${esc(i.name)}" data-item-acronym="${esc(i.acronym||'')}">${esc(i.name)}</div>
     <div class="item-badges inventory-badges">${ItemBadges.render(itemBadgesFor(i))}</div>
     <div class="crow"><span>Serial</span><b>${i.serial_number ?? "-"}</b></div>
     <div class="crow"><span>RAP</span><b>${fmt(i.rap)}</b></div>
-    <div class="crow"><span><img class="source-icon" src="/static/${sourceIcon}" alt="${sourceName}">Value</span><b>${fmt(displayValue(i))}</b></div>
+    ${displayValueRow(i)}
     <div class="crow"><span>USD</span><b>${esc(displayUsd(i))}</b></div>
   </div>`;
 }
@@ -1398,14 +1405,11 @@ function itemGroups(){
   return groups;
 }
 function downgradeCardBody(i){
-  const routility = state.displayValueBasis === "routility_value";
-  const sourceIcon = routility ? "routility.png" : "rolimons.svg";
-  const sourceName = routility ? "Routility" : "Rolimons";
   return `<div class="cbody">
     <div class="cname" title="${esc(i.name)}" data-item-name="${esc(i.name)}" data-item-acronym="${esc(i.acronym||'')}">${esc(i.name)}</div>
     <div class="crow"><span>Serial</span><b>${i.serial_number ?? "-"}</b></div>
     <div class="crow"><span>RAP</span><b>${fmt(i.rap)}</b></div>
-    <div class="crow"><span><img class="source-icon" src="/static/${sourceIcon}" alt="${sourceName}">Value</span><b>${fmt(displayValue(i))}</b></div>
+    ${displayValueRow(i)}
     <div class="crow"><span>USD</span><b>${esc(displayUsd(i))}</b></div>
   </div>`;
 }
@@ -2777,6 +2781,27 @@ function displayValue(i,basis){
 function displayUsd(i){
   const row=state.pricingCatalog&&state.pricingCatalog[String(i.asset_id??i.id)];
   return row&&row.usd_available?PricingState.formatUsd(row.usd).replace(/^\$/u,""):"-";
+}
+function displayValueRow(i){
+  const id=esc(i.asset_id??i.id??"");
+  const value=esc(i.effective_value??i.value??"");
+  const rap=esc(i.rap??"");
+  const routility=state.displayValueBasis==="routility_value";
+  const icon=routility?"routility.png":"rolimons.svg", name=routility?"RoUtility":"Rolimons";
+  return `<div class="crow"><span><img class="source-icon" data-display-provider src="/static/${icon}" alt="${name}">Value</span><b data-display-price="${id}" data-value="${value}" data-rap="${rap}">${fmt(displayValue(i))}</b></div>`;
+}
+function refreshDisplayedPricing(){
+  const routility=state.displayValueBasis==="routility_value";
+  const icon=routility?"/static/routility.png":"/static/rolimons.svg", name=routility?"RoUtility":"Rolimons";
+  for(const node of document.querySelectorAll("[data-display-provider]")){
+    if(node.getAttribute("src")!==icon) node.setAttribute("src",icon);
+    if(node.alt!==name) node.alt=name;
+  }
+  for(const node of document.querySelectorAll("[data-display-price]")){
+    const {displayPrice:asset_id,value,rap}=node.dataset;
+    const text=fmt(displayValue({asset_id,value:value || null,rap:rap || null}));
+    if(node.textContent!==text) node.textContent=text;
+  }
 }
 function applyTheme(){
   var p = document.documentElement.dataset.themePref || "dark";
