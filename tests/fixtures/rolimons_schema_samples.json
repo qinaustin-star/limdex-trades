@@ -1,0 +1,48 @@
+{
+  "provenance": {
+    "captured_utc": "2026-11-05T01:23:00Z",
+    "note": "Public unauthenticated webfetch snapshots; selected raw rows, not complete responses. No player inventories, cookies or credentials. Snapshot time is approximate within this audit session.",
+    "api_v3_url": "https://api.rolimons.com/items/v3/itemdetails",
+    "catalog_url": "https://www.rolimons.com/catalog",
+    "trades_url": "https://www.rolimons.com/trades",
+    "item_url": "https://www.rolimons.com/item/139578207",
+    "catalog_js_url": "https://www.rolimons.com/js/catalog12.js"
+  },
+  "api_v3": {
+    "success": true,
+    "assets": {
+      "139578207": ["Tri-Laser 333", "", 38374, -1, 38374, -1, -1, 1, -1],
+      "1029025": ["The Classic ROBLOX Fedora", "CF", 422840, 450000, 450000, 4, 2, -1, -1],
+      "1031429": ["Domino Crown", "DC", 5726071, 24000000, 24000000, 0, 2, -1, 1],
+      "1028606": ["Red Baseball Cap", "", 1207, -1, 1207, -1, -1, -1, -1]
+    },
+    "bundles": {
+      "939596": ["The Jade Catseye", "", 19739, -1, 19739, -1, -1, -1, -1],
+      "28384435221791": ["Eyes of Azurewrath", "EOA", 508637, 1000000, 1000000, 0, 2, -1, 1]
+    }
+  },
+  "trade_page": {
+    "139578207": ["Tri-Laser 333", null, 38374, null, null, 1, null, null, "https://tr.rbxcdn.com/180DAY-90538b52a29f6c41ee853b7875ffda4d/110/110/Gear/Webp/noFilter", 1, 139578207],
+    "1029025": ["The Classic ROBLOX Fedora", "CF", 422840, 450000, 4, null, null, null, "https://tr.rbxcdn.com/180DAY-1de084fa35fdeace0b12fd5b21077677/110/110/Hat/Webp/noFilter", 1, 1029025],
+    "1031429": ["Domino Crown", "DC", 5726071, 24000000, 0, null, null, 1, "https://tr.rbxcdn.com/180DAY-bbbc2b3aac37c532de6f1be052dab630/110/110/Hat/Webp/noFilter", 1, 1031429],
+    "16413496": ["zOMG Hat Selling!", null, 85912, null, null, 1, null, null, "https://tr.rbxcdn.com/30DAY-DynamicHeadCostume-B218CEFD34CB7B2043D3835A31E0FD70-Png/150/150/DynamicHeadCostume/Webp/noFilter", 2, 226843609127037]
+  },
+  "catalog_page": {
+    "1:139578207": ["Tri-Laser 333", "asset:19", 700, 1387835289, 1479513600, 17700, 12326, 24, 38374, 1630, 215, 2952, 1263, 248, 84, null, null, null, null, 1, null, null, 38374, "https://tr.rbxcdn.com/180DAY-90538b52a29f6c41ee853b7875ffda4d/110/110/Gear/Webp/noFilter", 1, 139578207],
+    "1:1029025": ["The Classic ROBLOX Fedora", "asset:8", 900, 1180591733, 1479513600, 491994, 135083, 41, 422840, 3864, 928, 10646, 6743, 944, 72, "CF", 450000, 4, 2, null, null, null, 450000, "https://tr.rbxcdn.com/180DAY-1de084fa35fdeace0b12fd5b21077677/110/110/Hat/Webp/noFilter", 1, 1029025],
+    "1:1031429": ["Domino Crown", "asset:8", 0, 1181079350, 1479513600, 68686868686, 62840, 1, 5726071, 7, 6, 25, 18, 6, 0, "DC", 24000000, 0, 2, null, null, 1, 24000000, "https://tr.rbxcdn.com/180DAY-bbbc2b3aac37c532de6f1be052dab630/110/110/Hat/Webp/noFilter", 1, 1031429],
+    "2:939596": ["The Jade Catseye", "bundle:4", 14999, 1729036397, 1750111118, 19999, 2903, 30, 19739, null, null, null, null, null, null, null, null, null, null, null, null, null, 19739, "https://tr.rbxcdn.com/30DAY-DynamicHeadCostume-3DB20E98F5877488A4C091179284EF74-Png/150/150/DynamicHeadCostume/Webp/noFilter", 2, 939596]
+  },
+  "item_page": {
+    "item_id": 139578207, "item_name": "Tri-Laser 333", "description": "Does exactly what the name says - shoots three lasers.",
+    "asset_type_id": 19, "original_price": 700, "created": 1387835289, "first_timestamp": 1479513600,
+    "best_price": 17700, "favorited": 12326, "num_sellers": 24, "rap": 38374,
+    "owners": 1630, "bc_owners": 215, "copies": 2952, "deleted_copies": 1263, "bc_copies": 248,
+    "hoarded_copies": 84, "acronym": null, "valuation_method": null, "value": null,
+    "demand": null, "trend": null, "projected": 1, "hyped": null, "rare": null,
+    "thumbnail_url_lg": "https://tr.rbxcdn.com/180DAY-90538b52a29f6c41ee853b7875ffda4d/420/420/Gear/Webp/noFilter",
+    "limited_type": 1, "migrated_to_bundle_id": null
+  },
+  "asset_thumbnails": {"data": [{"targetId": 139578207, "state": "Completed", "imageUrl": "https://tr.rbxcdn.com/180DAY-90538b52a29f6c41ee853b7875ffda4d/420/420/Gear/Png/noFilter", "version": "TN3.5"}]},
+  "bundle_thumbnails": {"data": [{"targetId": 939596, "state": "Completed", "imageUrl": "https://tr.rbxcdn.com/30DAY-DynamicHeadCostume-3DB20E98F5877488A4C091179284EF74-Png/420/420/DynamicHeadCostume/Png/noFilter", "version": "TN3"}]}
+}
