@@ -1195,7 +1195,8 @@ def create_app(*, warm_context=False):
                 continue
             seen.add(iid)
             rows.append(_catalog_row(pool, images, iid, badge_snapshot["items"], routility_items))
-        _catalog_fill_images(rows, images)
+        if body.get("include_images") is not False:
+            _catalog_fill_images(rows, images)
         return jsonify({"rows": rows})
 
     @app.post("/api/upgrade/generate")

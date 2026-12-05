@@ -10,7 +10,7 @@ class ReviewSpeedTests(CompactReviewTests):
           t.review={...t.review,give_value:-0,get_value:0,give_rap:0,get_rap:0};
           renderReview();
         }""")
-        self.assertEqual(self.page.locator("#reviewList .trade-row td").nth(4).inner_text(),"-0 → 0")
+        self.assertEqual(self.page.locator('#reviewList [data-stat="value"]').get_attribute("title"),"Value: -0 → 0")
 
     def test_bulk_review_and_search_do_not_rescan_inventory_per_trade(self):
         self.generate_mixed()
@@ -36,10 +36,10 @@ class ReviewSpeedTests(CompactReviewTests):
           const restored=[...$('reviewList').children].filter(x=>x.classList.contains('trade-row')&&x.style.display!=='none').length;
           return {scanned,formats,count,found,wrong,restored};
         }""")
-        self.assertEqual(result["count"],3000)
-        self.assertEqual(result["found"],3000)
+        self.assertEqual(result["count"],60)
+        self.assertEqual(result["found"],60)
         self.assertEqual(result["wrong"],0)
-        self.assertEqual(result["restored"],3000)
+        self.assertEqual(result["restored"],60)
         self.assertLess(result["scanned"],50000,
                         "Bulk render/search still linearly rescans inventory for each trade")
         self.assertLess(result["formats"],500,

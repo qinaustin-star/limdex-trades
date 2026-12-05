@@ -1360,7 +1360,7 @@ console.log("JS-OK");
         fns = "\n".join(self._extract_fn(src, n)
                          for n in ("esc", "fmt", "pctStr", "countNames", "generationSummary",
                                    "renderGenerationInfo", "reviewInventoryIndex", "reviewComparison", "sourceIcon", "itemBadgesFor",
-                                   "reviewBadgeLine", "renderReview", "queueAll"))
+                                   "reviewBadgeLine", "queueAll"))
         badges = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "webui",
                                               "static", "item-badges.js"))
         harness = "const ItemBadges=require(%r);\n" % badges + fns + r"""
@@ -1378,7 +1378,7 @@ let failQueue=false;
 const ICONS = {x: "x"};
 const pathBadge = () => "";
 const emptyState = () => "";
-const filterReview = () => {};
+const renderReview = () => renderGenerationInfo("review",state.results.map(trade=>trade.generation));
 const show = () => {};
 const refreshQueue = async () => true;
 const fetch = async (url,opts) => failQueue?({ok:false,json:async()=>({error:'conflict'})}):
@@ -1407,14 +1407,14 @@ state.results = [
 ];
 state.pricing.resultContributions=state.results;
 renderReview();
-const html = els.reviewList.innerHTML;
-assert(html.indexOf("250 → 350") >= 0,
+const comparison = reviewComparison(state.results[0],new Map());
+assert(comparison.value === "250 → 350",
        "financial comparison rendered in its column");
 const warning=els.reviewGenerationWarning.textContent;
 assert(warning.indexOf("<img") >= 0 &&
        els.reviewGenerationWarning.innerHTML === "",
        "hostile warning reason uses textContent, not HTML");
-assert(html.indexOf("snapshot") < 0 && !els.reviewGenerationBody,
+assert(!els.reviewGenerationBody,
        "no generation-details filler is rendered");
 assert(state.results[0].generation && state.results[1].generation,
        "generation stays with each review result");

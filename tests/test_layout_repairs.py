@@ -210,12 +210,13 @@ class LayoutRepairsTests(unittest.TestCase):
             self.assertTrue(pane.evaluate("e=>e.scrollWidth<=e.clientWidth+1"),width)
             self.assertGreater(pane.bounding_box()["height"],height*.65)
             row=self.page.locator("#reviewList .trade-row").first
-            self.assertLessEqual(row.bounding_box()["height"],48)
+            self.assertLessEqual(row.bounding_box()["height"],175)
             icon=row.locator(".source-icon").bounding_box()
             name=row.locator("input.rn").bounding_box()
-            self.assertGreaterEqual(name["x"]-icon["x"]-icon["width"],8)
-            text=row.locator(".review-item-text").first
-            self.assertGreater(text.bounding_box()["height"],20)
+            self.assertGreaterEqual(name["x"]-icon["x"]-icon["width"],5)
+            art=row.locator('[data-loop-item]').first
+            self.assertGreaterEqual(art.bounding_box()["height"],24)
+            self.assertEqual(row.locator('.review-stat').count(),2)
             button=self.page.get_by_role("button",name="Next",exact=True)
             self.assertLessEqual(button.bounding_box()["y"]+button.bounding_box()["height"],height)
 

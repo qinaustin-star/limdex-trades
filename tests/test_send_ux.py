@@ -31,8 +31,10 @@ class SendUxStaticTest(unittest.TestCase):
         tag = re.search(r'<input id="reviewSearch"[^>]*>', self.t).group(0)
         self.assertIn('aria-label="Search trades"', tag)
         self.assertIn('placeholder="Search trades…"', tag)
-        btn = re.search(r'<button[^>]*onclick="removeResult[^>]*>', self.t).group(0)
-        self.assertIn('aria-label="Remove trade"', btn)
+        cells = _read(os.path.join(HERE, "..", "webui", "static", "review-cells.js"))
+        self.assertIn('aria-label', cells)
+        self.assertIn("Review trade actions", cells)
+        self.assertIn('role="menuitem" data-action="remove"', cells)
 
     def test_control_groups_and_handlers(self):
         order = ['aria-label="Run limits"', 'id="capInput"',

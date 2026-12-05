@@ -1,5 +1,6 @@
-"""Offline UI checks: single-line trade comparisons and disclosed diagnostics."""
+"""Offline UI checks: compact Review cells and disclosed diagnostics."""
 import os
+import re
 import unittest
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -78,6 +79,10 @@ class CompactReviewTests(unittest.TestCase):
     def tearDown(self):
         self.page.close()
 
+    def review_action(self,index,label):
+        self.page.get_by_role('button',name=f'Actions for Review trade {index}',exact=True).click()
+        self.page.get_by_role('menu',name='Review trade actions').get_by_role('menuitem',name=label,exact=True).click()
+
     def generate(self):
         self.page.evaluate("async () => {await runUpgrade();show(3);}")
 
@@ -147,32 +152,19 @@ class CompactReviewTests(unittest.TestCase):
                 self.assertEqual(inputs['selected'],[] if path=='downgrade' else ['101'])
                 self.assertEqual(inputs['ran_upgrades'],path=='downgrade')
 
-    def test_numeric_review_headers_share_body_alignment(self):
+    def test_review_stats_share_columns_in_both_themes_and_narrow_windows(self):
         self.generate_mixed()
-        for width in (1440, 375):
-            for theme in ("dark", "light"):
-                self.page.set_viewport_size({"width": width, "height": 960})
-                self.page.evaluate("t => document.documentElement.dataset.theme=t", theme)
-                for scroll in (0, 10000):
-                    self.page.locator("#reviewScroll").evaluate("(el,x) => el.scrollLeft=x", scroll)
-                    for column in (0, 4, 5, 6, 7):
-                        header = self.page.locator("#reviewTable th").nth(column)
-                        left_edge = """el => {
-                            const r=document.createRange();
-                            r.selectNodeContents(el);
-                            return r.getBoundingClientRect().left;
-                        }"""
-                        self.assertEqual(header.evaluate("el => getComputedStyle(el).textAlign"), "left")
-                        for row in self.page.locator("#reviewList .trade-row").all():
-                            cell = row.locator("td").nth(column)
-                            self.assertEqual(cell.evaluate("el => getComputedStyle(el).textAlign"), "left")
-                            self.assertAlmostEqual(header.evaluate(left_edge), cell.evaluate(left_edge), delta=1)
-                    for column in (1, 2, 3, 8):
-                        header = self.page.locator("#reviewTable th").nth(column)
-                        self.assertEqual(header.evaluate("el => getComputedStyle(el).textAlign"), "left")
-                        for row in self.page.locator("#reviewList .trade-row").all():
-                            self.assertIn(row.locator("td").nth(column).evaluate(
-                                "el => getComputedStyle(el).textAlign"), ("left", "start"))
+        for width in (1440,375):
+            for theme in ("dark","light"):
+                self.page.set_viewport_size({"width":width,"height":960})
+                self.page.evaluate("t=>document.documentElement.dataset.theme=t",theme)
+                geometry=self.page.locator('#reviewList .review-cell').evaluate_all("""cards=>cards.map(card=>{
+                  const stats=[...card.querySelectorAll('.review-stat')].map(el=>el.querySelector('dd').getBoundingClientRect());
+                  return {overflow:card.scrollWidth>card.clientWidth,left:Math.abs(stats[0].left-stats[1].left),
+                    right:Math.abs(stats[0].right-stats[1].right),font:parseFloat(getComputedStyle(card.querySelector('dd')).fontSize)};
+                })""")
+                self.assertTrue(all(not row['overflow'] and row['left']<1 and row['right']<1 and row['font']>=12 for row in geometry),geometry)
+                self.assertTrue(self.page.locator('#reviewScroll').evaluate('el=>el.scrollWidth<=el.clientWidth'))
 
     def test_success_has_no_generation_details_but_retains_provenance(self):
         self.generate()
@@ -197,9 +189,10 @@ class CompactReviewTests(unittest.TestCase):
         self.generate_mixed()
         rows = self.page.locator("#reviewList .trade-row")
         self.assertEqual(rows.count(), 3)
-        headers = self.page.locator("#reviewTable th").all_text_contents()
-        for label in ("Give", "Get", "Value", "RAP", "Overpay", "Avg demand"):
-            self.assertIn(label, headers)
+        labels=rows.first.locator('dt').all_text_contents()
+        self.assertEqual(labels,['Value','RAP'])
+        self.assertIn('Overpay',rows.first.inner_text());self.assertIn('Avg demand',rows.first.inner_text())
+        self.assertTrue(rows.first.get_by_role('group',name=re.compile('^Give:')).count())
         self.assertIn("20,000", rows.nth(0).inner_text())
         self.assertIn("21,000", rows.nth(0).inner_text())
         self.assertIn("100", rows.nth(0).inner_text())
@@ -207,13 +200,13 @@ class CompactReviewTests(unittest.TestCase):
         self.assertIn("$1.50", rows.nth(1).inner_text())
         self.assertIn("50", rows.nth(2).inner_text())
         self.assertIn("25", rows.nth(2).inner_text())
-        review_icons = self.page.locator("#reviewList .robux-icon")
+        review_icons = self.page.locator("#reviewList .queue-money img")
         self.assertEqual(review_icons.count(), 3)
         self.page.wait_for_function("""() => [...document.querySelectorAll('#reviewList .robux-icon')]
             .every(icon => icon.complete && icon.naturalWidth > 0 && icon.alt === 'Robux')""")
         self.assertEqual(self.page.locator("#customModal .robux-amount").all_text_contents(), ["50", "25"])
         self.assertEqual(self.page.get_by_role("button", name="Details", exact=True).count(), 0)
-        self.page.get_by_role("button", name="Edit trade 1", exact=True).click()
+        self.review_action(1,"Edit")
         self.assertTrue(self.page.locator("#customModal").is_visible())
         self.assertEqual(self.page.evaluate("customOffer.length"), 2)
         self.assertEqual(self.page.evaluate("state.results.length"), 3)
@@ -226,7 +219,7 @@ class CompactReviewTests(unittest.TestCase):
             self.assertLessEqual(offset, 1)
         self.assertNotIn("R$", self.page.locator("#reviewList").inner_text())
         self.assertIn("A deliberately long fixture",
-                      rows.nth(2).locator(".review-items").first.get_attribute("title"))
+                      rows.nth(2).locator(".queue-side").first.get_attribute("aria-label"))
         self.assertEqual(self.page.locator("#reviewList fixture").count(), 0)
         self.assertGreater(self.page.locator("#reviewList .item-badge").count(), 0)
         for width in (1440, 375):
@@ -234,15 +227,10 @@ class CompactReviewTests(unittest.TestCase):
                 with self.subTest(width=width, theme=theme):
                     self.page.set_viewport_size({"width": width, "height": 960})
                     self.page.evaluate("t => document.documentElement.dataset.theme=t", theme)
-                    geometry = rows.evaluate_all("""rows => rows.map(row => ({
-                      height:row.getBoundingClientRect().height,
-                      cells:[...row.cells].map(c=>getComputedStyle(c).whiteSpace)
-                    }))""")
-                    max_height = 64 if width < 800 else 48
-                    self.assertTrue(all(r["height"] <= max_height for r in geometry), geometry)
-                    self.assertTrue(all(c == "nowrap" for r in geometry for c in r["cells"]), geometry)
-                    self.assertTrue(self.page.locator("#reviewScroll").evaluate(
-                        "el => el.clientWidth <= window.innerWidth && el.scrollWidth >= el.clientWidth"))
+                    geometry = rows.evaluate_all("""rows=>rows.map(row=>({height:row.getBoundingClientRect().height,
+                      overflow:row.scrollWidth>row.clientWidth,stats:row.querySelectorAll('.review-stat').length}))""")
+                    self.assertTrue(all(row['height']<=175 and not row['overflow'] and row['stats']==2 for row in geometry),geometry)
+                    self.assertTrue(self.page.locator('#reviewScroll').evaluate('el=>el.scrollWidth<=el.clientWidth'))
                     screenshots = os.environ.get("REVIEW_SCREENSHOT_DIR")
                     if screenshots:
                         self.page.screenshot(path=str(Path(screenshots) / f"review-{width}-{theme}.png"))
@@ -256,7 +244,7 @@ class CompactReviewTests(unittest.TestCase):
         self.assertTrue(self.page.locator("#reviewNoMatch").is_visible())
         self.assertEqual(self.page.locator("#reviewNoMatch nonexistent").count(), 0)
         search.fill("")
-        rows.nth(1).get_by_role("button", name="Remove trade").click()
+        self.review_action(2,"Remove")
         self.assertEqual(rows.count(), 2)
         self.page.get_by_role("button", name="Next", exact=True).click()
         self.page.locator("#v4").wait_for(state="visible")
@@ -272,7 +260,7 @@ class CompactReviewTests(unittest.TestCase):
             {"id":"202","name":"Rare only","value":500,"rap":400,
              "image_url":"/static/item-badges/rare.png"}]}))
         self.generate()
-        self.page.get_by_role("button", name="Edit trade 1", exact=True).click()
+        self.review_action(1,"Edit")
         self.page.wait_for_function("customCache['202'].image_url")
         self.assertEqual(self.page.locator("#cReqSlots .slot-art > img").get_attribute("src"),
                          "/static/item-badges/rare.png")
@@ -355,10 +343,12 @@ class CompactReviewTests(unittest.TestCase):
           $('cName').value='First custom';saveCustomTrade();
           addCustomTrade();closeCustomTrade();show(3);
         }""")
-        get = self.page.locator("#reviewList .review-items").nth(1)
-        self.assertIn("Unowned requested item", get.get_attribute("title"))
-        self.assertIn("Unowned requested item",
-                      self.page.locator("#reviewList .review-flag-item").last.get_attribute("aria-label"))
+        get = self.page.locator("#reviewList .queue-side").nth(1)
+        self.assertIn("Unowned requested item", get.get_attribute("aria-label"))
+        get.locator('[data-loop-item]').hover()
+        self.page.locator('#reviewItemInfo').wait_for(state='visible')
+        self.assertEqual(self.page.locator('#reviewItemInfo [data-info=name]').inner_text(),'Unowned requested item')
+        self.assertEqual(self.page.locator('#reviewItemInfo [data-badge=rare]').count(),1)
 
 
 if __name__ == "__main__":

@@ -276,7 +276,7 @@ function noteUpgrade(){}function generationSummary(){return ''}function upgradeD
 """)
 
     def test_review_search_finds_item_aliases_by_payload_id_for_each_trade_shape(self):
-        self.js(["reviewInventoryIndex", "filterReview"], r"""
+        self.js(["reviewInventoryIndex", "reviewSearchAliases"], r"""
 state.pricingCatalog={'202':{acr:'XYZ'}};
 state.results=[
  {path:'downgrade',payload:{anchor_asset_id:101,item_ids:[202,202]}},
@@ -287,8 +287,8 @@ $('reviewSearch').value='xyz';
 $('reviewNoMatch').remove=()=>{};
 const rows=state.results.map(()=>({textContent:'Canonical item names',style:{},
  classList:{contains:c=>c==='trade-row'},querySelector:()=>null}));
-$('reviewList').children=rows;filterReview();
-assert.deepEqual(rows.map(row=>row.style.display),['','','']);
+const found=state.results.map(trade=>reviewSearchAliases(trade,reviewInventoryIndex()).join(' ').toLowerCase().includes('xyz'));
+assert.deepEqual(found,[true,true,true]);
 assert.deepEqual(state.results[0].payload.item_ids,[202,202]);
 """)
 

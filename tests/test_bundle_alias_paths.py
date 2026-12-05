@@ -64,7 +64,7 @@ class BundleAliasPathTests(unittest.TestCase):
                   "webui/templates/index.html").read_text(encoding="utf-8")
         function = re.search(r"(?m)^function esc\(.*$", source).group(0) + "\n"
         function += re.search(r"function reviewInventoryIndex\(\)\{.*?\n\}", source, re.S).group(0) + "\n"
-        function += re.search(r"function filterReview\(\)\{.*?\n\}", source, re.S).group(0)
+        function += re.search(r"function reviewSearchAliases\(.*?\n\}", source, re.S).group(0)
         script = r"""
 const row={id:"row",textContent:"Fixture",querySelector:()=>null,style:{},
  classList:{contains:c=>c==="trade-row"}};
@@ -81,7 +81,7 @@ for(const source of [
   {id:"504989506044",bundleId:"999",acr:"OSF"},
   {id:"162200666",acr:"OSF"}]){
   state.pricingCatalog["504989506044"]=source;
-  filterReview();output.push(row.style.display);
+  const aliases=reviewSearchAliases(state.results[0],reviewInventoryIndex());output.push(aliases.join(' ').toLowerCase().includes('osf')?'':'none');
 }
 console.log(JSON.stringify(output));
 """
