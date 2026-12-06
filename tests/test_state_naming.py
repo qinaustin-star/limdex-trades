@@ -108,6 +108,18 @@ class TestVersionedStores(_StableTmpTestCase):
 
 
 class TestNaming(unittest.TestCase):
+    def test_acronyms_prefer_rolimons_then_matching_routility_then_full_name(self):
+        item={'id':101,'name':'Golden Crown','acronym':' ROL '}
+        row={'id':'101','acr':'RT'}
+        self.assertEqual(naming.preferred_acronym(item,row),'ROL')
+        item['acronym']='  '
+        self.assertEqual(naming.preferred_acronym(item,row),'RT')
+        self.assertEqual(naming.preferred_acronym(item,{'id':'202','acr':'WRONG'}),'')
+        self.assertEqual(naming.down_name({**item,'acronym':naming.preferred_acronym(item,{})},1),'DownGoldenCrown1')
+        item['is_bundle']=True
+        self.assertEqual(naming.preferred_acronym(item,row),'')
+        self.assertEqual(naming.preferred_acronym(item,{**row,'bundleId':'101'}),'RT')
+
     def test_down_name_uses_acronym(self):
         self.assertEqual(naming.down_name({"name": "Sparkle Time Fedora", "acronym": "STF"}, 4), "DownSTF4")
 

@@ -30,7 +30,7 @@ class ThumbnailStabilityTests(unittest.TestCase):
         self.unchanged(selector)
 
     def test_custom_slots_catalog_and_send_inventory_keep_images(self):
-        self.page.evaluate("async()=>{await loadGate();renderGrid('sendStrip');show(4);$('vtInventory').click();}")
+        self.page.evaluate("async()=>{await loadGate();renderGrid('sendStrip');show(4);setSendView('inventory');}")
         self.remember('#sendStrip .cimg>img')
         self.page.evaluate("renderGrid('sendStrip');renderGrid('sendStrip')")
         self.unchanged('#sendStrip .cimg>img')
@@ -71,6 +71,9 @@ class ThumbnailStabilityTests(unittest.TestCase):
         self.unchanged('#downCards .cimg>img')
 
     def test_user_previews_and_progress_updates_keep_their_images(self):
+        self.page.evaluate("show(4);setSendView('users',false)")
+        self.page.wait_for_load_state('networkidle')
+        self.page.evaluate("clearInterval(state.pollTimer);state.pollTimer=null")
         self.page.evaluate("""()=>{
           const url='/static/item-badges/rare.png';
           window.preview={preview:[{user_id:8,username:'Fixture',rank:1,oldest_days:4,avatar:url,
@@ -81,12 +84,15 @@ class ThumbnailStabilityTests(unittest.TestCase):
         self.remember('#usersView img')
         self.page.evaluate("preview.preview[0].oldest_days=5;renderUsersPreview(preview)")
         self.unchanged('#usersView img')
-        job={'phase':'sending','cells':[{'user_id':0,'username':"",'oldest_days':4,
+        job={'phase':'sending','run_id':987,'cells':[{'user_id':"",'username':"",'oldest_days':4,
              'state':'active','trades':[{'status':'sending','name':'Fixture','desc':'Fixture'}]}],
              'avatars':{'8':'/static/item-badges/rare.png'}}
         self.page.route('**/api/send/jobs',lambda route:route.fulfill(json=job))
+        self.page.route('**/api/send/recipes',lambda route:route.fulfill(json={'run_id':987,'recipes':{
+            'Fixture':{'path':'custom','payload':{'offer':{'101':1},'require':{'202':1}}}}}))
         self.page.evaluate('renderJobs()')
-        self.remember('#cellsGrid .avatar img')
+        self.page.locator('#cellsGrid .queue-items img').first.wait_for(state='attached')
+        self.remember('#cellsGrid .progress-avatar img,#cellsGrid .queue-items img')
         job['cells'][0]['trades'][0]['status']='sent'
         self.page.evaluate('renderJobs()')
-        self.unchanged('#cellsGrid .avatar img')
+        self.unchanged('#cellsGrid .progress-avatar img,#cellsGrid .queue-items img')

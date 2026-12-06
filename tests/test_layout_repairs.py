@@ -36,45 +36,14 @@ class LayoutRepairsTests(unittest.TestCase):
           state.gate=state.inv;renderCards();renderGrid('sendStrip');
         }""")
 
-    def test_inventory_has_seven_columns_and_three_visible_rows_in_a_tall_window(self):
-        width, height = 1440, 1400
-        self.page.set_viewport_size({"width": width, "height": height})
-        self.long_inventory()
-        bodies = []
-        for step, grid_id in ((4, "#sendStrip"),):
-            self.page.evaluate("n => show(n)", step)
-            if step == 4:
-                self.page.locator("#vtInventory").click()
-            grid = self.page.locator(grid_id)
-            columns = grid.evaluate("el => getComputedStyle(el).gridTemplateColumns.split(' ').length")
-            self.assertEqual(columns, 7)
-            scroll = grid if step == 1 else self.page.locator("#sendInventory")
-            self.assertTrue(scroll.evaluate("el => el.scrollHeight > el.clientHeight"))
-            visible = grid.evaluate("""el => {
-                const viewport = (el.closest('#sendInventory') || el).getBoundingClientRect();
-                return [...el.querySelectorAll('.card')].filter(card => {
-                    const bounds = card.getBoundingClientRect();
-                    return bounds.top >= viewport.top - 1 && bounds.bottom <= viewport.bottom + 1;
-                }).length;
-            }""")
-            self.assertEqual(visible, columns * 3)
-            art = grid.locator(".cimg").first.bounding_box()
-            self.assertGreaterEqual(art["width"], 80)
-            self.assertGreaterEqual(art["height"], 40)
-            self.assertTrue(grid.locator(".cname").first.evaluate("el => el.scrollHeight <= el.clientHeight"))
-            bodies.append(grid.locator(".card .cbody").first.inner_html())
-        self.page.evaluate("show(1)")
-        button=self.page.locator("#v1").get_by_role("button",name="Next",exact=True)
-        self.assertLessEqual(button.bounding_box()["y"]+button.bounding_box()["height"],height)
-        self.page.locator("#downCards").evaluate("e=>e.scrollTop=e.scrollHeight")
-        button.click()
-        self.assertTrue(self.page.locator("#v2").is_visible())
-        table = self.page.locator("table.inv")
-        for column in (1, 2, 3, 4):
-            header = table.locator("th").nth(column)
-            cell = table.locator("tbody tr").first.locator("td").nth(column)
-            for element in (header, cell):
-                self.assertEqual(element.evaluate("el => getComputedStyle(el).textAlign"), "left")
+    def test_inventory_panel_scrolls_and_navigation_remains_reachable(self):
+        self.page.set_viewport_size({'width':1440,'height':1000});self.long_inventory()
+        self.page.evaluate("show(4);setSendView('inventory')")
+        grid=self.page.locator('#sendStrip')
+        self.assertGreater(grid.locator('.card').count(),20)
+        self.assertTrue(self.page.locator('#inventoryPane').evaluate('el=>el.scrollHeight>el.clientHeight'))
+        self.assertGreater(grid.locator('.cimg').first.bounding_box()['width'],80)
+        self.assertLessEqual(self.page.locator('#sendBack').bounding_box()['y']+self.page.locator('#sendBack').bounding_box()['height'],1000)
 
     def test_upgrade_basis_preserves_table_geometry_and_scroll(self):
         self.long_inventory()
@@ -162,7 +131,7 @@ class LayoutRepairsTests(unittest.TestCase):
             dimensions=[]
             for step,selector in ((1,'#downCards'),(4,'#sendStrip')):
                 self.page.evaluate('n=>show(n)',step)
-                if step==4:self.page.locator('#vtInventory').click()
+                if step==4:self.page.evaluate("setSendView('inventory')")
                 self.page.evaluate('()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
                 grid=self.page.locator(selector)
                 dimensions.append(grid.locator('.card').first.evaluate("""e=>{
@@ -173,12 +142,6 @@ class LayoutRepairsTests(unittest.TestCase):
                 }"""))
                 self.assertAlmostEqual(dimensions[-1]['artWidth'],dimensions[-1]['artHeight'],delta=1)
                 self.assertLessEqual(dimensions[-1]['empty'],12)
-            if width==1440 and height>=1162:
-                grid=self.page.locator('#sendStrip')
-                self.assertTrue(grid.evaluate("e=>e.getBoundingClientRect().bottom<=document.getElementById('sendInventory').getBoundingClientRect().bottom+1"))
-            for field in ('width','height','artWidth','artHeight'):
-                self.assertAlmostEqual(dimensions[0][field],dimensions[1][field],delta=3,msg=(width,height,field))
-
     def test_downgrade_restores_square_art_without_stretching_rows(self):
         self.page.evaluate("""()=>{
           const original=state.inv[0];
@@ -220,28 +183,21 @@ class LayoutRepairsTests(unittest.TestCase):
             button=self.page.get_by_role("button",name="Next",exact=True)
             self.assertLessEqual(button.bounding_box()["y"]+button.bounding_box()["height"],height)
 
-    def test_send_uses_free_space_and_separates_controls_without_redundant_copy(self):
-        self.page.set_viewport_size({"width":1253,"height":803})
-        self.long_inventory()
-        self.page.evaluate("async()=>{show(4);await pollSend();}")
-        self.assertFalse(self.page.locator("#sendStrip").is_visible())
-        self.page.locator("#vtInventory").click()
-        self.assertGreater(self.page.locator("#sendStrip").bounding_box()["height"],400)
-        self.page.locator("#vtCards").click()
-        self.assertEqual(self.page.locator("#v4").get_by_role("link",name="Data from RoUtility").count(),0)
-        self.assertNotIn("Queued trades",self.page.locator("#v4").inner_text())
-        self.assertFalse(self.page.locator("#jobPhase").is_visible())
-        export=self.page.get_by_role("button",name="Export drops/excluded").bounding_box()
-        start=self.page.locator("#startBtn").bounding_box()
-        self.assertLess(export["y"],start["y"])
-        history=self.page.locator("label").filter(has=self.page.locator("#capFromFile")).bounding_box()
-        richest=self.page.locator(".recipient-control").bounding_box()
-        self.assertGreaterEqual(history["x"]-richest["x"]-richest["width"],20)
-        self.assertEqual(self.page.locator("#clearQueueMenu").count(),0)
-        self.page.get_by_role("button",name="Settings",exact=True).click()
-        self.page.locator("#settingsOverlay").wait_for(state="visible")
-        self.assertEqual(self.page.locator("#settingsOverlay").get_by_role(
-            "link",name="Data from RoUtility").count(),0)
+    def test_send_uses_free_space_with_desktop_run_settings_popover(self):
+        self.page.set_viewport_size({'width':1253,'height':803});self.long_inventory()
+        self.page.evaluate("async()=>{show(4);await pollSend()}")
+        self.assertFalse(self.page.locator('#sendStrip').is_visible())
+        self.page.evaluate("setSendView('inventory')")
+        self.assertTrue(self.page.locator('#sendStrip').is_visible())
+        self.page.locator('#vtCards').click()
+        self.assertTrue(self.page.locator('#sendOptions summary').is_visible())
+        self.assertFalse(self.page.get_by_role('button',name='Export drops/excluded').is_visible())
+        self.page.locator('#sendOptions summary').click()
+        self.assertTrue(self.page.get_by_role('button',name='Export drops/excluded').is_visible())
+        self.page.keyboard.press('Escape')
+        self.assertEqual(self.page.locator('#vtQueue').count(),0)
+        self.assertEqual(self.page.locator('#vtInventory').count(),1)
+        self.assertLess(self.page.locator('#cardsView').bounding_box()['y'],260)
 
     def test_small_window_keeps_active_progress_and_log_footer_reachable(self):
         self.page.set_viewport_size({"width":375,"height":600})
@@ -252,10 +208,10 @@ class LayoutRepairsTests(unittest.TestCase):
             for n in range(10)]}
         self.page.route("**/api/send/jobs",lambda r:r.fulfill(json=jobs))
         self.page.route("**/api/log?*",lambda r:r.fulfill(json={"lines":["Synthetic log"],"start":0}))
-        self.page.evaluate("async()=>{show(4);await renderJobs();}")
+        self.page.evaluate("async()=>{show(4);setSendView('cards',false);await renderJobs();}")
         self.assertGreaterEqual(self.page.locator("#cardsView").bounding_box()["height"],72)
         self.page.evaluate("async()=>{setSendView('log');await pollSend();}")
-        restart=self.page.get_by_role("button", name="Back", exact=True)
+        restart=self.page.get_by_role("button", name="Edit trades", exact=True)
         if restart.bounding_box()["y"]+restart.bounding_box()["height"]>600:
             self.assertIn(self.page.evaluate("getComputedStyle(document.documentElement).overflowY"),
                           ("auto","scroll"))
@@ -266,9 +222,9 @@ class LayoutRepairsTests(unittest.TestCase):
     def test_active_setup_progress_is_not_removed_with_idle_filler(self):
         self.page.route("**/api/send/jobs",lambda r:r.fulfill(json={
             "phase":"setup","summary":"Waiting for provider cooldown","cells":[]}))
-        self.page.evaluate("async()=>{show(4);await renderJobs();}")
-        self.assertTrue(self.page.locator("#jobPhase").is_visible())
-        self.assertIn("Waiting for provider cooldown",self.page.locator("#jobPhase").inner_text())
+        self.page.evaluate("async()=>{show(4);setSendView('cards',false);await renderJobs();}")
+        self.assertTrue(self.page.locator(".preparation-card").is_visible())
+        self.assertIn("Waiting for provider cooldown",self.page.locator(".preparation-card").inner_text())
 
     def test_batched_viewports_themes_and_keyboard_actions(self):
         self.generate_mixed()

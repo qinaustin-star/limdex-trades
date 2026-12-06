@@ -96,7 +96,8 @@ class TestRenderedHelpers(unittest.TestCase):
         html = _html()
         src = "\n".join(_extract_fn(html, n) for n in _JS_FUNCS)
         badges = os.path.abspath(os.path.join(HERE, "..", "webui", "static", "item-badges.js"))
-        driver = "const ItemBadges=require(%r);\n" % badges + src + r"""
+        market = os.path.abspath(os.path.join(HERE, "..", "webui", "static", "item-market.js"))
+        driver = "require(%r);\nconst ItemBadges=require(%r);\n" % (market, badges) + src + r"""
 const assert = require("assert");
 const state={itemBadgeMap:{"101":["projected"],"303":["hyped"]},inv:[{asset_id:"101",name:"Flagged"}]};
 let customCache={"303":{id:"303",name:"Custom flag"}};

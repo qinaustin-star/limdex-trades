@@ -72,6 +72,7 @@ class RecipientControlUiTests(unittest.TestCase):
         self.page.close()
 
     def test_all_choices_persist_keyboard_lock_and_compact_geometry(self):
+        self.page.evaluate("$('sendOptions').open=true")
         selector=self.page.locator("#recipientTopCount")
         self.assertEqual(selector.count(),1,"Compact exclusion selector is missing")
         self.assertEqual(self.page.get_by_label("Exclude richest",exact=True).count(),1)
@@ -105,6 +106,7 @@ class RecipientControlUiTests(unittest.TestCase):
         self.page.get_by_role("dialog").get_by_role("button",name="Start send",exact=True).click()
         self.page.evaluate("async()=>{await window.pendingStart;await pollSend();}")
         self.assertTrue(selector.is_disabled())
+        self.page.evaluate("$('sendOptions').open=true")
         self.assertTrue(self.page.locator("#recipientTopLock").is_visible())
         lock=self.page.locator("#recipientTopLock").bounding_box()
         box=selector.bounding_box()
@@ -130,6 +132,7 @@ class RecipientControlUiTests(unittest.TestCase):
         self.assertEqual(self.external,[])
 
     def test_failed_save_blocks_start_and_double_click_only_starts_once(self):
+        self.page.evaluate("$('sendOptions').open=true")
         selector=self.page.locator("#recipientTopCount")
         self.assertEqual(selector.count(),1,"Compact exclusion selector is missing")
         self.fail_save=True

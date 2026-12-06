@@ -16,6 +16,7 @@ FUNCTIONS = (
 SUPPORT = r'''
 const PricingState=require('./webui/static/pricing-state.js');
 const ItemBadges=require('./webui/static/item-badges.js');
+require('./webui/static/item-market.js');
 const PRICING_BASES=['rolimons_value','routility_value','routility_usd'];
 let contributionSeq=0;
 const assert=require('node:assert/strict');

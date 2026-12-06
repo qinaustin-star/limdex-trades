@@ -5,6 +5,7 @@ Route groups mirror the wizard steps:
   trade-group CRUD | queue CRUD | send control + log tail.
 """
 import json
+import hashlib
 import os
 import re
 import glob
@@ -19,10 +20,12 @@ from flask import Flask, g, jsonify, request, render_template, Response, make_re
 
 from core import config as core_config
 from core import state
+from core import workspace
 from gate import ccid_gate
 from finders import combo_finder, drop_detection, upgrade_finder
-from core.naming import down_name, source_name
+from core.naming import down_name, up_name, source_name, preferred_acronym
 from core.trade_recipes import SOURCE_PRIORITY
+from core.trade_comparisons import compare_entries, validate_entries
 from core import imgcache
 from core.routility import RoutilityData, RoutilityUnavailable
 from core.top_value_exclusions import valid_count
@@ -136,8 +139,10 @@ def _queue_to_groups(entries, pricing_context=None):
                     groups.pop()
                     raise ValueError("duplicate execution name")
                 used_names.add(name)
-                if pricing_context is not None and isinstance(generation, dict):
-                    pricing_context[name] = {"generation": deepcopy(generation)}
+                if pricing_context is not None:
+                    pricing_context[name] = {"generation": deepcopy(generation) if isinstance(generation,dict) else {},
+                                             "preview_path": path, "preview_review": deepcopy(e.get("review")),
+                                             "preview_items": deepcopy(e.get("reviewItems") or {})}
         except (KeyError, TypeError, ValueError) as e:
             _log_line(f"[send] skipping malformed queue entry '{name}': {e}")
     return groups
@@ -334,6 +339,11 @@ def _prepare_send_pricing(ctx, groups, pricing_context, stop_check):
         pricing_cfg.get("robux_conversion", {}) or {})
     for group in groups:
         ids = set(group.get("offer", {})) | set(group.get("require", {}))
+        rap_prices = {str(i): str(details[str(i)][2]) for i in ids
+                      if len(details.get(str(i)) or []) > 2 and isinstance(details[str(i)][2], (int, float))
+                      and details[str(i)][2] >= 0}
+        pricing_context[group["name"]]["offer_rap"] = _pricing_total(rap_prices, group.get("offer", {}), 0, {})
+        pricing_context[group["name"]]["request_rap"] = _pricing_total(rap_prices, group.get("require", {}), 0, {})
         pricing_context[group["name"]]["item_badges"] = {
             str(i): list(badges["items"].get(str(i), [])) for i in ids}
     ctx["bot"].set_pricing_context(pricing_context)
@@ -342,6 +352,28 @@ def _prepare_send_pricing(ctx, groups, pricing_context, stop_check):
                   if int(i) > 10**12 and str(i) not in bundle_ids]
     if suspicious:
         _log_line(f"[send] WARNING {len(suspicious)} UAID-shaped ids; check queued item identities.")
+
+
+def _send_preparation_signature(ctx):
+    """Only execution inputs invalidate review; theme and display-source edits do not."""
+    cfg = ctx["cfg"]
+    path = core_config.config_path()
+    if os.path.isfile(path):
+        cfg = core_config._upgrade_loaded(core_config._read_json(path))
+    limits = cfg.get("trading_limits", {})
+    pricing = {key: value for key, value in cfg.get("pricing", {}).items()
+               if key != "display_value_basis"}
+    material = {
+        "queue": state.load_queue(), "groups": state.load_trade_groups(),
+        "filters": cfg.get("filters", {}), "delays": cfg.get("delays", {}),
+        "pricing": pricing, "credentials": cfg.get("credentials", {}),
+        "rolimons": cfg.get("rolimons", {}),
+        "limits": {"only_one_trade_per_tradegroup": bool(limits.get("only_one_trade_per_tradegroup", True)),
+                   "max_trades_from_file": bool(limits.get("max_trades_from_file", False))},
+        "excluded_copies": sorted(state.session_hard_ccids.copy()),
+        "included_holds": sorted(state.session_hold_included.copy()),
+    }
+    return hashlib.sha256(json.dumps(material, sort_keys=True, default=str).encode()).hexdigest()
 
 
 def _setup_data(data):
@@ -597,6 +629,10 @@ def _attach_runtime_pricing(context_by_name, groups, display_basis,
             display_prices = source_prices
             offer_display = _pricing_total(display_prices, offer, 0, {})
             require_display = _pricing_total(display_prices, require, 0, {})
+            if offer_display is not None:
+                offer_display = format(Decimal(offer_display) + Decimal(group.get("offer_robux") or 0), "f")
+            if require_display is not None:
+                require_display = format(Decimal(require_display) + Decimal(group.get("require_robux") or 0), "f")
         offer_usd = _pricing_total(usd_prices, offer, group.get("offer_robux"), conversion)
         require_usd = _pricing_total(usd_prices, require, group.get("require_robux"), conversion)
         context.update({
@@ -679,12 +715,85 @@ def create_app(*, warm_context=False):
 
     @app.get("/")
     def index():
-        theme = _build_context()["cfg"].get("app", {}).get("theme")
+        # Rendering the loading cover must not wait for CSRF/client warmup.
+        cfg = core_config.ensure_ready()
+        theme = cfg.get("app", {}).get("theme")
         if theme not in ("light", "dark"):
             theme = "dark"
-        resp = make_response(render_template("index.html", theme=theme))
+        startup_config = {key: cfg[key] for key in ('pricing', 'finders', 'filters', 'trading_limits') if key in cfg}
+        startup_config['app'] = {key: cfg.get('app', {}).get(key) for key in ('theme', 'user_id')}
+        resp = make_response(render_template("index.html", theme=theme, startup_config=startup_config))
         resp.headers["Cache-Control"] = "no-store"
         return resp
+
+    def current_workspace():
+        raw = workspace.read()
+        if raw is None:
+            return None
+        saved = workspace.normalize(raw, _setup_data)
+        user_id = str(core_config.ensure_ready().get('app', {}).get('user_id') or '')
+        return saved if saved.get('user_id') == user_id else None
+
+    @app.get('/api/workspace')
+    def workspace_get():
+        active = _ctx.get('bot')
+        active = bool(active and active.status().get('running'))
+        try:
+            saved = current_workspace()
+        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+            return jsonify({'workspace': None, 'active': active, 'queue': state.queue_snapshot(),
+                            'warning': 'Could not read the last workspace.'})
+        return jsonify({'workspace': saved, 'summary': workspace.summary(saved) if saved else None,
+                        'active': active, 'queue': state.queue_snapshot()})
+
+    @app.post('/api/workspace')
+    def workspace_save():
+        if request.content_length is not None and request.content_length > workspace.MAX_BYTES:
+            return jsonify({'error': 'Workspace is too large.'}), 413
+        body = request.get_json(silent=True)
+        try:
+            saved = workspace.normalize(body, _setup_data)
+            # The committed server queue wins over an old browser's copy.
+            with workspace.lock:
+                queue = state.queue_snapshot()
+                saved['queue'] = workspace.trades(queue['contributions'] or queue['queue'])
+                user_id = core_config.ensure_ready().get('app', {}).get('user_id')
+                saved = workspace.save(saved, user_id)
+        except (ValueError, TypeError, KeyError, RecursionError):
+            return jsonify({'error': 'Invalid workspace.'}), 400
+        except OSError:
+            return jsonify({'error': 'Could not save the workspace.'}), 500
+        return jsonify({'ok': True, 'id': saved['id']})
+
+    @app.post('/api/workspace/restore')
+    def workspace_restore():
+        with _lock, workspace.lock:
+            bot = _ctx.get('bot')
+            if bot and bot.status().get('running'):
+                return jsonify({'error': 'A run is already active.'}), 409
+            if state.load_queue():
+                return jsonify({'error': 'Trades are already staged. Reload the workspace.'}), 409
+            body = request.get_json(silent=True)
+            try:
+                saved = current_workspace()
+                if not isinstance(body, dict) or not saved or body.get('id') != saved.get('id'):
+                    return jsonify({'error': 'The saved workspace changed. Reload the app.'}), 409
+                queue = state.replace_queue_contributions(saved['queue'])
+            except (OSError, ValueError, TypeError, KeyError, RecursionError):
+                return jsonify({'error': 'Could not restore the workspace.'}), 400
+            return jsonify({'workspace': saved, 'queue': queue})
+
+    @app.delete('/api/workspace')
+    def workspace_clear():
+        with _lock:
+            bot = _ctx.get('bot')
+            if (bot and bot.status().get('running')) or state.load_queue():
+                return jsonify({'error': 'The current workspace is in use.'}), 409
+            try:
+                workspace.clear()
+            except OSError:
+                return jsonify({'error': 'Could not clear the saved workspace.'}), 500
+        return jsonify({'ok': True})
 
     # ---- config ----
     @app.get("/api/config")
@@ -799,27 +908,42 @@ def create_app(*, warm_context=False):
 
     @app.post("/api/gate/exclusion")
     def gate_toggle():
-        body = request.get_json()
+        body = request.get_json(silent=True)
+        if (not isinstance(body, dict) or type(body.get("excluded")) is not bool
+                or body.get("scope", "hard") not in ("hard", "upgrade")):
+            return jsonify({"error": "Invalid copy exclusion"}), 400
         scope = body.get("scope", "hard")
-        excluded = bool(body["excluded"])
+        excluded = body["excluded"]
         ccids = body.get("ccids") or [body.get("ccid")]
+        if not isinstance(ccids, list) or not 1 <= len(ccids) <= 1000 or any(
+                not isinstance(ccid, str) or not ccid or len(ccid) > 160 for ccid in ccids):
+            return jsonify({"error": "Invalid copy IDs"}), 400
         held = {i["ccid"] for i in _gate_snapshot() if i.get("is_on_hold")}
-        for ccid in ccids:
-            if not ccid:
-                continue
-            ccid = str(ccid)
-            state.toggle_session_ccid(scope, ccid, excluded)
-            if scope == "hard":
-                if excluded:
-                    state.session_hold_included.discard(ccid)
-                elif ccid in held:
-                    state.session_hold_included.add(ccid)
-            elif scope == "upgrade":
-                if excluded:
-                    state.session_upgrade_hold_included.discard(ccid)
-                elif ccid in held:
-                    state.session_upgrade_hold_included.add(ccid)
-        return jsonify({"ok": True})
+        cancelled = False
+        with _lock:
+            bot = _ctx.get("bot")
+            status = bot.status() if bot else {}
+            if scope == "hard" and status.get("running"):
+                if not status.get("awaiting_review"):
+                    return jsonify({"error": "Stop sending before changing offered copies"}), 409
+                try:
+                    bot.cancel_preparation()
+                    cancelled = True
+                except RuntimeError as exc:
+                    return jsonify({"error": str(exc)}), 409
+            for ccid in ccids:
+                state.toggle_session_ccid(scope, ccid, excluded)
+                if scope == "hard":
+                    if excluded:
+                        state.session_hold_included.discard(ccid)
+                    elif ccid in held:
+                        state.session_hold_included.add(ccid)
+                elif scope == "upgrade":
+                    if excluded:
+                        state.session_upgrade_hold_included.discard(ccid)
+                    elif ccid in held:
+                        state.session_upgrade_hold_included.add(ccid)
+        return jsonify({"ok": True, "preparation_cancelled": True} if cancelled else {"ok": True})
 
     @app.get("/api/pricing/catalog")
     def pricing_catalog():
@@ -848,6 +972,23 @@ def create_app(*, warm_context=False):
             return jsonify({"error": str(exc)}), 503
 
     # ---- finders ----
+
+    @app.post("/api/review/compare")
+    def review_compare():
+        body=request.get_json(silent=True)
+        if not isinstance(body,dict):return jsonify({"error":"Comparison options must be an object"}),400
+        basis=body.get('basis');entries=body.get('entries')
+        if basis not in BASES:return jsonify({"error":"Unknown comparison source"}),400
+        try:validate_entries(entries)
+        except (ValueError,TypeError,KeyError):return jsonify({"error":"Invalid comparison trades; use batches of at most 100"}),400
+        try:
+            pool=_catalog_pool()
+            catalog=_routility_service().catalog() if basis!='rolimons_value' else None
+            result=compare_entries(entries,basis,pool,catalog,_build_context()['cfg'].get('pricing',{}).get('robux_conversion',{}))
+            return jsonify(result)
+        except RoutilityUnavailable:return jsonify({"error":"RoUtility pricing unavailable. Retry the comparison."}),503
+        except (ValueError,TypeError,KeyError):return jsonify({"error":"Could not calculate the comparison."}),400
+
     @app.post("/api/combo/generate")
     def combo_generate():
         body = request.get_json(silent=True) or {}
@@ -1012,7 +1153,16 @@ def create_app(*, warm_context=False):
         )
         entry = details.get(str(anchor_id)) or []
         a_name = entry[0] if (len(entry) > 0 and entry[0]) else f"ID:{anchor_id}"
-        a_acr = (entry[1] if len(entry) > 1 else "") or ""
+        naming_item = {"id": anchor_id, "acronym": entry[1] if len(entry) > 1 else "",
+                       "is_bundle": str(anchor_id) in {str(i) for i in (getattr(client, "bundle_ids", set()) or ())}}
+        naming_catalog = catalog
+        if not preferred_acronym(naming_item) and naming_catalog is None:
+            try:
+                naming_catalog = _routility_service().catalog()
+            except RoutilityUnavailable:
+                naming_catalog = {}
+        naming_row = (naming_catalog or {}).get("items", {}).get(str(anchor_id), {})
+        a_acr = preferred_acronym(naming_item, naming_row)
         # Anchor's Rolimons Value (idx3) drives the review row's Overpay math;
         # unvalued anchors (value -1, e.g. projected/RAP-only) fall back to RAP (idx2).
         a_val = entry[3] if (len(entry) > 3 and isinstance(entry[3], int)
@@ -1057,7 +1207,7 @@ def create_app(*, warm_context=False):
                 "total_value": total,
                 "give_rap": a_rap,
                 "get_rap": sum(raps),
-                "avg_demand": round(sum(demands) / len(demands)) if demands else -1,
+                "avg_demand": round(sum(demands) / len(demands), 3) if demands else -1,
                 "generation": result_generation,
             })
         dd_status = generation["drop_detection"]
@@ -1092,11 +1242,12 @@ def create_app(*, warm_context=False):
         return {
             "id": item_id,
             "name": info.get("name") or ("ID:" + str(item_id)),
-            "acronym": info.get("acronym") or "",
+            "acronym": preferred_acronym({**info, "id": item_id}, routility),
             "search_aliases": aliases,
             "is_bundle": bool(info.get("is_bundle")),
             "value": info.get("value") or 0,
             "rap": info.get("rap") or 0,
+            "demand": info.get("demand"),
             "image_url": ccid_gate.image_url(images.get(str(item_id))),
             "badges": list((item_badges or {}).get(str(item_id), [])),
         }
@@ -1296,6 +1447,36 @@ def create_app(*, warm_context=False):
                                  routility_items=(catalog or {}).get("items", {}))
         results = upgrade_finder.generate_upgrades(ctx["client"], ucfg, user_id,
                                                    **finder_kwargs)
+        named_results = [result for result in results if result.get("get_id") is not None]
+        if named_results:
+            naming_details = getattr(ctx["client"], "rolimons_item_values", None)
+            if not isinstance(naming_details, dict):
+                naming_details = ctx["client"].fetch_rolimons_item_details() or {}
+            bundle_ids = {str(i) for i in (getattr(ctx["client"], "bundle_ids", set()) or ())}
+            naming_items = {}
+            for result in named_results:
+                item_id = str(result["get_id"])
+                row = naming_details.get(item_id) or []
+                naming_items[item_id] = {"id": item_id, "name": result.get("get_name"),
+                                         "acronym": row[1] if len(row) > 1 else "",
+                                         "is_bundle": item_id in bundle_ids}
+            if any(not preferred_acronym(item) for item in naming_items.values()):
+                naming_catalog = catalog
+                if naming_catalog is None:
+                    try:
+                        naming_catalog = _routility_service().catalog()
+                    except RoutilityUnavailable:
+                        naming_catalog = {}
+                naming_rows = (naming_catalog or {}).get("items", {})
+                ranks = Counter()
+                for result in named_results:
+                    item_id = str(result["get_id"]);ranks[item_id] += 1
+                    item = naming_items[item_id]
+                    if preferred_acronym(item):
+                        continue
+                    acronym = preferred_acronym(item, naming_rows.get(item_id))
+                    if acronym:
+                        result["group_name"] = up_name({**item, "acronym": acronym}, ranks[item_id])
         if snapshot:
             for result in results:
                 item_ids={str(i) for i in result.get("give_ids", [])}
@@ -1429,6 +1610,7 @@ def create_app(*, warm_context=False):
     # ---- users preview ----
     @app.get("/api/users/preview")
     def users_preview():
+        compact = request.args.get("compact") == "1" or request.headers.get("X-Preview-Format") == "compact"
         ctx = _build_context()
         bot = ctx["bot"]
         with _lock:
@@ -1437,7 +1619,7 @@ def create_app(*, warm_context=False):
                 return jsonify({"error": "no preview yet: load the wizard queue and run a generation", "preview": []}), 400
             if not priority:
                 return jsonify({"preview": [], "preview_truncated": False})
-            users = deepcopy(priority[:100])
+            users = deepcopy(priority)
             groups = {g["name"]: g for g in state.load_trade_groups()}
             pricing = getattr(bot, "_pricing_context_by_group", {})
         client = ctx["client"]
@@ -1465,18 +1647,28 @@ def create_app(*, warm_context=False):
                     "name": names_cache.get(aid) or (det[0] if det else None) or aid,
                     "image": ccid_gate.image_url(images_cache.get(aid)),
                     "value": raw_value,
+                    "rap": rap,
+                    "demand": det[5] if len(det) > 5 else None,
                     "effective_value": (rap if raw_value == -1 else raw_value),
                     "is_rap_only": (raw_value == -1),
                     "badges": list(badge_snapshot["items"].get(aid, [])),
                 })
             return rows
 
-        avatars = client.fetch_user_thumbnails([u["user_id"] for u in users]) or {}
+        avatars = dict(getattr(bot, "_avatars", {}) or {})
+        initial = users[:12] if compact else users
+        missing = [u["user_id"] for u in initial if str(u["user_id"]) not in avatars]
+        for offset in range(0, len(missing), 100):
+            avatars.update(client.fetch_user_thumbnails(missing[offset:offset + 100]) or {})
+        trade_cache = {}
         for rank, u in enumerate(users, 1):
             u["rank"] = rank
             u["avatar"] = avatars.get(str(u["user_id"]))
             u["trades"] = []
             for tname in u["trade_types"]:
+                if tname in trade_cache:
+                    u["trades"].append(trade_cache[tname])
+                    continue
                 g = groups.get(tname)
                 if not g:
                     continue
@@ -1490,7 +1682,7 @@ def create_app(*, warm_context=False):
                     req_robux = g.get("required_robux") or 0
                 offer_val = sum((r["value"] or 0) * r["qty"] for r in offer) + offer_robux
                 req_val = (sum((r["value"] or 0) * r["qty"] for r in req) + req_robux)
-                u["trades"].append({
+                trade_cache[tname] = {
                     "type": tname,
                     "offer": offer, "required": req,
                     "offering_robux": offer_robux,
@@ -1499,11 +1691,47 @@ def create_app(*, warm_context=False):
                     "required_value": req_val,
                     "profit": req_val - offer_val,
                     "pricing": deepcopy(pricing.get(tname)),
-                })
-        return jsonify({"preview": users, "preview_truncated": len(priority) > len(users),
-                        "item_badges": badge_snapshot["items"]})
+                }
+                u["trades"].append(trade_cache[tname])
+            if compact:
+                u.pop("trades")
+        result = {"preview": users, "preview_truncated": False, "item_badges": badge_snapshot["items"]}
+        if compact:
+            result["trades_by_name"] = trade_cache
+        return jsonify(result)
+
+    @app.get("/api/users/avatars")
+    def users_avatars():
+        raw = request.args.get("ids", "")
+        ids = raw.split(",") if raw else []
+        if not 1 <= len(ids) <= 12 or any(not re.fullmatch(r"[1-9][0-9]{0,23}", item_id) for item_id in ids):
+            return jsonify({"error": "Choose between 1 and 12 user IDs"}), 400
+        ctx = _build_context()
+        priority = getattr(ctx["bot"], "last_user_priority", None) or []
+        allowed = {str(row["user_id"]) for row in priority}
+        if any(item_id not in allowed for item_id in ids):
+            return jsonify({"error": "User is not in the prepared run"}), 400
+        return jsonify({"avatars": ctx["client"].fetch_user_thumbnails(ids) or {}})
+
+
 
     # ---- queue ----
+    def remember_staged_workspace():
+        # Staging must be recoverable even if the window closes before the
+        # browser's debounced setup save runs. Never persist a prepared worker.
+        try:
+            with workspace.lock:
+                saved = current_workspace() or workspace.normalize({'step': 4}, _setup_data)
+                snapshot = state.queue_snapshot()
+                saved['queue'] = workspace.trades(snapshot['contributions'] or snapshot['queue'])
+                staged_ids = {row.get('contributionId') for row in saved['queue'] if row.get('contributionId')}
+                saved['results'] = [row for row in saved['results'] if row.get('contributionId') not in staged_ids]
+                if saved['queue']:
+                    saved['step'] = 4
+                workspace.save(saved, core_config.ensure_ready().get('app', {}).get('user_id'))
+        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+            _log_line('[workspace] could not save staged trades for next launch')
+
     @app.get("/api/queue")
     def queue_list():
         return jsonify(state.queue_snapshot())
@@ -1518,6 +1746,7 @@ def create_app(*, warm_context=False):
             return jsonify({"error": "revision must be an integer"}), 400
         if "contributions" not in body:
             state.save_queue(entries)
+            remember_staged_workspace()
             return jsonify({"ok": True})
         try:
             snapshot = state.replace_queue_contributions(entries, body.get("revision"))
@@ -1525,19 +1754,64 @@ def create_app(*, warm_context=False):
             return jsonify({"error": f"invalid queue recipe: {exc}"}), 400
         if snapshot is None:
             return jsonify({"error": "queue changed; reload before staging"}), 409
+        remember_staged_workspace()
         return jsonify({"ok": True, **snapshot})
 
     # ---- send control ----
 
+    @app.post("/api/send/prepare")
+    def send_prepare():
+        if not isinstance(request.get_json(silent=True), dict):
+            return jsonify({"error": "Preparation options must be an object"}), 400
+        ctx = _build_context()
+        bot = ctx["bot"]
+        with _lock:
+            status = bot.status()
+            if status.get("running"):
+                if not status.get("awaiting_review"):
+                    return jsonify({"error": "A run is already active. Stop it before preparing again."}), 409
+                try:
+                    bot.cancel_preparation()
+                except RuntimeError as exc:
+                    return jsonify({"error": str(exc)}), 409
+            entries = state.load_queue()
+            if not entries:
+                return jsonify({"error": "Queue trades in Review before preparing."}), 400
+            pricing_context = {}
+            groups = _queue_to_groups(entries, pricing_context)
+            state.save_trade_groups(groups)
+            try:
+                signature = _send_preparation_signature(ctx)
+            except (OSError, ValueError):
+                return jsonify({"error": "Could not read run settings. Retry preparation."}), 409
+            bot.start(
+                wait_for_review=True,
+                prepared_guard=lambda: _send_preparation_signature(ctx) == signature,
+                prepare=lambda: _prepare_send_pricing(ctx, groups, pricing_context, bot._stop_event.is_set),
+            )
+        _log_line(f"[prepare] gathering matches for {len(groups)} trade group(s); sending requires Start")
+        return jsonify({"ok": True, "groups": len(groups)})
+
     @app.post("/api/send/start")
     def send_start():
-        body = request.get_json() or {}
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify({"error": "Send options must be an object"}), 400
         ctx = _build_context()
         bot = ctx["bot"]
         with _lock:
             # the running check lives INSIDE the lock: two rapid Starts
             # otherwise both pass and the loser eats an uncaught RuntimeError
-            if bot.status()["running"]:
+            status = bot.status()
+            if status.get("awaiting_review"):
+                if body.get("dry_run") or body.get("max_trades_sent") is not None:
+                    return jsonify({"error": "Prepared runs use the reviewed settings. Change the run cap in the UI, or stop before a dry run."}), 409
+                try:
+                    bot.resume_prepared()
+                except (RuntimeError, OSError, ValueError) as exc:
+                    return jsonify({"error": str(exc)}), 409
+                return jsonify({"ok": True, "prepared": True})
+            if status["running"]:
                 return jsonify({"error": "already running"}), 409
             queue_entries = state.load_queue()
             pricing_context = {}
@@ -1550,6 +1824,20 @@ def create_app(*, warm_context=False):
             )
         _log_line(f"[send] queued {len(groups)} trade group(s) from the wizard queue")
         return jsonify({"ok": True, "groups": len(groups)})
+
+    @app.post("/api/send/cancel-preparation")
+    def send_cancel_preparation():
+        with _lock:
+            bot = _build_context()["bot"]
+            status = bot.status()
+            if status.get("running"):
+                if not status.get("awaiting_review"):
+                    return jsonify({"error": "Stop the active run before editing trades"}), 409
+                try:
+                    bot.cancel_preparation()
+                except RuntimeError as exc:
+                    return jsonify({"error": str(exc)}), 409
+        return jsonify({"ok": True})
 
     @app.post("/api/send/stop")
     def send_stop():
@@ -1565,9 +1853,13 @@ def create_app(*, warm_context=False):
     @app.post("/api/sent-trades/clear")
     def sent_trades_clear():
         ctx = _build_context()
-        if ctx["bot"].status().get("running"):
-            return jsonify({"error": "cannot clear while a send is running"}), 409
-        state.save_sent_trades({})
+        try:
+            ctx["bot"].clear_sent_history()
+        except RuntimeError as exc:
+            return jsonify({"error": str(exc)}), 409
+        except OSError:
+            _log_line("[send] could not clear sent history")
+            return jsonify({"error": "Could not delete sent history. Please try again."}), 500
         _log_line("[send] sent_trades.json cleared")
         return jsonify({"ok": True})
 
@@ -1661,6 +1953,10 @@ def create_app(*, warm_context=False):
     @app.get("/api/send/jobs")
     def send_jobs():
         return jsonify(_build_context()["bot"].jobs_snapshot())
+
+    @app.get("/api/send/recipes")
+    def send_recipes():
+        return jsonify(_build_context()["bot"].recipes_snapshot())
 
     @app.get("/api/log")
     def log_tail():

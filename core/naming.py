@@ -65,6 +65,23 @@ def _display(item):
     return _letter_first(_SANITIZE_RE.sub("", (item.get("name") or "")))
 
 
+def preferred_acronym(item, routility_row=None):
+    """Prefer Rolimons, then an explicitly matching RoUtility item identity."""
+    primary = item.get("acronym")
+    if isinstance(primary, str) and primary.strip():
+        return primary.strip()
+    row = routility_row if isinstance(routility_row, dict) else {}
+    item_id = str(item.get("id", ""))
+    if row.get("id") is not None and str(row["id"]) != item_id:
+        return ""
+    if row.get("bundleId") is not None and str(row["bundleId"]) != item_id:
+        return ""
+    if item.get("is_bundle") and not (str(row.get("id")) == item_id and str(row.get("bundleId")) == item_id):
+        return ""
+    fallback = row.get("acr")
+    return fallback.strip() if isinstance(fallback, str) else ""
+
+
 def down_name(base_item, rank):
     """Name a downgrade trade from its offered base item, e.g. DownSTF4."""
     return f"Down{_display(base_item)}{int(rank)}"

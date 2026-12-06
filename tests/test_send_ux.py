@@ -38,10 +38,10 @@ class SendUxStaticTest(unittest.TestCase):
 
     def test_control_groups_and_handlers(self):
         order = ['aria-label="Run limits"', 'id="capInput"',
-                 'id="recipientTopCount"', 'aria-label="History and exports"',
-                 'onclick="exportDrops()"', 'onclick="clearSentTrades()"', 'id="capFromFile"',
+                 'id="recipientTopCount"', 'id="capFromFile"', 'aria-label="History and exports"',
+                 'onclick="exportDrops()"', 'onclick="clearSentTrades()"',
                  'class="viewtoggle"', 'id="sendStatus"', 'id="cardsView"',
-                 'class="nav send-footer"', 'id="startBtn"', 'id="stopBtn"']
+                 'class="nav send-footer view-footer"', 'id="startBtn"', 'id="stopBtn"']
         pos, prev = [], self.t.index('id="v4"')
         for needle in order:
             prev = self.t.index(needle, prev)
@@ -71,7 +71,7 @@ class SendUxStaticTest(unittest.TestCase):
         req = re.search(r'<input type="text" id="cReqRobux"[^>]*>', self.t).group(0)
         self.assertIn('oninput="renderCustomTotals()"', req)
         self.assertIn("Offered Robux is more than half the offered RAP (", self.t)
-        self.assertIn('emptyState("No matching users")', self.t)
+        self.assertIn('MatchCards.render(j,usersPreviewKey)', self.t)
         self.assertNotIn("This read-only view", self.t)
 
     def test_theme_tokens(self):
@@ -94,10 +94,12 @@ function toast(){}
 let customOffer = [], customReq = [], customFocusSide = null, customLocked = false;
 let customCache = {}, customArmed = null;
 let usersPreviewCache = null, usersPreviewRequest = 0, usersPreviewKey = null;
-let sendView = "users", sendRunning = false;
+let sendView = "users", sendRunning = false, sendPreparing = false, sendStarting = false, sendPrepared = false;
+let lastSendSnapshot = {phase:"setup"};
 let warnShown = false, warnCapFit = null, quickCfg = null;
 let logPin = null;
 const state = {queue:[], inv:[], results:[], jobsSig:null, logSig:null, pollTimer:null, itemBadgeMap:{}};
+globalThis.MatchCards={render(data){globalThis.matchData=data;},hide(){},hideOverlays(){}};
 class El {
   constructor(id){
     this.id = id; this._html = ""; this.textContent = ""; this.value = "";
@@ -173,8 +175,7 @@ RESP = {phase:"sending", sent:7, summary:"", modal:null, avatars:{}, report:[],
    {user_id:2,state:"queued",username:"U2",oldest_days:2,
     trades:[{status:"queued",name:"U2T",desc:"x"}]}]};
 await renderJobs();
-assert.strictEqual($("jobPhase").textContent,
-  "Sending trades… · sent 7 trades · 2 candidate users");
+assert.strictEqual($("jobPhase").textContent, "");
 const grid = $("cellsGrid").innerHTML;
 assert.strictEqual((grid.match(/class="log-link"/g)||[]).length, 0);
 assert(!grid.includes("Show in log"));
@@ -240,28 +241,19 @@ assert.deepStrictEqual(fetchCalls.map(c=>c[1].answer), ["proceed","wait","cancel
 
 RESP_OK = false; RESP = {error:"no preview", preview:[]}; usersPreviewCache = null;
 await loadUsersPreview();
-assert($("usersView").innerHTML.includes("No users yet"));
+assert($("usersView").innerHTML.includes("Prepare users"));
+assert(!$("usersView").innerHTML.includes("Prepare to find users"));
 assert.strictEqual($("sendStatus").textContent, "");
-sendRunning = true;
+sendRunning = true;sendPreparing = true;
 await loadUsersPreview();
 assert($("usersView").innerHTML.includes("Finding users"));
-sendRunning = false;
+sendRunning = false;sendPreparing = false;
 renderUsersPreview({preview:[]});
-assert($("usersView").innerHTML.includes("No matching users"));
+assert.deepStrictEqual(globalThis.matchData,{preview:[]});
 RESP_STATUS = 500;
 await loadUsersPreview();
 assert($("usersView").innerHTML.includes("Could not load users"));
 assert($("usersView").innerHTML.includes("Retry"));
-state.itemBadgeMap={"101":["projected"]};
-renderUsersPreview({preview:[{user_id:1,username:"Fixture",rank:1,oldest_days:2,trades:[{
-  type:"Trade",offer:[{id:"101",name:"Flagged",qty:1,value:100,image:""}],
-  required:[{id:"202",name:"Plain",qty:1,value:50,image:""}],offering_robux:25,required_robux:0}]}]});
-assert($("usersView").innerHTML.includes('data-badge="projected"'));
-assert($("usersView").innerHTML.includes(robuxAmountHTML("25")));
-assert.strictEqual($("sendStatus").textContent, "1 priority user");
-renderUsersPreview({preview:Array.from({length:100}, (_, i)=>({rank:i+1, username:"Fixture"})),
-                    preview_truncated:true});
-assert.strictEqual($("sendStatus").textContent, "Showing first 100 priority users");
 
 console.log("send-ux node checks OK");
 '''
@@ -284,7 +276,7 @@ RESP={item_badges:{'101':['projected']},preview:[{rank:1,username:'Fixture',olde
 (async()=>{
   await loadUsersPreview(true);
   assert.deepEqual(state.itemBadgeMap,{'101':['projected']});
-  assert.match($('usersView').innerHTML,/data-badge="projected"/);
+  assert.deepEqual(globalThis.matchData,RESP);
 })().catch(e=>{console.error(e);process.exit(1)});
 """
         result = subprocess.run([NODE, "-e", driver], capture_output=True, text=True,
@@ -303,8 +295,7 @@ state.itemBadgeMap={"101":["projected"]};
 renderUsersPreview({preview:[{username:"Fixture",rank:1,oldest_days:2,trades:[{
   type:"Trade",offer:[{id:"101",name:"Flagged",qty:1,value:100,image:""}],
   required:[{id:"202",name:"Plain",qty:1,value:50,image:""}],offering_robux:25,required_robux:0}]}]});
-const html=$("usersView").innerHTML;
-if(!html.includes('data-badge="projected"') || !html.includes('alt="Robux">25</span>') || html.includes("25 R$")) throw Error(html);
+if(globalThis.matchData.preview[0].trades[0].offering_robux!==25 || globalThis.matchData.preview[0].trades[0].required[0].id!=="202") throw Error('match data changed');
 """
         result = subprocess.run([NODE, "-e", driver], capture_output=True, text=True,
                                timeout=30)

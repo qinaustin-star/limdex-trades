@@ -301,6 +301,7 @@ class CompactReviewTests(unittest.TestCase):
         for label in ("Dry run","Log","Clear queued","Restart wizard","Queued trades"):
             self.assertEqual(self.page.get_by_text(label,exact=True).count(),0)
         self.assertTrue(self.page.locator("#sendBack").is_visible())
+        self.page.evaluate("$('sendOptions').open=true")
         self.assertEqual(self.page.locator(".run-limits label").last.inner_text(),"Count history towards the cap")
 
     def test_incomplete_drop_detection_stays_visible_outside_details(self):

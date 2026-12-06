@@ -201,7 +201,8 @@ def save_trade_groups(groups, path=None):
 
 # ---------------------------------------------------------------------------
 # staged trades - in-memory ONLY (the wizard stages review results for the
-# sender; nothing survives a restart by design)
+# sender). Optional workspace recovery holds a review copy on disk; it only
+# repopulates this queue after an explicit startup restore.
 # ---------------------------------------------------------------------------
 
 _queue = []

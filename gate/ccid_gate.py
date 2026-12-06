@@ -136,6 +136,7 @@ def fetch_instances(client, user_id):
             "is_on_hold": bool(raw.get("isOnHold", False)),
             "rap": rap,
             "value": value,
+            "demand": entry[5] if entry and len(entry) > 5 else None,
             "effective_value": (rap if value == -1 else value),
             "is_rap_only": (value == -1),
         })

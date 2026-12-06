@@ -13,6 +13,53 @@ class ReviewCellTests(unittest.TestCase):
     generate=fixture.CompactReviewTests.generate
     review_action=fixture.CompactReviewTests.review_action
 
+    def test_average_demand_stays_numeric_even_when_the_average_is_a_whole_number(self):
+        self.generate();self.page.wait_for_load_state('networkidle')
+        for score,label in [(0,'0'),(1,'1'),(2,'2'),(3,'3'),(4,'4'),(2.333,'2.333')]:
+            self.page.evaluate("score=>{state.pricing.resultContributions[0].review.avg_demand=score;state.results=PricingState.visible(state.pricing.resultContributions);renderReview()}",score)
+            expect(self.page.locator('[data-stat=demand]')).to_have_text(label)
+            self.assertEqual(self.page.evaluate('state.pricing.resultContributions[0].review.avg_demand'),score)
+        self.page.evaluate("()=>{state.pricing.resultContributions[0].review.avg_demand=3;state.results=PricingState.visible(state.pricing.resultContributions);renderReview()}")
+        self.page.locator('#reviewSearch').fill('3')
+        expect(self.page.locator('.review-cell')).to_have_count(1)
+
+    def test_fast_hover_shows_usd_and_all_public_demand_labels(self):
+        self.generate()
+        self.page.wait_for_load_state('networkidle')
+        self.page.evaluate("state.displayValueBasis='routility_value';state.pricingCatalog['101'].usd='1.25'")
+        item=self.page.locator('.review-cell [data-loop-item="101"]').first
+        self.page.evaluate("""()=>{
+          const tip=$('reviewItemInfo');window.hoverDelay=null;
+          new MutationObserver(()=>{if(!tip.hidden&&hoverDelay===null)hoverDelay=performance.now()-hoverStarted;}).observe(tip,{attributes:true,attributeFilter:['hidden']});
+          window.hoverStarted=0;document.querySelector('.review-cell [data-loop-item="101"]').addEventListener('pointerover',()=>{hoverStarted=performance.now();},{once:true});
+        }""")
+        item.hover();expect(self.page.locator('#reviewItemInfo')).to_be_visible()
+        self.assertLess(self.page.evaluate('hoverDelay'),250)
+        expect(self.page.locator('#reviewItemInfo [data-info=usd]')).to_have_text('$1.25')
+        for label in ('Very Low','Low','Normal','High','Very High','Rare','Demand Rare','Low Demand Rare'):
+            self.page.evaluate("label=>{state.pricingCatalog['101'].demand=label;renderReview()}",label)
+            expect(self.page.locator('#reviewItemInfo [data-info=demand]')).to_have_text(label)
+        self.page.locator('#reviewItemInfoSource').click()
+        expect(self.page.locator('#reviewItemInfo [data-info=usd]')).to_be_visible()
+        expect(self.page.locator('#reviewItemInfo [data-info=usd]')).to_have_text('$1.25')
+
+    def test_demand_label_aligns_with_numbers_and_projected_flag_belongs_to_its_item(self):
+        self.generate()
+        self.page.evaluate("""()=>{
+          Object.assign(state.pricing.resultContributions[0].review,{give_value:12610,get_value:12000,give_rap:11368,get_rap:12634,overpay_pct:.0508,avg_demand:2.333});
+          state.itemBadgeMap={'101':['projected'],'202':[]};state.results=PricingState.visible(state.pricing.resultContributions);renderReview();
+        }""")
+        for width in (375,960,1440):
+            self.page.set_viewport_size({'width':width,'height':900})
+            card=self.page.locator('.review-cell').first
+            positions=card.evaluate("""el=>({
+              number:el.querySelector('[data-stat=value] dd>span').getBoundingClientRect().left,
+              demand:el.querySelector('[data-stat=demand]').previousElementSibling.getBoundingClientRect().left
+            })""")
+            self.assertLess(abs(positions['number']-positions['demand']),1,positions)
+            expect(card.locator('[data-loop-item="101"] [data-badge=projected]')).to_have_count(2)
+            expect(card.locator('[data-loop-item="202"] [data-badge=projected],.review-cell-footer [data-badge]')).to_have_count(0)
+
     def test_maximum_item_counts_robux_and_large_values_fit_in_both_themes(self):
         self.generate_mixed()
         self.page.evaluate("""()=>{

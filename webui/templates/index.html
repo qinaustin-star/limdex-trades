@@ -1,11 +1,14 @@
 <!DOCTYPE html>
-<html lang="en" data-theme-pref="{{ theme|default('dark') }}">
+<html lang="en" data-booting data-theme-pref="{{ theme|default('dark') }}">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Unified App</title>
   <script>
   (function(){
+    document.documentElement.dataset.focusInput="pointer";
+    document.addEventListener("pointerdown",()=>document.documentElement.dataset.focusInput="pointer",true);
+    document.addEventListener("keydown",event=>{if(["Tab","Enter"," ","ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key))document.documentElement.dataset.focusInput="keyboard";},true);
     var p=document.documentElement.dataset.themePref;
     document.documentElement.dataset.theme=p==="light"?"light":"dark";
   })();
@@ -197,6 +200,7 @@
       background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6l2.5 2.5 4.5-5' stroke='white' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
       background-size:12px; background-position:center; background-repeat:no-repeat; }
     .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:14px; }
+    .view > .view-footer { margin-bottom:0; }
     /* cards */
     .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,136px),1fr)); gap:8px; }
     .card { background:var(--card); border:1px solid var(--border); border-radius:var(--radius-lg); overflow:hidden; cursor:pointer; user-select:none; position:relative; transition:border-color var(--dur-base) var(--ease-out), background var(--dur-base) var(--ease-out), transform var(--dur-fast) var(--ease-out); padding:0; }
@@ -297,7 +301,7 @@ tr.row-excluded td { opacity:.4; }
                     border:1px solid var(--border); border-radius:8px;
                     padding:5px 10px; font-size:12.5px; color:var(--text); }
     #reviewScroll { position:relative; padding:2px; scrollbar-gutter:stable;
-                    flex:1; min-height:0; min-width:0; max-width:100%; overflow:auto; }
+                    flex:1 1 0; min-height:0; min-width:0; max-width:100%; overflow:auto; }
     #v3 .clear-menu-options { top:auto; bottom:calc(100% + 4px); }
     .recipient-control { display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap; }
     .recipient-select { position:relative; display:inline-flex; }
@@ -494,6 +498,7 @@ tr.row-excluded td { opacity:.4; }
     .clear-menu-options button:hover,.clear-menu-options button:focus-visible { background:var(--card-hover); outline:2px solid var(--accent); }
     .spin-source { animation:sourceSpin 420ms ease-out; }
     .source-button { display:inline-flex; align-items:center; gap:8px; min-height:36px; }
+    .source-button:hover:not(:disabled) { background:var(--card-hover); border-color:var(--card-hover-border); }
     :is(#displayBasis,#comboBasis,#upgradeBasis) {
       flex:none; inline-size:9rem; padding-inline:12px; gap:8px;
       justify-content:center; align-items:center;
@@ -598,12 +603,12 @@ tr.row-excluded td { opacity:.4; }
 :is(#downCards,#sendStrip) .card{ background:var(--card); border:1px solid var(--border); border-radius:var(--radius-lg); overflow:hidden; cursor:pointer; user-select:none; position:relative; transition:border-color var(--dur-base) var(--ease-out), background var(--dur-base) var(--ease-out), transform var(--dur-fast) var(--ease-out); padding:0; }
 :is(#downCards,#sendStrip) .card:hover{ background:var(--card-hover); transform:translateY(-2px); border-color:var(--card-hover-border); }
 :is(#downCards,#sendStrip) .card.excluded{ background:var(--card); border-color:var(--fail); box-shadow:0 0 0 1px var(--fail); }
-:is(#downCards,#sendStrip) .card.excluded .cimg img{ filter:saturate(.15) brightness(.65); }
+:is(#downCards,#sendStrip) .card.excluded .cimg > img{ filter:saturate(.15) brightness(.65); }
 :is(#downCards,#sendStrip) .card.excluded .cimg .ph{ opacity:.35; }
 :is(#downCards,#sendStrip) .card.excluded .cname{ text-decoration:line-through; color:var(--muted); }
 :is(#downCards,#sendStrip) .cimg{ position:relative; aspect-ratio:1/1; max-height:none; background:var(--avatar); display:flex; align-items:center; justify-content:center; }
-:is(#downCards,#sendStrip) .cimg img{ width:80%; height:80%; object-fit:contain; display:none; }
-:is(#downCards,#sendStrip) .cimg img.on{ display:block; }
+:is(#downCards,#sendStrip) .cimg > img{ width:80%; height:80%; object-fit:contain; display:none; }
+:is(#downCards,#sendStrip) .cimg > img.on{ display:block; }
 :is(#downCards,#sendStrip) .provider-indicators{ position:absolute; left:6px; bottom:6px; z-index:3; display:flex; align-items:center; gap:3px; padding:3px 4px; border:1px solid var(--border); border-radius:999px; background:var(--panel); pointer-events:none; }
 :is(#downCards,#sendStrip) .provider-indicators img{ display:block!important; width:15px!important; height:15px!important; object-fit:contain; margin:0; }
 :is(#downCards,#sendStrip) .ph{ font-size:34px; color:var(--muted); }
@@ -657,15 +662,25 @@ tr.row-excluded td { opacity:.4; }
 <link rel="stylesheet" href="{{ url_for('static', filename='scrollbars.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='queue-cards.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='review-cells.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='progress-cells.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='send-layout.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='match-cards.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='trade-gains.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='startup.css') }}">
 </head>
 <body>
-<header>
+<div id="startupCover" role="status" aria-label="Loading"><div class="startup-mark"><img src="{{ url_for('static', filename='rolimons.svg') }}" alt=""><span class="startup-spinner" aria-hidden="true"></span></div></div>
+<script id="startupConfig" type="application/json">{{ startup_config|default({})|tojson }}</script>
+<header class="app-header">
   <h1>Unified App</h1>
   <nav class="steps" id="steps" aria-label="Trade steps"></nav>
+  <div class="header-actions">
   <button class="btn btn-ghost" onclick="openSaveModal()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg> Save</button>
   <button class="btn btn-ghost" onclick="openLoadModal()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg> Load</button>
   <button class="btn btn-ghost" onclick="openSettings()" aria-label="Settings"><svg class="ico" viewBox="0 0 24 24" ><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
   <button class="btn btn-ghost" id="themeBtn" onclick="cycleTheme()" aria-label="Switch to light theme"><span id="themeLbl" aria-hidden="true"></span></button>
+  </div>
+  <details id="appMenu" class="app-menu"><summary aria-label="App menu"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg></summary><div class="app-menu-content"><button type="button" onclick="openSaveModal()">Save setup</button><button type="button" onclick="openLoadModal()">Load setup</button><button type="button" onclick="openSettings()">Settings</button><button type="button" onclick="cycleTheme()">Change theme</button></div></details>
   <span class="winbtns">
     <button class="winbtn" onclick="winMin()" aria-label="Minimize">&#xE921;</button>
     <button class="winbtn" id="winMaxBtn" onclick="winMax()" aria-label="Maximize">&#xE922;</button>
@@ -677,7 +692,7 @@ tr.row-excluded td { opacity:.4; }
   <section class="view active" id="v1">
     <h2>Downgrade</h2>
     <div class="grid workspace-scroll" id="downCards"></div>
-    <div class="row" style="margin-top:14px">
+    <div class="row view-footer" style="margin-top:14px">
       <button class="btn btn-ghost source-button" id="displayBasis" type="button" aria-label="Show values from Rolimons" onclick="rotateDisplayBasis()"><img class="source-icon" src="{{ url_for('static', filename='rolimons.svg') }}" alt=""><span>Rolimons Value</span></button>
       <button class="btn btn-ghost" onclick="loadInventory({force:true}).then(renderCards)">Refresh</button>
       <button class="btn btn-primary" onclick="show(2)" style="margin-left:auto">Next</button>
@@ -709,7 +724,7 @@ tr.row-excluded td { opacity:.4; }
       <tbody id="invBody"></tbody></table>
     </div>
 
-    <div class="nav">
+    <div class="nav view-footer">
       <button class="btn btn-ghost" onclick="show(1)">Back</button>
       <button class="btn btn-ghost" onclick="loadInventory({force:true}).then(renderInv)">Refresh</button>
       <button class="btn btn-ghost" style="margin-left:auto" onclick="clearUpgrades()">Clear upgrades</button>
@@ -726,14 +741,17 @@ tr.row-excluded td { opacity:.4; }
     <div class="review-toolbar">
       <input id="reviewSearch" type="text" name="review-search" autocomplete="off" maxlength="200" placeholder="Search trades…" aria-label="Search trades" aria-description="Search all Review trades by name, acronym, or ID"
              oninput="filterReview()">
-      <span id="reviewCount" class="queued-count"></span><span id="reviewSearchStatus" class="queued-lock" role="status" hidden></span>
-      <nav class="queue-paging" aria-label="Review pages"><span id="reviewRange" role="status" aria-live="polite"></span><button type="button" id="reviewPrev" aria-label="Previous Review page">&#8249;</button><button type="button" id="reviewNext" aria-label="Next Review page">&#8250;</button></nav>
+      <button type="button" class="btn btn-ghost source-button" id="reviewPricing" value="native" aria-label="Review prices: Native prices. Activate to show Rolimons Value."><img class="source-icon" src="{{ url_for('static', filename='native-prices.svg') }}" alt="" width="13" height="13"><span>Native prices</span></button>
+      <span id="reviewCount" class="queued-count" role="status" aria-live="polite"></span><span id="reviewSearchStatus" class="queued-lock" role="status" hidden></span>
+      <span id="reviewPricingStatus" class="queued-lock" role="status" hidden></span>
+      <button type="button" id="reviewPricingRetry" class="btn btn-ghost" hidden>Retry prices</button>
+      <nav class="queue-paging" aria-label="Review pages"><span id="reviewPageStatus" class="sr-only" role="status" aria-live="polite"></span><button type="button" id="reviewPrev" aria-label="Previous Review page">&#8249;</button><button type="button" id="reviewNext" aria-label="Next Review page">&#8250;</button></nav>
     </div>
     <div id="reviewScroll" tabindex="0" role="region" aria-label="Trade comparisons">
       <div id="reviewList" role="list" aria-label="Generated trades"></div>
     </div>
     <div class="generation-warning" id="reviewGenerationWarning" role="status" hidden></div>
-    <div class="row" style="margin-top:12px">
+    <div class="row view-footer" style="margin-top:12px">
       <button class="btn btn-ghost" onclick="show(2)">Back</button>
       <button class="btn btn-ghost" onclick="addCustomTrade()">+ Add custom trade</button>
       <details class="clear-menu" id="clearReviewMenu"><summary class="btn btn-ghost">Clear trades</summary>
@@ -753,10 +771,11 @@ tr.row-excluded td { opacity:.4; }
 
   <!-- STEP 4: send -->
   <section class="view" id="v4">
-    <h2 class="send-heading">Send</h2>
+    <div class="send-title"><h2 class="send-heading">Send <span id="stagedCount" class="queued-count"></span></h2>
+      <details id="sendOptions" class="send-options"><summary><svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16M9 4v6M15 14v6"/></svg>Run settings</summary><div class="send-options-content">
     <div class="row run-limits" role="group" aria-label="Run limits">
       <label class="hint" style="margin:0">Max trades / run
-        <input id="capInput" type="number" min="1" style="width:80px;margin-left:6px;height:32px;padding:0 8px" placeholder="no limit" onchange="pushCapCfg()"></label>
+        <input id="capInput" type="number" min="1" placeholder="No limit" onchange="pushCapCfg()"></label>
 
       <div class="recipient-control">
         <label for="recipientTopCount" class="hint" style="margin:0">Exclude richest</label>
@@ -772,52 +791,38 @@ tr.row-excluded td { opacity:.4; }
         </span>
       </div>
 
+      <label class="hint history-cap" style="margin:0">
+        <input id="capFromFile" type="checkbox" onchange="pushCapCfg()"> Count history towards the cap</label>
       <div class="row send-history" role="group" aria-label="History and exports">
         <button class="btn btn-ghost" onclick="exportDrops()">Export drops/excluded</button>
         <button class="btn btn-danger" onclick="clearSentTrades()">Delete sent history</button>
       </div>
-      <label class="hint history-cap" style="margin:0">
-        <input id="capFromFile" type="checkbox" onchange="pushCapCfg()"> Count history towards the cap</label>
-    <div class="row send-toolbar">
-      <div class="viewtoggle" role="group" aria-label="Send view" onkeydown="sendViewKeys(event)">
-        <button id="vtQueue" class="on" aria-controls="queuePane" aria-pressed="true" onclick="setSendView('queue')">Queue</button>
-        <button id="vtCards" aria-controls="cardsView" aria-pressed="false" onclick="setSendView('cards')">Progress</button>
-        <button id="vtUsers" aria-controls="usersView" aria-pressed="false" onclick="setSendView('users')">Users</button>
-        <button id="vtInventory" aria-controls="sendInventory" aria-pressed="false" onclick="setSendView('inventory')">Inventory</button>
-      </div>
-
-    </div>
-    </div>
+    </div></div></details></div>
+    <div class="send-toolbar"><div class="viewtoggle" role="group" aria-label="Send view" onkeydown="sendViewKeys(event)">
+      <button id="vtCards" class="on" aria-controls="cardsView" aria-pressed="true" onclick="setSendView('cards')">Sending</button>
+      <button id="vtUsers" aria-controls="recipientsPane" aria-pressed="false" onclick="setSendView('users')">Users</button>
+      <button id="vtInventory" aria-controls="inventoryPane" aria-pressed="false" onclick="setSendView('inventory')">Inventory</button>
+    </div></div>
     <div class="status-line" id="sendRunStatus" role="status"></div>
     <div class="status-line" id="sendStatus" role="status"></div>
     <div class="status-line" id="sendFeedback" role="status"></div>
     <div class="send-content">
-      <div class="send-pane" id="queuePane" tabindex="0" role="region" aria-label="Staged trade queue" data-queue-scroller>
-        <div class="queued-heading"><h3>Trade queue <span class="queued-count" id="queuedCount">0</span></h3>
-          <input id="queueSearch" type="search" maxlength="200" placeholder="Search trades or items" aria-label="Search all queued trades by name, acronym, or ID" autocomplete="off">
-          <span class="queued-lock" id="queueSearchStatus" role="status" hidden></span>
-          <span class="queued-lock" id="queuedLock" hidden>Locked while sending</span>
-          <nav class="queue-paging" aria-label="Queue pages"><span id="queueRange" role="status" aria-live="polite"></span><button type="button" id="queuePrev" aria-label="Previous queue page">&#8249;</button><button type="button" id="queueNext" aria-label="Next queue page">&#8250;</button></nav>
-        </div>
-        <div id="queueList" role="list" aria-label="Queued trade recipes"></div>
-        <div class="queue-notice" id="queueNotice" hidden><span role="status" aria-live="polite" id="queueNoticeText"></span><button class="btn btn-ghost" id="queueUndo" type="button" hidden>Undo</button></div>
-        <span class="sr-only" id="queueOrderStatus" role="status" aria-live="polite"></span>
+      <div class="send-pane" id="recipientsPane" tabindex="0" role="region" aria-label="Prepared users" hidden>
+        <div class="cells-grid" id="usersView" role="region" aria-label="Prepared users by priority"></div>
       </div>
-      <div class="send-pane" id="cardsView" tabindex="0" role="region" aria-label="Send cards" hidden>
+      <div class="send-pane" id="inventoryPane" tabindex="0" role="region" aria-label="Your inventory" hidden><div id="inventoryPanel" class="inventory-panel"><div class="inventory-panel-body"><div class="grid" id="sendStrip"></div></div></div></div>
+      <div class="send-pane" id="cardsView" tabindex="0" role="region" aria-label="Sending progress">
         <div class="status-line" id="jobPhase" role="status"></div>
         <button class="btn btn-ghost" id="jobsRetry" onclick="renderJobs()" hidden>Retry</button>
         <div class="chips" id="runReport" style="display:none"></div>
         <div class="cells-grid" id="cellsGrid"></div>
       </div>
       <div class="logbox send-pane" id="logBox" tabindex="0" role="region" aria-label="Send log" hidden style="display:none"></div>
-      <div class="cells-grid send-pane" id="usersView" tabindex="0" role="region" aria-label="Priority users" hidden></div>
-      <div class="send-pane" id="sendInventory" tabindex="0" role="region" aria-label="Send inventory" hidden>
-        <div class="grid" id="sendStrip"></div>
-      </div>
     </div>
-    <div class="nav send-footer">
-      <button class="btn btn-ghost" id="sendBack" onclick="backToReview()">Back</button>
+    <div class="nav send-footer view-footer">
+      <button class="btn btn-ghost" id="sendBack" onclick="backToReview()">Edit trades</button>
       <div class="row" role="group" aria-label="Send controls">
+        <button class="btn btn-ghost" id="prepareBtn" onclick="prepareSend()">Prepare</button>
         <button class="btn btn-ok" id="startBtn" onclick="startSend()">Start send</button>
         <button id="stopBtn" class="btn btn-danger" onclick="stopSend()">Stop</button>
 
@@ -952,6 +957,7 @@ tr.row-excluded td { opacity:.4; }
 <script src="{{ url_for('static', filename='pricing-state.js') }}"></script>
 <script src="{{ url_for('static', filename='settings-layout.js') }}"></script>
 <script src="{{ url_for('static', filename='item-badges.js') }}"></script>
+<script src="{{ url_for('static', filename='item-market.js') }}"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -964,7 +970,7 @@ function toast(msg){
   toastT = setTimeout(()=>{ t.style.display = "none"; }, 5000);
 }
 function emptyState(title,msg,action){
-  return `<div class="state"><div class="state-title">${esc(title)}</div>`
+  return `<div class="state">` + (title ? `<div class="state-title">${esc(title)}</div>` : "")
     + (msg ? `<div class="state-msg">${esc(msg)}</div>` : "") + `${action||""}</div>`;
 }
 function showSkeletons(host,n){
@@ -1163,7 +1169,7 @@ function renderSteps(cur){
 function revealActiveStep(){ $("steps").querySelector(".active .step-label")?.scrollIntoView({block:"nearest",inline:"nearest"}); }
 window.addEventListener("resize", revealActiveStep);
 function show(n, restoreStepFocus=false){
-  if(n===3 && $("v4").classList.contains("active") && state.pricing.queueContributions.length && !returningToReview){backToReview();return;}
+  if(n===3 && $("v4").classList.contains("active") && state.pricing.queueContributions.length && !returningToReview)return backToReview();
   document.querySelectorAll(".view").forEach(v=>v.classList.remove("active"));
   $("v"+n).classList.add("active");
   renderSteps(n);
@@ -1181,10 +1187,22 @@ let quickCfg = null;
 let recipientSavePromise = Promise.resolve(true), recipientSaveFailed = false;
 let recipientConfigReady = false, recipientEditVersion = 0;
 let recipientPendingSaves = 0;
-let sendStarting = false, sendRunning = false;
+let sendStarting = false, sendRunning = false, sendPreparing = false, sendPrepared = false;
+function updateSendControls(){
+  document.documentElement.dataset.sendState=sendPreparing?"preparing":sendPrepared?"prepared":sendRunning?"running":"idle";
+  $("startBtn").disabled=sendStarting||(sendRunning&&!sendPrepared);
+  $("prepareBtn").disabled=sendStarting||(sendRunning&&!sendPrepared);
+  $("prepareBtn").textContent=sendPreparing?"Preparing…":sendPrepared?"Prepare again":"Prepare";
+  const prepareMatchesButton=$("prepareMatchesBtn");
+  if(prepareMatchesButton)prepareMatchesButton.disabled=sendStarting||(sendRunning&&!sendPrepared);
+  $("stopBtn").disabled=!sendRunning;
+  lockRecipientControl();
+}
 function lockRecipientControl(){
   const active=sendStarting||sendRunning;
-  $("sendBack").disabled=active;
+  $("sendBack").disabled=sendStarting||(sendRunning&&!sendPrepared);
+  $("inventoryPanel").classList.toggle("inventory-locked",sendStarting||(sendRunning&&!sendPrepared));
+  for(const card of $("sendStrip").querySelectorAll(".card"))card.setAttribute("aria-disabled",String(sendStarting||(sendRunning&&!sendPrepared)));
   $("recipientTopCount").disabled=active||!recipientConfigReady;
   $("recipientTopLock").toggleAttribute("hidden",!active);
 
@@ -1295,7 +1313,6 @@ async function fetchInstances(quiet){
 function inventoryCardBody(i){
   return `<div class="cbody">
     <div class="cname" title="${esc(i.name)}" data-item-name="${esc(i.name)}" data-item-acronym="${esc(i.acronym||'')}">${esc(i.name)}</div>
-    <div class="item-badges inventory-badges">${ItemBadges.render(itemBadgesFor(i))}</div>
     <div class="crow"><span>Serial</span><b>${i.serial_number ?? "-"}</b></div>
     <div class="crow"><span>RAP</span><b>${fmt(i.rap)}</b></div>
     ${displayValueRow(i)}
@@ -1310,6 +1327,7 @@ function cardHTML(i, onclickExpr, extraClass=""){
       <div class="cimg">
         ${i.image_url?`<img alt="" decoding="async" src="${esc(img(i.image_url))}" onload="this.classList.add('on');const p=this.parentElement.querySelector('.ph');if(p)p.style.display='none';">`:''}
         <div class="ph">${ICONS.gift}</div>
+        <div class="item-badges badge-overlay top-left" aria-label="Item badges">${ItemBadges.render(itemBadgesFor(i))}</div>
         ${i.is_on_hold?`<div class="cbadge hold" aria-label="On Hold: Roblox holds limiteds for 2 days after a trade and 7 days after a catalog buy." title="On Hold: Roblox holds limiteds for 2 days after a trade and 7 days after a catalog buy.">${holdIcon}</div>`:''}
         <div class="ckmark"><svg viewBox="0 0 12 12"><path d="M1.5 6l3 3 6-6" stroke="white" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
         <div class="xmark"><svg viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="white" stroke-width="2" fill="none" stroke-linecap="round"/></svg></div>
@@ -1318,13 +1336,21 @@ function cardHTML(i, onclickExpr, extraClass=""){
     </div>`;
 }
 async function toggleHard(ccid, cardEl){
+  if(sendStarting||(sendRunning&&!sendPrepared))return;
   const excluded = !cardEl.classList.contains("excluded");
   try {
     const r = await fetch("/api/gate/exclusion",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({ccid,excluded,scope:"hard"})});
     if(!r.ok){ toast(`Blacklist update failed (HTTP ${r.status}) - card left unchanged.`); return; }
+    const data=await r.json();
+    if(data.preparation_cancelled){
+      sendRunning=false;sendPreparing=false;sendPrepared=false;usersPreviewCache=null;usersPreviewKey=null;usersPreviewRequest++;
+      $("usersView").innerHTML=emptyState("","",'<button id="prepareMatchesBtn" type="button" class="btn btn-primary" onclick="prepareSend()">Prepare users</button>');updateSendControls();
+      setSendFeedback("Offered copies changed. Prepared matches cleared.","");
+    }
   } catch(e){ return; }
   cardEl.classList.toggle("excluded",excluded);
+  for(const row of state.gate)if(String(row.ccid)===String(ccid))row.hard_excluded=excluded;
 }
 
 /* ---- send-step strip (session hard blacklist) ---- */
@@ -1345,6 +1371,7 @@ async function loadGate(force=false, quiet=false){
 function renderGrid(elId, list=state.gate){
   StableDOM.render($(elId), list.map(i=>cardHTML(i, `toggleHard('${i.ccid}',this)`)).join("")
     || emptyState("No Tradable Instances", "Let the extension sync your inventory, then refresh."));
+  if(elId==="sendStrip")lockRecipientControl();
 }
 
 /* ---- inventory: state.inv holds EVERY physical copy ---- */
@@ -1767,11 +1794,11 @@ function countNames(names){
 function pctStr(p){ return (p===null||p===undefined) ? "-" : (p*100).toFixed(2)+"%"; }
 function downgradeDetail(x){
   const money=v=>x.generation&&x.generation.unit==="usd"?PricingState.formatUsd(v):fmt(v);
-  return `Give: ${x.base_name} (${money(x.anchor_value)}) | Get: ${countNames(x.item_names)} (${money(x.total_value)}) | Overpay: ${pctStr(x.overpay_pct)} | AvgDemand: ${fmt(x.avg_demand)} | Give RAP: ${fmt(x.give_rap)} | Get RAP: ${fmt(x.get_rap)}`;
+  return `Give: ${x.base_name} (${money(x.anchor_value)}) | Get: ${countNames(x.item_names)} (${money(x.total_value)}) | Overpay: ${pctStr(x.overpay_pct)} | AvgDemand: ${ItemMarket.averageDemand(x.avg_demand)} | Give RAP: ${fmt(x.give_rap)} | Get RAP: ${fmt(x.get_rap)}`;
 }
 function upgradeDetail(x){
   const money=v=>x.generation&&x.generation.unit==="usd"?PricingState.formatUsd(v):fmt(v);
-  return `Give: ${countNames(x.give_names)}${(x.robux_added|0)>0?`, Robux ${x.robux_added|0}`:""} (${money(x.give_value)}) | Get: ${x.get_name} (${money(x.get_value)}) | Overpay: ${pctStr(x.overpay_pct)} | AvgDemand: ${fmt(x.avg_demand)} | Give RAP: ${fmt(x.give_rap)} | Get RAP: ${fmt(x.get_rap)}`;
+  return `Give: ${countNames(x.give_names)}${(x.robux_added|0)>0?`, Robux ${x.robux_added|0}`:""} (${money(x.give_value)}) | Get: ${x.get_name} (${money(x.get_value)}) | Overpay: ${pctStr(x.overpay_pct)} | AvgDemand: ${ItemMarket.averageDemand(x.avg_demand)} | Give RAP: ${fmt(x.give_rap)} | Get RAP: ${fmt(x.get_rap)}`;
 }
 function reviewInventoryIndex(){
   const index=new Map();
@@ -1813,7 +1840,7 @@ function reviewSearchAliases(trade,inventory,metadata=new Map()){
       ...(!bundle||bundleAlias?[source?.name,source?.acr]:[])].filter(value=>value!=null);
   });
 }
-function renderReview(){globalThis.ReviewCells?.render();}
+function renderReview(){globalThis.ReviewCells?.render();globalThis.Workspace?.changed();}
 function filterReview(){globalThis.ReviewList?.filter();}
 function clearReviewSearch(){ $("reviewSearch").value = ""; filterReview(); }
 let customOffer = [], customReq = [], customFocusSide = "offer", customLocked = false, customCache = {}, customSeq = 0, customTimer = null, customArmed = null;
@@ -2230,15 +2257,22 @@ function queueAll(){
     state.pricing.queueContributions=data.contributions;
     state.pricing.resultContributions=state.pricing.resultContributions.filter(x=>!batch.includes(x));
     state.results=PricingState.visible(state.pricing.resultContributions);
-    renderReview(); show(4);
+    renderReview(); setSendView("cards",false);show(4);
   }catch(e){toast("Staging failed: "+String(e).slice(0,160));}
  })();
 }
 
 let returningToReview=false;
 async function backToReview(){
-  if(sendRunning||sendStarting) return;
-  if(!await refreshQueue()){toast("Could not restore queued trades. Try again.");return;}
+  if(sendStarting||(sendRunning&&!sendPrepared))return;
+  sendStarting=true;updateSendControls();
+  try{
+  if(sendPrepared){
+    const response=await fetch('/api/send/cancel-preparation',{method:'POST'});
+    if(!response.ok){setSendFeedback("Could not cancel preparation. Retry before editing.","err");return;}
+    sendRunning=false;sendPrepared=false;sendPreparing=false;usersPreviewCache=null;usersPreviewKey=null;usersPreviewRequest++;
+  }
+  if(!await refreshQueue()){toast("Could not restore staged trades. Try again.");return;}
   const queued=state.pricing.queueContributions.slice();
   const proposals=state.pricing.resultContributions.slice();
   for(const trade of queued) if(!proposals.some(t=>t.contributionId===trade.contributionId)) proposals.push(trade);
@@ -2247,6 +2281,8 @@ async function backToReview(){
   catch(e){state.pricing.queueContributions=queued;toast("Could not restore trades. Try again.");return;}
   state.pricing.resultContributions=proposals;
   state.results=PricingState.visible(proposals);returningToReview=true;show(3);returningToReview=false;
+  }catch(error){setSendFeedback("Could not restore staged trades. Try again.","err");}
+  finally{sendStarting=false;updateSendControls();}
 }
 
 async function refreshQueue(){
@@ -2267,9 +2303,8 @@ async function saveQueue(){
 }
 
 /* ---- send ---- */
-let sendView = "queue";
-const sendViews = {queue:["vtQueue","queuePane"],cards:["vtCards","cardsView"],users:["vtUsers","usersView"],
-                   inventory:["vtInventory","sendInventory"]};
+let sendView = "cards";
+const sendViews = {cards:["vtCards","cardsView"],users:["vtUsers","recipientsPane"],inventory:["vtInventory","inventoryPane"]};
 async function exportDrops(){
   try{
     const r = await fetch('/api/export/save',{method:'POST'});
@@ -2280,6 +2315,10 @@ async function exportDrops(){
 }
 function setSendView(v,refresh=true){
   if(v === "log") return;
+  if(v === "queue")v="users";
+  if(!sendViews[v])return;
+  if(v!=="users")globalThis.MatchCards?.hideOverlays();
+  if(v!=="cards")globalThis.ProgressCells?.hideOverlays();
   if(v!=="queue") globalThis.TradeQueue?.hideOverlays();
   sendView = v;
   for(const [view,[button,pane]] of Object.entries(sendViews)){
@@ -2294,7 +2333,7 @@ function setSendView(v,refresh=true){
     if(refresh) pollSend();
   }
   else {
-    if(v==="inventory" && !state.gate.length) loadGate();
+    if(v==="inventory")loadGate();
     if(refresh) pollSend();
   }
 }
@@ -2315,7 +2354,7 @@ async function loadUsersPreview(force=false){
   setSendStatus("Loading users…", "");
   let j, noPreview;
   try {
-    const r = await fetch("/api/users/preview");
+    const r = await fetch("/api/users/preview",{headers:{"X-Preview-Format":"compact"}});
     j = await r.json();
     noPreview = r.status === 400 && Array.isArray(j.preview) && !j.preview.length;
     if((!r.ok && !noPreview) || !Array.isArray(j.preview)) throw new Error(j.error || "");
@@ -2323,6 +2362,7 @@ async function loadUsersPreview(force=false){
     if(request !== usersPreviewRequest) return;
     if(sendView !== "users"){ usersPreviewKey = null; return; }
     usersPreviewCache = null;
+    globalThis.MatchCards?.hide();
     setSendStatus("", "");
     $("usersView").innerHTML = emptyState("Could not load users", "",
       '<button class="btn btn-ghost" onclick="loadUsersPreview(true)">Retry</button>');
@@ -2332,8 +2372,11 @@ async function loadUsersPreview(force=false){
   if(sendView !== "users"){ usersPreviewKey = null; return; }
   if(j.item_badges) state.itemBadgeMap=j.item_badges;
   if(noPreview){
+    globalThis.MatchCards?.hide();
     setSendStatus("", "");
-    $("usersView").innerHTML = emptyState(sendRunning ? "Finding users" : "No users yet");
+    if(sendPreparing&&globalThis.PreparationUI){PreparationUI.render($("usersView"),lastSendSnapshot);}
+    else $("usersView").innerHTML = emptyState(sendPreparing ? "Finding users…" : "", "",
+      sendPreparing ? "" : `<button id="prepareMatchesBtn" type="button" class="btn btn-primary" onclick="prepareSend()" ${sendStarting||(sendRunning&&!sendPrepared)?"disabled":""}>Prepare users</button>`);
     return;
   }
   usersPreviewCache = j;
@@ -2345,6 +2388,33 @@ function setSendStatus(text, cls, id="sendStatus"){
   el.className = "status-line" + (cls ? " "+cls : "");
 }
 function setSendFeedback(text, cls){ setSendStatus(text, cls, "sendFeedback"); }
+function renderSendSummary(s){
+  const count=(value,fallback=0)=>value!=null&&Number.isFinite(Number(value))&&Number(value)>=0?Number(value):fallback;
+  const sent=count(s.trades_sent),today=count(s.trades_24h),cap=count(s.cap_24h,100),used=cap?Math.min(100,today/cap*100):0;
+  const stopped=!s.running&&/^(?:Stopped\b|Cancelled\b|Aborted\b|Error\s*:)/i.test(s.summary||'');
+  const phase=sendPrepared?'prepared':sendPreparing?'preparing':s.running?(s.phase==='waiting'?'waiting':'running'):s.phase==='done'&&!stopped?'done':'stopped';
+  const labels={prepared:'Prepared',preparing:'Preparing',waiting:'Waiting',running:'Running',done:'Finished',stopped:'Stopped'};
+  const summary=/^Error\s*:/i.test(s.summary||'')?'':s.summary;
+  let label=labels[phase],detail=summary&&summary!==label?summary:'',remaining='';
+  if(phase==='prepared')detail='Ready for review';
+  else if(phase==='preparing')detail='';
+  else if(s.running&&/^Starting prepared run[.\u2026]*$/i.test(summary||'')){
+    label='Starting';detail='';
+  }else if(phase==='waiting'&&summary){
+    const timed=summary.match(/^(.+?)\s+[-\u2013\u2014]\s+(.+?)\s+remaining[.\u2026]*$/i),reason=timed?timed[1]:summary;
+    const waits={'Waiting for holds to clear':'Hold wait','Waiting for 24h trade cap window':'24h cap wait',
+      'Waiting before sending trades':'Startup wait','24h trade cap':'24h cap wait'};
+    label=waits[reason]||reason;remaining=timed?timed[2]:'';detail='';
+  }else if(s.running&&s.phase==='sending'&&!sendPrepared&&!sendPreparing){
+    label='Sending';if(/^Sending trades[.\u2026]*$/i.test(detail))detail='';
+  }
+  if(phase==='done'&&/^Done\s*\u00b7\s*sent\s+[\d,]+[.\u2026]*$/i.test(detail))detail='';
+  if(phase==='stopped')detail=/^Stopped(?:\s+by\s+user)?[.\u2026]*$/i.test(detail)?'':detail.replace(/^Stopped\s*:\s*/i,'');
+  const host=$("sendRunStatus");host.className='send-run-summary';
+  StableDOM.render(host,`<div class="send-run-state" data-run-state="${phase}"><span class="send-run-dot" aria-hidden="true"></span><div class="send-run-activity"><b>${esc(label)}</b>${remaining?`<span class="send-run-time" role="timer" aria-live="off" aria-label="${esc(remaining+' remaining')}"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></svg><span data-status-time>${esc(remaining)}</span></span>`:''}${detail?`<span class="send-run-context">${esc(detail)}</span>`:''}</div></div>
+    <div class="send-run-stat"><span>Sent this run</span><b>${esc(fmt(sent))}</b></div>
+    <div class="send-run-stat send-daily-stat"><span>Today</span><b>${esc(fmt(today))}<small> / ${esc(fmt(cap))}</small></b><span class="send-daily-meter" role="progressbar" aria-label="Trades sent in the last 24 hours" aria-valuemin="0" aria-valuemax="${cap}" aria-valuenow="${Math.min(today,cap)}"><span style="width:${used}%"></span></span></div>`);
+}
 function qtyVal(items, rob){
   let total=Number(rob)||0;
   for(const i of items||[]){const value=displayValue(i);if(value==null||!Number.isFinite(Number(value))) return null;total+=Number(value)*(i.qty||1);}
@@ -2352,39 +2422,11 @@ function qtyVal(items, rob){
 }
 const fmtNum = n => { if(n==null) return "-";n = Math.round(Number(n)||0); return n>=10000 ? Math.round(n/100)/10+"k" : n.toLocaleString(); };
 function renderUsersPreview(j){
-  const out = [];
-  for(const u of j.preview){
-    const rows = [];
-    const usd=u.trades?.[0]?.pricing?.display_unit==="usd";
-    const source=u.trades?.[0]?.pricing?.display_source||"Value";
-    const format=x=>usd?PricingState.formatUsd(x):fmtNum(x);
-    let gV = 0, bV = 0;
-    for(const t of u.trades||[]){
-      const ov = t.pricing ? t.pricing.offer_display_value : qtyVal(t.offer, t.offering_robux||0);
-      const rv = t.pricing ? t.pricing.request_display_value : qtyVal(t.required, t.required_robux||0);
-      gV=gV==null||ov==null?null:gV+Number(ov); bV=bV==null||rv==null?null:bV+Number(rv);
-      rows.push(
-        `<div class="trow"><span class="badge-st">${esc(t.type)}</span>`+
-        `<span class="tdesc"><b style="color:var(--fail)">you give</b> ${uitemsHtml(t.offer,t.offering_robux,t.pricing?.display_basis)} `+
-        `<span class="muted">(${esc(format(ov))} ${esc(source)})</span> &nbsp;→&nbsp; `+
-        `<b style="color:var(--sent)">you get</b> ${uitemsHtml(t.required,t.required_robux,t.pricing?.display_basis)} `+
-        `<span class="muted">(${esc(format(rv))} ${esc(source)})</span></span>`+
-        `${t.pricing&&t.pricing.usd_available?`<span class="muted">USD: ${esc(PricingState.formatUsd(t.pricing.offer_usd))} → ${esc(PricingState.formatUsd(t.pricing.request_usd))}</span>`:""}</div>`);
-    }
-    const p = gV==null||bV==null?null:bV-gV;
-    out.push(`<div class="cell" data-user-id="${esc(u.user_id)}">${u.avatar?`<img class="avatar" src="${esc(img(u.avatar))}" alt="" onerror="this.remove();">`:""}`+
-      `<div class="cbody"><div class="uname">#${u.rank||""} ${esc(u.username)}</div>`+
-      `<div class="uinfo">oldest item: ${esc(String(u.oldest_days))} days</div>${rows}`+
-      (u.trades&&u.trades.length&&!usd?`<div class="uinfo">${esc(source)}: give ${esc(fmtNum(gV))} · get ${esc(fmtNum(bV))} · `+
-        `<b style="color:${p==null?"var(--muted)":p>=0?"var(--sent)":"var(--fail)"}">${p==null?"unavailable":p>=0?"+"+esc(fmtNum(p)):esc(fmtNum(p))} for me</b></div>`:"")+
-      `</div></div>`);
-  }
-  const count = j.preview.length;
-  StableDOM.render($("usersView"), count ? out.join("") : emptyState("No matching users"));
-  const label = `${count} priority ${count === 1 ? "user" : "users"}`;
-  const status = j.preview_truncated ? `Showing first ${label}` : label;
-  setSendStatus(count ? status : "", count ? "ok" : "");
+  if(j.item_badges)state.itemBadgeMap=j.item_badges;
+  if(globalThis.MatchCards)MatchCards.render(j,usersPreviewKey);
+  else setSendStatus("Could not load users. Reload the app.","err");
 }
+
 function uitemsHtml(items, robux,basis){
   const bits = (items||[]).map(i=>{
      const value = displayValue(i,basis);
@@ -2421,7 +2463,7 @@ function queueOfferSummary(entries){
   return lines.join("\n");
 }
 function renderQueue(){
-  globalThis.TradeQueue?.render();
+  $("stagedCount").textContent=state.queue.length?`${state.queue.length.toLocaleString()} staged`:"";
 }
 async function removeQueuedRecipe(index){
   const entry=state.queue[index];if(!entry||!await askOk("Remove this queued trade?","Remove")) return;
@@ -2437,13 +2479,12 @@ async function startSend(previewOnly=false){
   if(globalThis.TradeQueue?.busy || globalThis.TradeQueue?.editor){
     setSendFeedback("Finish updating the queue before starting.","err");return;
   }
-  if(sendStarting||sendRunning)return;
+  if(sendStarting||(sendRunning&&!sendPrepared))return;
   setSendFeedback("", "");
   if(!recipientConfigReady){await syncQuickSettings();if(!recipientConfigReady){setSendFeedback("Could not load recipient exclusions. Retry before starting.","err");return;}}
-  if(sendStarting||sendRunning)return;
+  if(sendStarting||(sendRunning&&!sendPrepared))return;
   sendStarting=true;
-  $("startBtn").disabled=true;
-  lockRecipientControl();
+  updateSendControls();
   try{
   if(!await recipientSavePromise||recipientSaveFailed){setSendFeedback("Could not save recipient exclusions. Choose again before starting.","err");return;}
   if(!await refreshQueue()){setSendFeedback("Could not refresh the queued trades. Retry before sending.","err");return;}
@@ -2459,11 +2500,11 @@ async function startSend(previewOnly=false){
   const recap = n
     ? `${dry ? "DRY RUN — " : ""}Send ${n} queued trade${n===1?"":"s"}?\nOffered estimates by source:\n${queueOfferSummary(state.queue)}${dry ? "\nNo real offers will be sent." : ""}`
     : `Start the sender${dry ? " (dry run)" : ""}?\nThe staged queue looks empty - generate trades first unless you know a saved run is queued.`;
-  if(!await askOk(recap, dry ? "Dry run" : "Start send")) return;
+  if(!sendPrepared&&!await askOk(recap, dry ? "Dry run" : "Start send")) return;
   const r = await fetch("/api/send/start",{method:"POST",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({dry_run: dry})});
   if(!r.ok){ setSendFeedback("Start failed: "+((await r.json()).error||"unknown error"), "err"); }
-  else { sendRunning=true;setSendView("cards",false); }
+  else { sendRunning=true;sendPrepared=false;sendPreparing=false;setSendView("cards",false); }
   // poll regardless: a 409 "already running" still needs a live view (reload adoption)
   if(!state.pollTimer) state.pollTimer = setInterval(pollSend, 1000);
   await pollSend();
@@ -2471,9 +2512,34 @@ async function startSend(previewOnly=false){
     setSendFeedback("Could not confirm sender status. Refresh before starting again.","err");
   }finally{
     sendStarting=false;
-    $("startBtn").disabled=sendRunning;
-    lockRecipientControl();
+    updateSendControls();
   }
+}
+async function prepareSend(){
+  if(globalThis.TradeQueue?.busy||globalThis.TradeQueue?.editor){setSendFeedback("Finish updating the queue before preparing.","err");return;}
+  if(sendStarting||(sendRunning&&!sendPrepared))return;
+  if(!recipientConfigReady){await syncQuickSettings();if(!recipientConfigReady){setSendFeedback("Could not load recipient exclusions. Retry before preparing.","err");return;}}
+  if(sendStarting||(sendRunning&&!sendPrepared))return;
+  sendStarting=true;updateSendControls();setSendFeedback("","");
+  try{
+    if(!await recipientSavePromise||recipientSaveFailed){setSendFeedback("Could not save recipient exclusions. Choose again before preparing.","err");return;}
+    if(!await refreshQueue()){setSendFeedback("Could not refresh queued trades. Retry before preparing.","err");return;}
+    if(!state.queue.length){setSendFeedback("Queue trades in Review before preparing.","err");return;}
+    await pushCapCfg();
+    const response=await fetch('/api/send/prepare',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    const data=await response.json();
+    if(!response.ok){setSendFeedback(data.error||"Could not prepare this run.","err");return;}
+    sendRunning=true;sendPreparing=true;sendPrepared=false;
+    usersPreviewCache=null;usersPreviewKey=null;usersPreviewRequest++;
+    state.jobsSig=null;StableDOM.render($("cellsGrid"),"");StableDOM.render($("usersView"),"");
+    globalThis.MatchCards?.hide();
+    setSendView("users",false);
+    if(!state.pollTimer)state.pollTimer=setInterval(pollSend,1000);
+    await pollSend();
+  }catch(error){setSendFeedback("Could not confirm preparation status. Refresh before trying again.","err");
+    if(!state.pollTimer)state.pollTimer=setInterval(pollSend,1000);
+    await pollSend();
+  }finally{sendStarting=false;updateSendControls();}
 }
 async function clearSentTrades(){
   if(!(await askOk("Delete sent history? Previously sent trades may be sent again.", "Delete"))) return;
@@ -2517,6 +2583,7 @@ async function jumpToLog(i){
   const el = box.querySelector(".logline.hl");
   if(el) el.scrollIntoView({block:"center"});
 }
+let lastSendSnapshot={phase:'setup'};
 async function pollSend(){
   let s;
   try{
@@ -2527,19 +2594,19 @@ async function pollSend(){
     setSendStatus("Could not check send status.", "err", "sendRunStatus");
     return;
   }
-  const wasRunning=sendRunning;
+  const wasRunning=sendRunning,wasPrepared=sendPrepared;
+  lastSendSnapshot=s;
   sendRunning=!!s.running;
-  if(sendRunning&&!wasRunning&&sendView==="queue") setSendView("cards",false);
+  sendPreparing=!!s.preparing;sendPrepared=!!s.awaiting_review;
+  if(sendRunning&&!wasRunning&&!sendPreparing&&!sendPrepared) setSendView("cards",false);
+  if(sendPrepared&&!wasPrepared)setSendView("users",false);
   renderQueue();
-  lockRecipientControl();
-  $("startBtn").disabled = !!s.running||sendStarting;
-  $("stopBtn").disabled = !s.running;
+  updateSendControls();
   if(!s.running){ const b=$("stopBtn"); if(b.textContent!=="Stop") b.textContent="Stop"; }
-  setSendStatus(
-    `${s.running?"Running":"Stopped"} | sent ${s.trades_sent??0} | 24h: ${s.trades_24h??0}/${s.cap_24h??100}${s.summary?` | ${s.summary}`:""}${s.last_error?" | last error: "+s.last_error:""}`,
-    s.last_error ? "err" : "", "sendRunStatus");
+  renderSendSummary(s);
   if(sendView === "cards") await renderJobs();
   else if(sendView === "users"){
+    if(sendPreparing&&globalThis.PreparationUI){MatchCards.hide();PreparationUI.render($("usersView"),s);}
     const key = JSON.stringify([s.started_at, s.running, s.users_preview_ready]);
     if(key !== usersPreviewKey || !$("usersView").innerHTML){
       usersPreviewKey = key;
@@ -2592,7 +2659,7 @@ async function renderJobs(){
   }
   $("jobsRetry").hidden = true;
   renderWarning(j);
-  if(sendView==="queue"&&!state.queue.length&&j.phase!=="idle") setSendView("cards",false);
+
   const done = j.phase === "done";
   const rep = j.report || [];
   if(done && rep.length){
@@ -2603,14 +2670,12 @@ async function renderJobs(){
     StableDOM.render($("runReport"), `Sent ${sent} trade${sent===1?"":"s"}`
       + (failed?` · ${failed} failed`:"") + (skipped?` · ${skipped} skipped`:""));
   } else { $("runReport").style.display = "none"; StableDOM.render($("runReport"), ""); }
-  const phaseBase = j.summary || PHASE_TEXT[j.phase] || "";
-  const phaseText = done
-    ? (j.summary || "Finished")
-    : (j.cells.length
-        ? `${phaseBase} · sent ${j.sent??0} trades · ${j.cells.length} candidate users`
-        : phaseBase);
-  setSendStatus(phaseText, "", "jobPhase");
+  const phaseBase = String(j.summary || PHASE_TEXT[j.phase] || "");
+  const phaseText = done ? (j.summary || "Finished")
+    : j.phase==='sending'&&/^Sending trades[.\u2026]*$/i.test(phaseBase.trim()) ? '' : phaseBase;
+  setSendStatus(globalThis.PreparationUI?.active(j)||j.summary&&j.summary===lastSendSnapshot.summary?"":phaseText, "", "jobPhase");
   const grid = $("cellsGrid");
+  if(globalThis.ProgressCells){ProgressCells.render(j);return;}
   if(!j.cells.length && !done && j.phase!=="idle"){
     if(state.jobsSig){ state.jobsSig = null; StableDOM.render(grid, ""); }
     return;
@@ -2804,10 +2869,10 @@ function winMax(){ var a = winApi(); if(!a) return; var r = a.toggle_maximize();
       b.innerHTML = m ? "&#xE923;" : "&#xE922;";
       b.setAttribute("aria-label", m ? "Restore window" : "Maximize");
     } }); }
-function winClose(){ var a = winApi(); if(a) a.close(); }
+async function winClose(){ await globalThis.Workspace?.flush();var a = winApi(); if(a) a.close(); }
 (function(){
   var hdr = document.querySelector("header");
-  function chrome(e){ return e.target.closest("button, input, select, textarea, a"); }
+  function chrome(e){ return e.target.closest("button, input, select, textarea, a, summary"); }
   hdr.addEventListener("mousedown", function(e){
     if(e.button !== 0 || chrome(e)) return;
     var a = winApi(); if(a) a.drag();
@@ -2829,6 +2894,7 @@ function winClose(){ var a = winApi(); if(a) a.close(); }
   Object.keys(edges).forEach(function(k){
     var d = document.createElement("div");
     // Below .modal-back (z-index:200): edge resize strips must not eat modal clicks.
+    d.className="window-resize-edge";
     d.style.cssText = "position:fixed;z-index:150;background:transparent;" + edges[k];
     d.addEventListener("mousedown", function(e){
       if(e.button !== 0) return;
@@ -2839,24 +2905,6 @@ function winClose(){ var a = winApi(); if(a) a.close(); }
   });
 })();
 applyTheme();
-/* prefill user id from config (kept fresh by the credential-sync extension);
-   wait up to 10s for the extension to sync it, then prewarm both grids so
-   tab opens render instantly instead of waiting on a live /api/gate call */
-(async () => {
-  for (let t = 0; t < 20 && !state.userId; t++) {
-    await new Promise(r => setTimeout(r, 500));
-    try {
-      const c = await (await fetch("/api/config")).json();
-      state.userId = String((c.app && c.app.user_id) || "");
-      const usdOptions=c.pricing?.basis_inputs?.routility_usd?.usd_options;
-      if(usdOptions)PricingState.inputsFor(state.pricing,"routility_usd").usd_options={...usdOptions};
-      if(["rolimons_value","routility_value"].includes(c.pricing?.display_value_basis)) state.displayValueBasis=c.pricing.display_value_basis;
-      updateBasisIcons();
-    } catch(e) {}
-  }
-  loadInventory({quiet:true}).then(renderCards);
-  loadGate(false, true);
-})();
 renderSteps(1);
 
 /* ---- setup save/load (data\saves) ---- */
@@ -2943,32 +2991,42 @@ function saveAge(ms){
   return `${Math.round(s/2592000)}mo`;
 }
 /* in-app confirm dialog (window.confirm is dead in the embedded browser) */
-function appConfirm(msg, buttons){
+function appConfirm(msg, buttons, title=""){
   return new Promise(resolve=>{
     const back = document.createElement("div");
-    back.className = "modal-back open";
+    back.className = "modal-back open"+(title?" startup-back":"");
     back.innerHTML =
-      `<div class="modal" role="dialog" aria-modal="true" style="width:auto;max-width:420px">
-         <p style="white-space:pre-line;margin:0">${esc(msg)}</p>
+      `<div class="modal${title?' startup-dialog':''}" role="dialog" aria-modal="true" ${title?'aria-labelledby="startupTitle" tabindex="-1"':'style="width:auto;max-width:420px"'}>
+         ${title?`<h2 id="startupTitle">${esc(title)}</h2>`:''}
+         ${Array.isArray(msg)?`<ul class="startup-summary">${msg.map(item=>`<li>${esc(item)}</li>`).join('')}</ul>`:`<p style="white-space:pre-line;margin:0">${esc(msg)}</p>`}
          <div class="row" style="justify-content:flex-end;margin-top:14px"></div>
        </div>`;
     const row = back.querySelector(".row");
     let done = false;
     const previousFocus=document.activeElement;
-    const onKey = e => { if(e.key === "Escape"){ e.stopPropagation(); finish(null); } };
-    const finish = v => { if(done) return; done = true;
-      document.removeEventListener("keydown", onKey, true); back.remove();previousFocus?.focus();resolve(v); };
+    const onKey = e => {
+      if(e.key === "Escape"){ e.preventDefault();e.stopPropagation();finish(null,true); }
+      if(title&&e.key==='Tab'){
+        const items=[...row.querySelectorAll('button')],first=items[0],last=items.at(-1);
+        if(e.shiftKey&&(document.activeElement===first||!items.includes(document.activeElement))){e.preventDefault();last.focus();}
+        else if(!e.shiftKey&&(document.activeElement===last||!items.includes(document.activeElement))){e.preventDefault();first.focus();}
+      }
+    };
+    const finish = (v,keyboard=false) => { if(done) return; done = true;
+      document.removeEventListener("keydown", onKey, true); back.remove();
+      const target=title&&previousFocus===document.body?(keyboard?$("steps").querySelector('[aria-current="step"]'):null):previousFocus;
+      target?.focus();resolve(v); };
     for(const b of buttons){
       const el = document.createElement("button");
       el.className = "btn " + (b.cls || "btn-ghost");
       el.textContent = b.label;
-      el.onclick = () => finish(b.value);
+      el.onclick = event => finish(b.value,event.detail===0);
       row.appendChild(el);
     }
     document.addEventListener("keydown", onKey, true);
     back.onclick = e => { if(e.target === back) finish(null); };
     document.body.appendChild(back);
-    row.querySelector("button")?.focus();
+    (title?back.querySelector('.startup-dialog'):row.querySelector("button"))?.focus();
   });
 }
 const askOk = (msg, okLabel="OK") =>
@@ -3357,7 +3415,13 @@ new ResizeObserver(()=>fitItemNames()).observe(document.documentElement);
 <script src="{{ url_for('static', filename='queue-card-drag.js') }}"></script>
 <script src="{{ url_for('static', filename='queue-item-info.js') }}"></script>
 <script src="{{ url_for('static', filename='trade-cell-ui.js') }}"></script>
-<script src="{{ url_for('static', filename='queue-cards.js') }}"></script>
+<script src="{{ url_for('static', filename='send-layout.js') }}"></script>
 <script src="{{ url_for('static', filename='review-cells.js') }}"></script>
+<script src="{{ url_for('static', filename='review-pricing.js') }}"></script>
+<script src="{{ url_for('static', filename='trade-gains.js') }}"></script>
+<script src="{{ url_for('static', filename='preparation-ui.js') }}"></script>
+<script src="{{ url_for('static', filename='progress-cells.js') }}"></script>
+<script src="{{ url_for('static', filename='match-cards.js') }}"></script>
+<script src="{{ url_for('static', filename='startup.js') }}"></script>
 </body>
 </html>

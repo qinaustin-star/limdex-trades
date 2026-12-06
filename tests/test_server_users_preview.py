@@ -67,6 +67,28 @@ class BaseTest(unittest.TestCase):
 
 
 class TestUsersPreview(BaseTest):
+    def test_compact_preview_keeps_all_users_and_shares_trade_details(self):
+        st=self._state();st.load_trade_groups.return_value=[{'name':'growth','offer':{'50':1},'require':{'51':1}}]
+        st.store_path.side_effect=lambda p:os.path.join(self.tmp,p)
+        self.bot.last_user_priority=[{'user_id':i,'username':f'user{i}','oldest_days':2,'trade_types':['growth']} for i in range(1,1001)]
+        with mock.patch.object(srv,'_item_badge_snapshot',return_value={'items':{}}):
+            result=self.c.get('/api/users/preview?compact=1').get_json()
+        self.assertEqual(len(result['preview']),1000)
+        self.assertNotIn('trades',result['preview'][0])
+        self.assertEqual(list(result['trades_by_name']),['growth'])
+        self.assertEqual(result['trades_by_name']['growth']['offer'][0]['id'],'50')
+        self.cli.fetch_user_thumbnails.assert_called_once()
+        self.assertEqual(len(self.cli.fetch_user_thumbnails.call_args.args[0]),12)
+
+    def test_avatars_only_accept_a_bounded_set_of_prepared_users(self):
+        self.bot.last_user_priority=[{'user_id':0}]
+        for ids in ('','0','-1','bad','7,'*13+'7','8'):
+            self.assertEqual(self.c.get('/api/users/avatars',query_string={'ids':ids}).status_code,400)
+        self.cli.fetch_user_thumbnails.assert_not_called()
+        response=self.c.get('/api/users/avatars?ids=7')
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.get_json()['avatars'],{'7':'a7'})
+
     def test_no_preview_yet_gives_error_and_empty(self):
         self.bot.last_user_priority = None
         resp = self.c.get("/api/users/preview")
@@ -94,9 +116,9 @@ class TestUsersPreview(BaseTest):
                     {"user_id": i, "trade_types": []} for i in range(1, count + 1)
                 ]
                 result = self.c.get("/api/users/preview").get_json()
-                self.assertEqual(len(result["preview"]), 100)
-                self.assertEqual(result["preview"][-1]["rank"], 100)
-                self.assertEqual(result["preview_truncated"], count > 100)
+                self.assertEqual(len(result["preview"]), count)
+                self.assertEqual(result["preview"][-1]["rank"], count)
+                self.assertEqual(result["preview_truncated"], False)
 
     def test_preview_enriches_items(self):
         self.bot.last_user_priority = [

@@ -1,18 +1,16 @@
 @echo off
-rem Build into build\dist, then copy over dist\UnifiedApp.exe.
-rem Staging keeps dist\data and dist\app.log; deleting the staged EXE
-rem forces PyInstaller to relink even when its cached inputs are unchanged.
+rem Keep the runtime extracted, like Rolimons App, for faster launches.
+rem Only install application files; dist\data and dist\app.log are preserved.
 cd /d "%~dp0"
-if exist "build\dist\UnifiedApp.exe" del /q "build\dist\UnifiedApp.exe"
-python -m PyInstaller --onefile --windowed --noconfirm --name UnifiedApp ^
-  --distpath "build\dist" --workpath "build\work" ^
-  --add-data "webui\templates;webui\templates" ^
-  --add-data "webui\static;webui\static" ^
-  --add-data "webui\robux_icon.png;webui" ^
-  --add-data "webui\projected_icon.png;webui" ^
-  --paths core --collect-all rolimons ^
-  --exclude-module torch --exclude-module torchvision --exclude-module cv2 --exclude-module onnxruntime --exclude-module pandas --exclude-module scipy --exclude-module transformers --exclude-module imageio --exclude-module imageio_ffmpeg --exclude-module duckdb --exclude-module openpyxl --exclude-module matplotlib ^
-  main.py
+python scripts\package_app.py
 if errorlevel 1 exit /b 1
-copy /y "build\dist\UnifiedApp.exe" "dist\UnifiedApp.exe" >nul
+tasklist /fi "IMAGENAME eq UnifiedApp.exe" /nh | findstr /i "UnifiedApp.exe" >nul
+if not errorlevel 1 (
+  echo App is running. Build staged in build\startup-dist\UnifiedApp.
+  exit /b 0
+)
+xcopy "build\startup-dist\UnifiedApp\_internal" "dist\_internal\" /e /i /y /q >nul
+if errorlevel 1 exit /b 1
+copy /y "build\startup-dist\UnifiedApp\UnifiedApp.exe" "dist\UnifiedApp.exe" >nul
+if errorlevel 1 exit /b 1
 echo Built dist\UnifiedApp.exe

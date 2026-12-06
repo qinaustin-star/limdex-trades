@@ -250,7 +250,6 @@ def _run_app():
         print(f"could not start the local server on port {port}: {e}")
         return
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    time.sleep(1)  # give Flask a moment before the window opens
 
     try:
         import webview
@@ -259,7 +258,7 @@ def _run_app():
         window = webview.create_window("Unified App", f"http://127.0.0.1:{port}",
                                        width=initial_width, height=initial_height, resizable=True,
                                        frameless=True, easy_drag=False, min_size=(960, 600),
-                                       shadow=False, js_api=api)
+                                       shadow=False, background_color="#1a1a1c", js_api=api)
         api._window = window
         window.events.shown += lambda: _round_corners(window)
         window.events.maximized += lambda: _round_corners(window)

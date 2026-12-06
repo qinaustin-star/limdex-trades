@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from copy import deepcopy
 from decimal import Decimal
 from unittest import mock
 
@@ -67,7 +68,7 @@ class TestPricingCatalogRoutes(unittest.TestCase):
         client.fetch_rolimons_item_details.return_value = details
         client.fetch_user_thumbnails.return_value = {}
         bot = mock.Mock(last_user_priority=[{"user_id": 0, "trade_types": ["T"]}],
-                        _pricing_context_by_group={})
+                        _pricing_context_by_group={}, _avatars={})
         ctx = {"client": client, "bot": bot, "cfg": {}}
         service = mock.Mock()
         service.catalog.return_value = {"items": {"1": {"projected": True}},
@@ -303,9 +304,29 @@ class TestComboMarketPool(unittest.TestCase):
     def setUp(self):
         srv._ctx.clear()
         self.app = srv.create_app().test_client()
+        naming_service=mock.Mock()
+        naming_service.catalog.return_value={'items':{}}
+        naming_patch=mock.patch.object(srv,'_routility_service',return_value=naming_service)
+        naming_patch.start();self.addCleanup(naming_patch.stop)
 
     def tearDown(self):
         srv._ctx.clear()
+
+    def test_downgrade_naming_uses_rolimons_then_routility_and_survives_missing_quotes(self):
+        details=deepcopy(_DETAILS)
+        service=mock.Mock()
+        service.catalog.return_value={'items':{'102':{'id':'102','acr':'RT'}}}
+        ctx=_stub_ctx(details)
+        with mock.patch.object(srv,'_build_context',return_value=ctx),mock.patch.object(srv,'_routility_service',return_value=service):
+            result=self.app.post('/api/combo/generate',json={'anchor_asset_id':'102','targets':{'2':'350'}}).get_json()
+            self.assertEqual(result['results'][0]['group_name'],'DownBET1')
+            service.catalog.assert_not_called()
+            details['102'][1]=''
+            result=self.app.post('/api/combo/generate',json={'anchor_asset_id':'102','targets':{'2':'350'}}).get_json()
+            self.assertEqual(result['results'][0]['group_name'],'DownRT1')
+            service.catalog.side_effect=srv.RoutilityUnavailable('offline')
+            result=self.app.post('/api/combo/generate',json={'anchor_asset_id':'102','targets':{'2':'350'}}).get_json()
+            self.assertEqual(result['results'][0]['group_name'],'DownBeta1')
 
     def _post(self, combo=None, targets=None, anchor="102"):
         with mock.patch.object(srv, "_build_context",
@@ -427,6 +448,14 @@ class TestComboMarketPool(unittest.TestCase):
         self.assertTrue(first["anchor_is_rap_only"])
         self.assertEqual(first["avg_demand"], 2)   # (3 + 1) / 2
 
+    def test_fractional_average_demand_is_not_rounded_to_a_whole_rating(self):
+        details=deepcopy(_DETAILS)
+        details['103'][5]=2
+        with mock.patch.object(srv,'_build_context',return_value=_stub_ctx(details)):
+            response=self.app.post('/api/combo/generate',json={'anchor_asset_id':'102','targets':{'2':'350'}})
+        self.assertEqual(response.status_code,200,response.get_json())
+        self.assertEqual(response.get_json()['results'][0]['avg_demand'],2.5)
+
     def test_routility_value_generation_uses_catalog_only(self):
         service = mock.Mock()
         service.catalog.return_value = {"items": {
@@ -534,6 +563,25 @@ class TestUpgradeOverrides(unittest.TestCase):
 
     def tearDown(self):
         srv._ctx.clear()
+
+    def test_rolimons_upgrade_names_use_routility_only_when_rolimons_has_no_acronym(self):
+        details=deepcopy(_DETAILS);ctx=_stub_ctx(details)
+        ctx['client'].bundle_ids=set()
+        service=mock.Mock();service.catalog.return_value={'items':{'103':{'id':'103','acr':'RT'}}}
+        for acronym,name,expected in [('', 'UpGamma1','UpRT1'),('GAM','UpGAM1','UpGAM1')]:
+            service.catalog.reset_mock();details['103'][1]=acronym
+            generated={'get_id':103,'get_name':'Gamma','group_name':name}
+            with mock.patch.object(srv,'_build_context',return_value=ctx),mock.patch.object(srv,'_routility_service',return_value=service),mock.patch.object(srv.upgrade_finder,'generate_upgrades',return_value=[generated]):
+                response=self.app.post('/api/upgrade/generate',json={'user_id':0})
+            self.assertEqual(response.status_code,200,response.get_json())
+            self.assertEqual(response.get_json()['results'][0]['group_name'],expected)
+            if acronym:service.catalog.assert_not_called()
+        service.catalog.side_effect=srv.RoutilityUnavailable('offline')
+        details['103'][1]=''
+        generated={'get_id':103,'get_name':'Gamma','group_name':'UpGamma1'}
+        with mock.patch.object(srv,'_build_context',return_value=ctx),mock.patch.object(srv,'_routility_service',return_value=service),mock.patch.object(srv.upgrade_finder,'generate_upgrades',return_value=[generated]):
+            response=self.app.post('/api/upgrade/generate',json={'user_id':0})
+        self.assertEqual(response.get_json()['results'][0]['group_name'],'UpGamma1')
 
     def test_overrides_threaded_to_finder(self):
         captured = {}

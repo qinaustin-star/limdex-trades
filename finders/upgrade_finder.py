@@ -22,7 +22,7 @@ from collections import Counter
 from bisect import bisect_left, bisect_right
 
 from core import state
-from core.naming import up_name
+from core.naming import up_name, preferred_acronym
 from core.pricing import basis_amount
 from finders.drop_detection import apply_drop_detection
 
@@ -672,7 +672,7 @@ def build_source_pool(legacy_pool, snapshot, catalog_items, *, exclude_bundles=T
                 is_valued = False
         pool[item_id] = {
             "id": item_id, "name": legacy.get("name") or row.get("name") or f"ID:{item_id}",
-            "acronym": legacy.get("acronym") or row.get("acr") or "",
+            "acronym": preferred_acronym({**legacy, "id": item_id, "is_bundle": is_bundle}, row),
             "value": basis_amount(price, snapshot["basis"]),
             "rap": legacy.get("rap", int(row.get("rap") or 0)),
             "demand": legacy.get("demand", -1), "is_valued": is_valued,

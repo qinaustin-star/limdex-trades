@@ -3,8 +3,8 @@
   "use strict";
   const search=$("reviewSearch"),scroller=$("reviewScroll");
   if(!search||!scroller)return;
-  const pageSize=60,metadata=new Map(),attempted=new Set(),missing=new Set();
-  let page=0,entries=[],ids=[],lastRows=null,lastInventory=null,lastCatalog=null,inFlight=false;
+  const metadata=new Map(),attempted=new Set(),missing=new Set();
+  let pageSize=12,page=0,entries=[],ids=[],lastRows=null,lastInventory=null,lastCatalog=null,inFlight=false,fitFrame=0;
   function index(rows,inventory,format,usdFormat){
     if(lastRows===rows&&lastInventory===state.inv&&lastCatalog===state.pricingCatalog)return;
     lastRows=rows;lastInventory=state.inv;lastCatalog=state.pricingCatalog;
@@ -19,7 +19,7 @@
       const comparison=reviewComparison(trade,inventory,format,usdFormat);
       const text=[trade.group_name,trade.path,BASIS_LABELS[trade.generation?.basis],review.base_name,review.get_name,
         ...(review.give_names||[]),...(review.item_names||[]),comparison.give,comparison.get,comparison.value,comparison.rap,
-        comparison.overpay,comparison.demand,...aliases].filter(value=>value!=null).join(" ").toLocaleLowerCase();
+        comparison.overpay,comparison.demand,ItemMarket.averageDemand(comparison.demand),...aliases].filter(value=>value!=null).join(" ").toLocaleLowerCase();
       return {trade,index,text};
     });
     ids=[...allIds];
@@ -34,7 +34,8 @@
     page=Math.min(page,pages-1);
     const offset=page*pageSize,visible=filtered.slice(offset,offset+pageSize),query=search.value.trim();
     $("reviewCount").textContent=query?`${filtered.length.toLocaleString()} / ${rows.length.toLocaleString()}`:rows.length.toLocaleString();
-    $("reviewRange").textContent=filtered.length?`${offset+1}\u2013${offset+visible.length} of ${filtered.length.toLocaleString()}`:"0 results";
+    $("reviewCount").setAttribute('aria-label',query?`${filtered.length.toLocaleString()} matching trades out of ${rows.length.toLocaleString()}`:`${rows.length.toLocaleString()} trades`);
+    $("reviewPageStatus").textContent=`Page ${page+1} of ${pages}`;
     $("reviewPrev").disabled=page===0;$("reviewNext").disabled=page>=pages-1;
     const pending=inFlight||ids.some(id=>!attempted.has(id)),incomplete=ids.some(id=>missing.has(id));
     $("reviewSearchStatus").hidden=!query||(!pending&&!incomplete);
@@ -42,6 +43,25 @@
     // Defer requests until the current render has finished.
     queueMicrotask(hydrate);
     return visible;
+  }
+  function fit(){
+    cancelAnimationFrame(fitFrame);
+    fitFrame=requestAnimationFrame(()=>{
+      if(!$("v3").classList.contains('active')||!scroller.clientHeight)return;
+      const host=$("reviewList"),cells=[...host.querySelectorAll('.review-cell')];
+      if(!cells.length)return;
+      const padding=getComputedStyle(scroller),
+        available=scroller.clientHeight-parseFloat(padding.paddingTop)-parseFloat(padding.paddingBottom);
+      const grid=getComputedStyle(host),columns=grid.gridTemplateColumns.split(/\s+/).length,gap=parseFloat(grid.rowGap)||0,
+        height=Math.max(...cells.map(cell=>cell.getBoundingClientRect().height)),
+        rowLimit=innerWidth>=900?4:100,
+        capacity=Math.min(100,columns*Math.min(rowLimit,Math.max(1,Math.floor((available+gap)/(height+gap)))));
+      if(capacity===pageSize)return;
+      const focused=document.activeElement?.closest('[data-review-index]'),filtered=matches(),
+        anchor=focused?filtered.findIndex(row=>row.index===Number(focused.dataset.reviewIndex)):page*pageSize;
+      page=Math.floor(Math.max(0,anchor)/capacity);pageSize=capacity;scroller.scrollTop=0;
+      renderReview();
+    });
   }
   async function hydrate(){
     if(inFlight)return;
@@ -82,6 +102,7 @@
   $("reviewList").addEventListener('focusout',()=>{
     if(lastRows===null)queueMicrotask(()=>{if(!$("reviewList").contains(document.activeElement))renderReview();});
   });
-  root.ReviewList={window,filter,reveal,item:id=>metadata.get(String(id)),
+  const observer=new ResizeObserver(fit);observer.observe(scroller);observer.observe($("reviewList"));
+  root.ReviewList={window,filter,reveal,fit,item:id=>metadata.get(String(id)),
     mergeItems(items){for(const item of items){const id=String(item.id);metadata.set(id,{...metadata.get(id),...item,image_url:item.image_url||metadata.get(id)?.image_url});}lastRows=null;}};
 })(globalThis);

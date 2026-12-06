@@ -70,17 +70,23 @@ class TradeBotService:
         self._thread = None
         self._start_lock = threading.Lock()
         self._stop_event = threading.Event()
+        self._review_event = threading.Event()
+        self._review_required = False
+        self._prepared_guard = None
         self._status = {"running": False, "started_at": None,
-                        "trades_sent": 0, "last_error": None}
+                        "trades_sent": 0, "last_error": None,
+                        "preparing": False, "awaiting_review": False}
         self.log_ref = None  # injected list of log lines (webui); failed rows point into it
 
         # send-cards UI state (read by jobs_snapshot; mutated only in run())
         self._cells_lock = threading.Lock()
         self._cells = []          # ordered candidate cards
+        self._recipes = {}        # frozen display recipes, keyed by trade name
         self._avatars = {}        # str(user_id) -> headshot url
         self._avatar_upto = 0     # users covered by fetched avatar chunks
         self._phase = "idle"      # idle|setup|searching|waiting|ready|sending|done
         self._summary = ""
+        self._preparation = {"stage": "setup", "completed": 0, "total": 0}
         self._modal = None        # pending UI warning popup (see _open_modal)
         self._report = []         # per-group run report (built at phase=done)
 
@@ -172,8 +178,10 @@ class TradeBotService:
     def jobs_snapshot(self):
         with self._cells_lock:
             snap = {
+                "run_id": self._status.get("started_at"),
                 "phase": self._phase,
                 "summary": self._summary,
+                "preparation": dict(self._preparation),
                 "sent": self._status.get("trades_sent", 0),
                 "avatars": dict(self._avatars),
                 "report": [dict(r) for r in self._report],
@@ -189,6 +197,11 @@ class TradeBotService:
                                  "can_wait": m["can_wait"]}
             return snap
 
+    def recipes_snapshot(self):
+        with self._cells_lock:
+            return {"run_id": self._status.get("started_at"),
+                    "recipes": deepcopy(self._recipes)}
+
     def _set_phase(self, phase, summary=None):
         with self._cells_lock:
             self._phase = phase
@@ -196,6 +209,12 @@ class TradeBotService:
                 self._summary = summary
         if phase == "done":
             self._build_report()
+
+    def _set_preparation(self, stage, completed=0, total=0, item_id=None):
+        with self._cells_lock:
+            self._preparation = {"stage": stage, "completed": completed, "total": total,
+                                 "item_id": str(item_id) if item_id is not None else None,
+                                 "item_name": self._item_name(item_id) if item_id is not None else ""}
 
     # ---------- run report (feature 3) ----------
     def _build_report(self):
@@ -218,11 +237,13 @@ class TradeBotService:
 
     def _build_cells(self, global_user_priority, all_candidates):
         # priority comes back as an ordered [(user_id, data), ...] list
-        cells = []
+        cells, recipes = [], {}
         for user_id, u in global_user_priority:
             rows = []
             for tname in u["trade_types"]:
                 td = all_candidates.get(tname, {}).get("trade_type", {})
+                if tname not in recipes and td.get("preview"):
+                    recipes[tname] = deepcopy(td["preview"])
                 rows.append({"name": tname, "desc": td.get("description", ""),
                              "status": "queued", "detail": ""})
             cells.append({"user_id": str(user_id), "username": u["username"],
@@ -230,6 +251,7 @@ class TradeBotService:
                           "state": "queued"})
         with self._cells_lock:
             self._cells = cells
+            self._recipes = recipes
 
     def _planned_send_count(self):
         with self._cells_lock:
@@ -636,12 +658,30 @@ class TradeBotService:
             if req_robux:
                 required_items_desc.append(f"Robux {req_robux}")
             required_desc = ", ".join(required_items_desc)
+            context = self._pricing_context_by_group.get(config_name, {})
+            preview_items = deepcopy(context.get("preview_items") or {})
+            for item_id in (*config["offering_items"], *required_items):
+                preview_items.setdefault(str(item_id), {"name": self._item_name(item_id)})
             trade_types.append({
                 "type": config_name,
                 "config_name": config_name,
                 "required_items": required_items,
                 "sig": self._trade_sig(config),
                 "description": f"{offering_desc} for {required_desc}",
+                "preview": {
+                    "path": "custom", "group_name": config_name,
+                    "payload": {
+                        "offer": {str(a): i.get("qty", 1) for a, i in config["offering_items"].items()},
+                        "require": {str(a): q for a, q in required_items.items()},
+                        "offer_robux": offer_robux, "require_robux": req_robux,
+                    },
+                    "generation": deepcopy(context.get("generation") or {}),
+                    "pricing": {key: deepcopy(context[key]) for key in (
+                        "display_basis", "display_unit", "display_source", "offer_display_value",
+                        "request_display_value", "offer_rap", "request_rap", "usd_available",
+                        "offer_usd", "request_usd") if key in context} or None,
+                    "reviewItems": preview_items,
+                },
             })
         self.print(f"Generated {len(trade_types)} trade types:")
         for t in trade_types:
@@ -828,10 +868,13 @@ class TradeBotService:
                 return False
             if count:
                 self._set_phase("setup", "Loading recipient exclusions…")
+                self._set_preparation("exclusions")
+                def exclusion_progress(page, total):
+                    self._set_phase("setup", f"Refreshing exclusions {page}/{total}…")
+                    self._set_preparation("exclusions", page, total)
                 snapshot = TopValueExclusions().load(
                     count, stop_check=stop_check,
-                    progress=lambda page, total: self._set_phase(
-                        "setup", f"Refreshing exclusions {page}/{total}…"))
+                    progress=exclusion_progress)
                 ids = snapshot["ranked_user_ids"][:count]
                 if len(ids) != count or len(set(ids)) != count:
                     raise ValueError("Incomplete recipient exclusion list")
@@ -968,6 +1011,7 @@ class TradeBotService:
                    f"across {len(trade_types)} trade group(s)...")
         stopped = False
         for i, asset_id in enumerate(unique_ids, 1):
+            self._set_preparation("owners", i - 1, total, asset_id)
             self._set_phase("searching",
                             f"Gathering owners {i}/{total} items "
                             f"({self._item_name(asset_id)})")
@@ -980,6 +1024,7 @@ class TradeBotService:
             except Exception as e:
                 self.print(f"[owners] {self._item_name(asset_id)} "
                            f"({asset_id}): fetch failed ({e})")
+            self._set_preparation("owners", i, total, asset_id)
         if not stopped:
             self._set_phase("searching", "Matching combinations...")
             self.print("[owners] Owner gathering complete - matching combinations...")
@@ -987,7 +1032,8 @@ class TradeBotService:
         # Phase 2: intersections run on the warm cache - no network.
         all_candidates = {}
         eligible = 0
-        for trade_type in trade_types:
+        for index, trade_type in enumerate(trade_types):
+            self._set_preparation("matching", index, len(trade_types))
             cands = self.find_candidates_for_trade_type(trade_type)
             all_candidates[trade_type["type"]] = {
                 "trade_type": trade_type,
@@ -995,6 +1041,7 @@ class TradeBotService:
             }
             if cands:
                 eligible += 1
+            self._set_preparation("matching", index + 1, len(trade_types))
         self.print(f"[owners] Matching complete: {eligible}/{len(trade_types)} "
                    f"trade group(s) have eligible candidates.")
         return all_candidates
@@ -1383,11 +1430,13 @@ class TradeBotService:
             return self.cfg["trading_limits"].get("max_trades_sent")
         with self._cells_lock:
             self._cells = []
+            self._recipes = {}
             self._avatars = {}
             self._avatar_upto = 0
             self._summary = ""
             self._report = []
         self._set_phase("setup")
+        self._set_preparation("setup")
         # session exclusions (gate X-choices, hold re-includes) carry over
         # between runs; fetch_own_inventory re-observes holds fresh below
         # fresh run = a fresh live message (the old one stays as history)
@@ -1397,8 +1446,9 @@ class TradeBotService:
         if not self._prepare_recipients_and_inventory():
             self._set_phase("done", self._status.get("last_error") or "Setup stopped or incomplete")
             return
-        self.live_webhook("Trade Bot Started", "Initializing run…",
-                         0x3498DB, force=True)
+        if not self._review_required:
+            self.live_webhook("Trade Bot Started", "Initializing run…",
+                             0x3498DB, force=True)
 
         # resolve item names for every required asset id (parity of auto_fetch_item_names)
         required_ids = set()
@@ -1425,20 +1475,25 @@ class TradeBotService:
         # fingerprint prune: drop entries whose sig no longer matches a current
         # group (edited or deleted); legacy string entries prune by group name
         sigs = set(t["sig"] for t in trade_types)
-        pruned = 0
-        for uid in list(self.sent_trades):
-            kept = [entry for entry in self.sent_trades[uid]
-                    if ((view := state.history_view(entry))["kind"] == "structured"
-                        and view["fingerprint"] in sigs)
-                    or (view["kind"] != "structured" and view["group"] in trade_groups)]
-            pruned += len(self.sent_trades[uid]) - len(kept)
-            if kept:
-                self.sent_trades[uid] = kept
-            else:
-                del self.sent_trades[uid]
+        def prune_history():
+            pruned = 0
+            for uid in list(self.sent_trades):
+                kept = [entry for entry in self.sent_trades[uid]
+                        if ((view := state.history_view(entry))["kind"] == "structured"
+                            and view["fingerprint"] in sigs)
+                        or (view["kind"] != "structured" and view["group"] in trade_groups)]
+                pruned += len(self.sent_trades[uid]) - len(kept)
+                if kept:
+                    self.sent_trades[uid] = kept
+                else:
+                    del self.sent_trades[uid]
+            return pruned
+        pruned = prune_history()
         if pruned:
-            state.save_sent_trades(self.sent_trades)
-            self.print(f"Pruned {pruned} history entries for edited/deleted groups")
+            if not self._review_required:
+                state.save_sent_trades(self.sent_trades)
+            self.print(f"Ignoring {pruned} history entries for edited/deleted groups"
+                       + (" until Start" if self._review_required else " (pruned)"))
 
         # generate the candidate pool BEFORE the startup hold-wait so a Stop
         # during the wait still leaves a fresh users.txt / Users view
@@ -1459,7 +1514,8 @@ class TradeBotService:
             self.print("[hold-wait] UNKNOWN - collectibles fetch failed; "
                        "proceeding without hold wait (held copies may fail)")
             hold_wait = 0.0
-        if auto and hold_wait > self.WARN_THRESHOLD_MIN:
+        hold_estimated_at = time.monotonic()
+        if auto and hold_wait > self.WARN_THRESHOLD_MIN and not self._review_required:
             self._open_modal("startup", hold_wait_min=hold_wait / 60.0)
         total_trades = sum(len(v) for v in self.sent_trades.values())
         hist_sent, hist_skipped = self._history_counts()
@@ -1484,6 +1540,26 @@ class TradeBotService:
             ordered_ids = [str(u) for u, _ in global_user_priority]
             if ordered_ids:
                 self._avatar_prefetch(ordered_ids)  # first chunk (<=100), rest roll in later
+            if self._review_required:
+                if not total_candidates:
+                    self._set_phase("done", "No matching recipients. Adjust trades or filters and prepare again.")
+                    return
+                if not self._await_prepared_review(total_candidates):
+                    self._mark_remaining("stopped", "Stopped before sending")
+                    return
+                # Review time counts toward an existing hold deadline. Do not
+                # repeat owner discovery, and do not bypass the normal waits.
+                hold_wait = max(0.0, hold_wait - (time.monotonic() - hold_estimated_at))
+                self.sent_trades = state.load_sent_trades()
+                if prune_history():
+                    state.save_sent_trades(self.sent_trades)
+                hist_sent, _ = self._history_counts()
+                sent_base = hist_sent if self.max_trades_from_file else 0
+                if auto and hold_wait > self.WARN_THRESHOLD_MIN:
+                    self._open_modal("startup", hold_wait_min=hold_wait / 60.0)
+            if self._stop_event.is_set():
+                self._mark_remaining("stopped", "Stopped before sending")
+                return
             self._live_candidates = total_candidates
             self.live_webhook("Trade Bot Running",
                               f"Found {total_candidates} users to process.",
@@ -1563,7 +1639,7 @@ class TradeBotService:
                     with self._cells_lock:
                         for c in self._cells:
                             c["state"] = "active" if c["user_id"] == str(user_id) else c["state"]
-                    self._set_phase("sending")
+                    self._set_phase("sending", "Sending trades…")
                     self.print(f"\nProcessing user {i}/{len(global_user_priority)}: "
                                f"{username} (oldest item: {oldest_days:.1f} days)")
                     sent_groups_this_user = set()
@@ -1740,17 +1816,81 @@ class TradeBotService:
                 0xED4245, force=True)
 
     # ---------- background-thread wrapper ----------
-    def start(self, max_trades_sent=None, dry_run=False, prepare=None):
+    def _await_prepared_review(self, count):
+        """Keep the prepared candidates in this worker until an explicit Start."""
+        if self._stop_event.is_set():
+            return False
+        if self._prepared_guard and not self._prepared_guard():
+            raise RuntimeError("Trades or run settings changed during preparation. Prepare again.")
+        with self._cells_lock:
+            self._phase = "prepared"
+            self._preparation = {"stage": "ready", "completed": count, "total": count}
+            self._summary = f"Ready for review · {count} matched recipients · no trades sent"
+            self._status.update(preparing=False, awaiting_review=True)
+        while not self._review_event.wait(0.1):
+            if self._stop_event.is_set():
+                return False
+        return not self._stop_event.is_set()
+
+    def clear_sent_history(self):
+        """Clear idle/review history without racing Start or a history writer."""
+        with self._start_lock:
+            if self._status["running"] and (
+                    not self._status.get("awaiting_review")
+                    or self._stop_event.is_set() or self._review_event.is_set()):
+                raise RuntimeError("Cannot clear sent history while preparing or sending. Wait for review or stop the run.")
+            if not state.save_sent_trades({}):
+                raise OSError("Could not save cleared sent history")
+            # Keep status counts current; the prepared worker also reloads the
+            # ledger on Start before applying deduplication and file-based caps.
+            self.sent_trades = {}
+
+    def resume_prepared(self):
+        with self._start_lock:
+            if (not self._status["running"] or not self._status.get("awaiting_review")
+                    or self._stop_event.is_set() or self._review_event.is_set()):
+                raise RuntimeError("No prepared run is ready to start")
+            if self._prepared_guard and not self._prepared_guard():
+                raise RuntimeError("Trades or run settings changed. Prepare again before starting.")
+            with self._cells_lock:
+                self._status["awaiting_review"] = False
+                self._summary = "Starting prepared run…"
+            self._review_required = False
+            self._review_event.set()
+
+    def cancel_preparation(self):
+        if not self._status.get("awaiting_review"):
+            raise RuntimeError("Stop the current run before preparing again")
+        self.stop()
+        thread = self._thread
+        if thread:
+            thread.join(timeout=2)
+        if self._status["running"]:
+            raise RuntimeError("Preparation is still stopping. Try again shortly.")
+        self.last_user_priority = None
+
+    def start(self, max_trades_sent=None, dry_run=False, prepare=None,
+              wait_for_review=False, prepared_guard=None):
         with self._start_lock:
             if self._status["running"]:
                 raise RuntimeError("bot already running")
             self._stop_event.clear()
+            self._review_event.clear()
+            self._review_required = bool(wait_for_review)
+            self._prepared_guard = prepared_guard
             # let the client's stoppable sleeps bail out early on stop
             self.client.stop_check = lambda: self._stop_event.is_set()
-            self._status.update({"running": True, "started_at": time.time(),
-                                 "trades_sent": 0, "last_error": None})
+            with self._cells_lock:
+                self._recipes = {}
+                self._cells = []
+                self._avatars = {}
+                self._report = []
+                self._status.update({"running": True, "started_at": time.time(),
+                                     "trades_sent": 0, "last_error": None,
+                                     "preparing": bool(wait_for_review), "awaiting_review": False})
             self.last_user_priority = None
             self._set_phase("setup", "Preparing run…")
+            self._set_preparation("setup")
             self._recipient_exclusions_ready = False
 
             def _worker():
@@ -1776,7 +1916,10 @@ class TradeBotService:
                 finally:
                     if self._stop_event.is_set():
                         self._set_phase("done", "Stopped")
-                    self._status["running"] = False
+                    with self._start_lock:
+                        self._status.update(running=False, preparing=False, awaiting_review=False)
+                        self._review_required = False
+                        self._prepared_guard = None
 
             self._thread = threading.Thread(target=_worker, daemon=True)
             self._thread.start()
@@ -1798,6 +1941,7 @@ class TradeBotService:
     def status(self):
         with self._cells_lock:
             out = dict(self._status, phase=self._phase, summary=self._summary,
+                       preparation=dict(self._preparation),
                        users_preview_ready=getattr(self, "last_user_priority", None) is not None)
         # the status poll (~1/s) used to re-read (and prune-rewrite)
         # trade_log.json every call - a 5s cache keeps the count fresh enough
