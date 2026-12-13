@@ -1,36 +1,50 @@
 # Trade Bot Ecosystem
 
-A Windows desktop app for generating, reviewing, preparing and sending
-Roblox limited-item trade proposals.
+[![Checks](https://img.shields.io/badge/Checks-GitHub_Actions-2088FF)](https://github.com/qinaustin-star/trade-bot-ecosystem/actions)
+![Windows](https://img.shields.io/badge/platform-Windows-0078D6) ![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-![Trade review](docs/screenshots/review.png)
+Generate, review, prepare and send Roblox limited-item trade proposals from a Windows desktop app.
 
-## Workflow
+![Trade Bot Ecosystem](docs/screenshots/review.png)
 
-- **Generate:** downgrade combinations and upgrade candidates, with filters,
-  valuation sources and optional overrides.
-- **Review:** compare proposals, edit/remove trades and stage a send queue.
-- **Prepare:** gather candidate owners and inspect matches before starting.
-- **Send:** start a prepared run, follow progress and stop it.
+*Example data. [More screenshots](docs/screenshots.md).*
 
-Per-copy exclusions protect selected owned instances, including rare serials.
-Workspaces can restore unfinished work; recovery requires fresh preparation
-and never starts sending automatically. Copy exclusions are session state.
+## Features
 
-## Setup
+- **Generate** downgrade combinations and upgrade candidates with provider pricing and filters.
+- **Review** proposals, edit trades and stage a queue.
+- **Prepare** candidate owners and inspect matches before sending.
+- **Protect** individual owned copies, including rare serial numbers.
+- **Send** a prepared run, follow progress, stop it and restore unfinished work.
 
-See [setup](docs/setup.md) for installation, drop-detection tiers, building and
-tests. The UI uses `127.0.0.1:5000`. Keep the executable with its `_internal`
-folder when moving an installation.
+## Quick start
 
-[Screenshots](docs/screenshots.md) · [Architecture](docs/architecture.md)
-· [Test results](docs/validation.md) · [Roadmap](docs/roadmap.md)
+Windows and Python 3.12:
 
-Screenshots use example data.
+```powershell
+git clone https://github.com/qinaustin-star/trade-bot-ecosystem.git "Trade Bot Ecosystem"
+cd "Trade Bot Ecosystem"
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.lock.txt
+New-Item -ItemType Directory -Force data | Out-Null
+Copy-Item resources/Values.txt data/Values.txt
+.\.venv\Scripts\python.exe main.py
+```
+
+Enter your own configuration in Settings. See [setup](docs/setup.md) for
+drop-detection tiers, sibling integrations and troubleshooting.
+
+## Windows package
+
+Open [Build Windows package](https://github.com/qinaustin-star/trade-bot-ecosystem/actions/workflows/package.yml),
+select **Run workflow**, then download its artifact. Extract the ZIP and keep
+`UnifiedApp.exe` beside `_internal`. To build locally, run `.\build.bat`.
+
+[Architecture](docs/architecture.md) · [Checks](https://github.com/qinaustin-star/trade-bot-ecosystem/actions)
+· [Commit history](https://github.com/qinaustin-star/trade-bot-ecosystem/commits/main/)
+· [Issues](https://github.com/qinaustin-star/trade-bot-ecosystem/issues)
 
 Part of [Trading Ecosystem](https://github.com/qinaustin-star/trading-ecosystem).
-The catalog export extension and this app's credential-sync extension are
-separate components. See [architecture](docs/architecture.md).
 
 [Attribution](docs/attribution.md) · [Security](SECURITY.md)
 · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
