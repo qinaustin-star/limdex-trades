@@ -156,7 +156,9 @@ class SendLayoutTests(unittest.TestCase):
                 self.assertLess(self.page.locator('.progress-recipient').bounding_box()['width'],self.page.locator('#cardsView').bounding_box()['width']*.6)
 
     def test_status_strip_shows_counts_and_today_without_errors(self):
-        self.page.evaluate("show(4)")
+        # Isolate the renderer from the fixture's idle status response. Drain
+        # the initial poll after stopping its interval before injecting state.
+        self.page.evaluate("show(4);clearInterval(state.pollTimer);state.pollTimer=null")
         self.page.wait_for_load_state('networkidle')
         self.page.evaluate("sendPrepared=false;sendPreparing=false;renderSendSummary({running:true,trades_sent:7,trades_24h:12,cap_24h:100,last_error:'<img src=x onerror=alert(1)>'})")
         expect(self.page.locator('.send-run-state')).to_have_text('Running')
