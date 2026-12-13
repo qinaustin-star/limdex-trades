@@ -72,10 +72,16 @@ class CompactReviewTests(unittest.TestCase):
 
         self.page.route("**/*", serve)
         self.page.goto("http://review.test/")
+        # Startup loads config/workspace and then starts an inventory refresh.
+        # Let those real fixture responses settle before a test replaces rows
+        # or prices; otherwise a late startup response can overwrite its data.
+        self.page.wait_for_function("!document.documentElement.hasAttribute('data-booting')")
+        self.page.wait_for_load_state("networkidle")
         self.page.evaluate("""async () => {
           state.userId=77;await loadInventory({force:true});
           $('upRobux').value='100';$('upRobuxGroup').value='100';
         }""")
+        self.page.evaluate("() => document.fonts.ready")
 
     def tearDown(self):
         self.page.close()

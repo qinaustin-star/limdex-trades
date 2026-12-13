@@ -49,12 +49,21 @@ class ThumbnailStabilityTests(unittest.TestCase):
         self.assertTrue(self.page.evaluate("()=>[...document.querySelectorAll('#downCards [data-asset]')].every(c=>c.querySelector('.cimg>img')===byAsset.get(c.dataset.asset))&&imageLoads===0"))
 
     def test_downgrade_switch_updates_value_in_place(self):
-        self.page.evaluate("""()=>{
+        with self.client.get('/api/gate') as response:
+            inventory=response.get_json()
+        for item in inventory['instances']:
+            if str(item['asset_id'])=='101':
+                item.update(value=100,demand=1)
+        with self.client.get('/api/pricing/catalog') as response:
+            catalog=response.get_json()
+        catalog['items']['101'].update(value=200,demand='Amazing')
+        # Own the provider responses as well as the initial state, so a real
+        # inventory/pricing refresh cannot replace this test's 100/200 prices.
+        self.page.route('**/api/gate?user_id=*',lambda route:route.fulfill(json=inventory))
+        self.page.route('**/api/pricing/catalog',lambda route:route.fulfill(json=catalog))
+        self.page.evaluate("""async()=>{
+          await loadInventory({force:true});
           state.displayValueBasis='rolimons_value';
-          const item=state.inv.find(i=>String(i.asset_id)==='101');
-          item.value=100;
-          item.demand=1;
-          state.pricingCatalog={'101':{value:200,demand:'Amazing'}};
           updateBasisIcons();
           renderCards();
         }""")
@@ -69,30 +78,46 @@ class ThumbnailStabilityTests(unittest.TestCase):
         self.assertEqual(self.page.locator('#downCards [data-display-provider]').first.get_attribute('src'),
                          '/static/routility.png')
         self.unchanged('#downCards .cimg>img')
+        self.page.evaluate('async()=>{await loadInventory({force:true});renderCards();}')
+        self.assertEqual(self.page.locator('#downCards [data-display-price="101"]').text_content(), '200')
+        self.unchanged('#downCards .cimg>img')
 
     def test_user_previews_and_progress_updates_keep_their_images(self):
-        self.page.evaluate("show(4);setSendView('users',false)")
-        self.page.wait_for_load_state('networkidle')
-        self.page.evaluate("clearInterval(state.pollTimer);state.pollTimer=null")
-        self.page.evaluate("""()=>{
-          const url='/static/item-badges/rare.png';
-          window.preview={preview:[{user_id:8,username:'Fixture',rank:1,oldest_days:4,avatar:url,
-            trades:[{type:'Fixture',offer:[{id:'101',name:'Offer',qty:1,value:100,image:url}],
-              required:[{id:'202',name:'Request',qty:1,value:120,image:url}]}]}]};
-          renderUsersPreview(preview);
-        }""")
-        self.remember('#usersView img')
-        self.page.evaluate("preview.preview[0].oldest_days=5;renderUsersPreview(preview)")
-        self.unchanged('#usersView img')
+        url='/static/item-badges/rare.png'
+        preview={'preview':[{'user_id':8,'username':'Fixture','rank':1,'oldest_days':4,'avatar':url,
+            'trades':[{'type':'Fixture','offer':[{'id':'101','name':'Offer','qty':1,'value':100,'image':url}],
+                      'required':[{'id':'202','name':'Request','qty':1,'value':120,'image':url}]}]}]}
+        status={'running':True,'awaiting_review':True,'users_preview_ready':True,
+                'started_at':987,'phase':'prepared','trades_sent':0}
         job={'phase':'sending','run_id':987,'cells':[{'user_id':'8','username':'Fixture','oldest_days':4,
              'state':'active','trades':[{'status':'sending','name':'Fixture','desc':'Fixture'}]}],
-             'avatars':{'8':'/static/item-badges/rare.png'}}
+             'avatars':{'8':url}}
+        # Register every response before show(4) starts its initial status poll.
+        # A shared-fixture response must not overwrite a one-off rendered avatar.
+        self.page.route('**/api/send/status',lambda route:route.fulfill(json=status))
+        self.page.route('**/api/users/preview',lambda route:route.fulfill(json=preview))
         self.page.route('**/api/send/jobs',lambda route:route.fulfill(json=job))
         self.page.route('**/api/send/recipes',lambda route:route.fulfill(json={'run_id':987,'recipes':{
             'Fixture':{'path':'custom','payload':{'offer':{'101':1},'require':{'202':1}}}}}))
-        self.page.evaluate('renderJobs()')
+        self.page.evaluate("""async()=>{
+          show(4);clearInterval(state.pollTimer);state.pollTimer=null;
+          setSendView('users',false);await pollSend();
+        }""")
+        self.page.wait_for_load_state('networkidle')
+        self.assertEqual(self.page.locator('#usersView .progress-avatar img').count(),1)
+        self.remember('#usersView img')
+        preview['preview'][0]['oldest_days']=5
+        self.page.evaluate('async()=>await loadUsersPreview(true)')
+        self.assertEqual(self.page.locator('#usersView .progress-person-name>span').inner_text(),
+                         'Oldest item 5.0 days')
+        self.unchanged('#usersView img')
+        status.update(awaiting_review=False,phase='sending')
+        self.page.evaluate("async()=>{setSendView('cards',false);await pollSend();}")
         self.page.locator('#cellsGrid .queue-items img').first.wait_for(state='attached')
+        self.assertEqual(self.page.locator('#cellsGrid .progress-avatar img').count(),1)
+        self.assertEqual(self.page.locator('#cellsGrid .queue-items>[data-loop-item]>img').count(),2)
         self.remember('#cellsGrid .progress-avatar img,#cellsGrid .queue-items img')
         job['cells'][0]['trades'][0]['status']='sent'
-        self.page.evaluate('renderJobs()')
+        self.page.evaluate('async()=>await pollSend()')
+        self.assertEqual(self.page.locator('#cellsGrid .badge-st.st-sent').count(),1)
         self.unchanged('#cellsGrid .progress-avatar img,#cellsGrid .queue-items img')
