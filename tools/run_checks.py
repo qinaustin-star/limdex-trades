@@ -1,6 +1,10 @@
 """Run the existing suite in a disposable copy; deny external Python HTTP/TCP."""
 from pathlib import Path
+import argparse
 import ipaddress
+import json
+import traceback
+from collections import Counter
 import os
 import shutil
 import subprocess
@@ -8,10 +12,25 @@ import sys
 import tempfile
 
 ROOT=Path(__file__).resolve().parents[1]
-if '--worker' in sys.argv:
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--worker',action='store_true',help=argparse.SUPPRESS)
+parser.add_argument('--pattern',default='test*.py',help='Unittest discovery filename pattern')
+parser.add_argument('--name',action='append',default=[],help='Specific unittest name; may repeat')
+args=parser.parse_args()
+if args.worker:
+    sys.path.insert(0,str(ROOT))
     import socket
     import unittest
     attempts=[]
+    current_test="discovery"
+    def record(kind):
+        frames=[]
+        for frame in traceback.extract_stack()[:-1]:
+            try: rel=Path(frame.filename).resolve().relative_to(ROOT)
+            except ValueError: continue
+            if rel.as_posix()!='tools/run_checks.py':
+                frames.append(f'{rel.as_posix()}:{frame.lineno}:{frame.name}')
+        attempts.append(current_test+' | '+kind+' | '+' > '.join(frames[-4:]))
     original_connect=socket.socket.connect
     original_connect_ex=socket.socket.connect_ex
     def loopback(address):
@@ -21,7 +40,7 @@ if '--worker' in sys.argv:
     def guard(original):
         def call(sock,address,*args,**kwargs):
             if not loopback(address):
-                attempts.append('blocked external TCP')
+                record('blocked external TCP')
                 raise OSError('External network disabled during isolated tests')
             return original(sock,address,*args,**kwargs)
         return call
@@ -31,14 +50,21 @@ if '--worker' in sys.argv:
     try:
         import curl_cffi.requests
         def deny_native(*args,**kwargs):
-            attempts.append('blocked native HTTP')
+            record('blocked native HTTP')
             raise OSError('Native HTTP disabled during isolated tests')
         curl_cffi.requests.Session.request=deny_native
         curl_cffi.requests.request=deny_native
     except ImportError: pass
-    suite=unittest.defaultTestLoader.discover('tests',top_level_dir='.')
-    result=unittest.TextTestRunner(verbosity=1).run(suite)
+    suite=(unittest.defaultTestLoader.loadTestsFromNames(args.name) if args.name else
+           unittest.defaultTestLoader.discover('tests',pattern=args.pattern,top_level_dir='.'))
+    class OfflineResult(unittest.TextTestResult):
+        def startTest(self,test):
+            global current_test
+            current_test=test.id()
+            super().startTest(test)
+    result=unittest.TextTestRunner(verbosity=1,resultclass=OfflineResult).run(suite)
     print('External network attempts blocked:',len(attempts))
+    if attempts: print('Blocked call sites:',json.dumps(dict(Counter(attempts)),sort_keys=True))
     sys.exit(0 if result.wasSuccessful() and not attempts else 1)
 
 with tempfile.TemporaryDirectory(prefix='trading-tests-') as temp:
@@ -47,5 +73,6 @@ with tempfile.TemporaryDirectory(prefix='trading-tests-') as temp:
     env=os.environ.copy()
     env.pop('GH_TOKEN',None);env.pop('GITHUB_TOKEN',None)
     env['PYTHONDONTWRITEBYTECODE']='1'
-    process=subprocess.run([sys.executable,str(target/'tools/run_checks.py'),'--worker'],cwd=target,env=env)
+    env['PYTHONUTF8']='1'
+    process=subprocess.run([sys.executable,str(target/'tools/run_checks.py'),'--worker',*sys.argv[1:]],cwd=target,env=env)
     raise SystemExit(process.returncode)

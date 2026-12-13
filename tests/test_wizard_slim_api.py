@@ -39,6 +39,12 @@ _DETAILS = {"101": _row("Alpha", "ALP", 100, 250, demand=3),
 
 class TestPricingCatalogRoutes(unittest.TestCase):
     def setUp(self):
+        provider = mock.Mock()
+        provider.catalog.return_value = {"items": {}, "fetched_at": 0,
+                                         "stale": False, "revision": 0}
+        patch = mock.patch.object(srv, "_routility_service", return_value=provider)
+        patch.start()
+        self.addCleanup(patch.stop)
         self.client = srv.create_app().test_client()
 
     def test_catalog_uses_bulk_cache_and_marks_usd_from_price_basis(self):
@@ -1090,6 +1096,12 @@ class TestBundleIdentity(unittest.TestCase):
 
 class TestExportRoute(unittest.TestCase):
     def setUp(self):
+        provider = mock.Mock()
+        provider.catalog.return_value = {"items": {}, "fetched_at": 0,
+                                         "stale": False, "revision": 0}
+        patch = mock.patch.object(srv, "_routility_service", return_value=provider)
+        patch.start()
+        self.addCleanup(patch.stop)
         from core import state
         srv._ctx.clear()
         state.session_hard_ccids.add("ccid-h")

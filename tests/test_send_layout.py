@@ -121,6 +121,7 @@ class SendLayoutTests(unittest.TestCase):
         expect(self.page.locator('#sendStrip .cbody [data-badge]')).to_have_count(0)
         for width,columns,gap in ((1280,6,'12px'),(390,3,'5px'),(520,4,'5px')):
             self.page.set_viewport_size({'width':width,'height':900})
+            self.page.evaluate('()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
             geometry=self.page.locator('#sendStrip').evaluate("el=>({columns:getComputedStyle(el).gridTemplateColumns.split(' ').length,gap:getComputedStyle(el).gap,art:el.querySelector('.cimg').getBoundingClientRect().height})")
             self.assertEqual(geometry['columns'],columns,geometry)
             self.assertEqual(geometry['gap'],gap,geometry)
@@ -137,9 +138,12 @@ class SendLayoutTests(unittest.TestCase):
                 data['cells'][0]['trades'][0]['status']='sending'
                 self.show_progress(data)
                 expect(self.page.locator('.progress-offer')).to_have_count(1)
+                expect(self.page.locator('.progress-offer [data-loop-item]').first).to_be_visible()
+                self.page.evaluate('()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
                 sizes=self.page.locator('.progress-offer [data-loop-item]').evaluate_all('els=>els.map(el=>el.getBoundingClientRect().width)')
                 if reference is None:reference=sizes[0]
-                self.assertTrue(all(abs(size-reference)<1 and 24<=size<=52 for size in sizes),sizes)
+                self.assertTrue(all(abs(size-reference)<1 and 24<=size<=52 for size in sizes),
+                                (width,count,reference,sizes))
                 self.assertTrue(self.page.locator('.progress-offer').evaluate_all("els=>els.every(el=>getComputedStyle(el).borderTopWidth==='0px'&&getComputedStyle(el).backgroundColor==='rgba(0, 0, 0, 0)')"))
                 if width==1280 and count==2:
                     self.page.locator('[data-expand]').click()

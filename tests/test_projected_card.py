@@ -27,7 +27,9 @@ class ProjectedCardTest(unittest.TestCase):
     def test_asset_is_packaged(self):
         root = Path(__file__).resolve().parents[1]
         self.assertTrue((root / 'webui/projected_icon.png').is_file())
-        self.assertIn('webui\\projected_icon.png;webui', (root / 'build.bat').read_text())
+        self.assertIn('scripts\\package_app.py', (root / 'build.bat').read_text())
+        self.assertIn('webui/projected_icon.png;webui',
+                      (root / 'scripts/package_app.py').read_text())
 
     def test_bundle_thumbnail_uses_bundle_route(self):
         response = unittest.mock.Mock()

@@ -1,4 +1,7 @@
 import os
+import json
+import re
+from copy import deepcopy
 import unittest
 from unittest import mock
 
@@ -52,11 +55,13 @@ class TestWarmContextOptIn(unittest.TestCase):
 class TestHomePageRendering(unittest.TestCase):
     def test_homepage_renders_real_template_without_network(self):
         for theme in ("light", "dark"):
+            cfg = deepcopy(core_config._DEFAULTS)
+            cfg["app"].update(theme=theme, user_id="7")
+            cfg["credentials"]["roblox_cookie"] = "fixture-private-cookie"
             with self.subTest(theme=theme), \
-                 mock.patch.object(srv, "_build_context", return_value={
-                     "cfg": {"app": {"theme": theme}}}), \
+                 mock.patch.object(srv, "_build_context") as build, \
                  mock.patch.object(srv.threading, "Thread") as thread, \
-                 mock.patch.object(core_config, "ensure_ready") as ensure:
+                 mock.patch.object(core_config, "ensure_ready", return_value=cfg) as ensure:
                 app = srv.create_app()
                 app.testing = True
                 response = app.test_client().get("/", base_url="http://localhost")
@@ -65,7 +70,15 @@ class TestHomePageRendering(unittest.TestCase):
                 self.assertEqual(response.headers["Cache-Control"], "no-store")
                 self.assertIn(b"customModal", response.data)
                 thread.assert_not_called()
-                ensure.assert_not_called()
+                build.assert_not_called()
+                ensure.assert_called_once_with()
+                bootstrap = json.loads(re.search(
+                    r'<script id="startupConfig"[^>]*>(.*?)</script>',
+                    response.get_data(as_text=True), re.S).group(1))
+                self.assertEqual(bootstrap["app"], {"theme": theme, "user_id": "7"})
+                self.assertEqual(bootstrap["finders"], cfg["finders"])
+                self.assertNotIn("credentials", bootstrap)
+                self.assertNotIn(b"fixture-private-cookie", response.data)
 
 
 class TestMainEntryOptIn(unittest.TestCase):

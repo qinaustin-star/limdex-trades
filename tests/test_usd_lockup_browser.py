@@ -2,11 +2,14 @@
 import importlib.util
 import json
 import mimetypes
+from contextlib import ExitStack
+from copy import deepcopy
 from pathlib import Path
 import unittest
 from urllib.parse import urlsplit
 
 from flask import Flask, render_template
+from core.config import _DEFAULTS
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -19,36 +22,57 @@ class UsdLockupBrowserTest(unittest.TestCase):
         # Standalone template renderer: deliberately never import webui.server.
         app = Flask("offline_usd_fixture", template_folder=str(ROOT / "webui/templates"),
                     static_folder=str(ROOT / "webui/static"), static_url_path="/static")
+        cfg = deepcopy(_DEFAULTS)
+        cfg["app"].update(user_id="7", theme="dark")
+        cfg["finders"]["upgrade"].update(robux=0, robux_group_amount=100)
+        cfg["pricing"]["robux_conversion"].update(enabled=True, usd_per_1000="3")
         with app.test_request_context():
-            html = render_template("index.html")
-        cfg = {"app": {"user_id": 7}, "finders": {"upgrade": {"robux": 0, "robux_group_amount": 100}},
-               "pricing": {"robux_conversion": {"enabled": True, "usd_per_1000": "3"}}}
+            html = render_template("index.html", theme="dark", startup_config=cfg)
         instance = {"asset_id": 101, "idx": 0, "name": "Fixture Hat", "ccid": "fixture-copy",
                     "rap": 90, "value": 100, "serial_number": 1, "is_on_hold": False,
-                    "upgrade_excluded": False, "hard_excluded": False, "value_typed": ""}
+                    "upgrade_excluded": False, "hard_excluded": False, "value_typed": "",
+                    "image_url": "/static/item-badges/rare.png"}
         requested = []
+        external = []
 
         def fixture(route):
-            path = urlsplit(route.request.url).path
+            url = urlsplit(route.request.url)
+            if url.hostname != "offline.test":
+                external.append(url.hostname)
+                return route.abort()
+            path = url.path
             requested.append(path)
             if path == "/":
                 return route.fulfill(body=html, content_type="text/html")
             if path.startswith("/static/"):
                 file = (ROOT / "webui/static" / path.removeprefix("/static/")).resolve()
-                if file.parent == (ROOT / "webui/static").resolve() and file.is_file():
+                if file.is_relative_to((ROOT / "webui/static").resolve()) and file.is_file():
                     return route.fulfill(body=file.read_bytes(), content_type=mimetypes.guess_type(file)[0] or "application/octet-stream")
                 return route.fulfill(status=404)
-            data = cfg if path == "/api/config" else {"instances": [instance]} if path == "/api/gate" else {
-                "items": {"101": {"usd": "12.50", "usd_available": True}}, "item_badges": {}}
+            data = {
+                "/api/config": cfg if route.request.method == "GET" else {"ok": True},
+                "/api/gate": {"instances": [instance]},
+                "/api/workspace": {"workspace": None, "summary": {"has_work": False},
+                                   "queue": {"queue": [], "contributions": [], "revision": 0}, "active": False},
+                "/api/queue": {"queue": [], "contributions": [], "revision": 0},
+                "/api/catalog/lookup": {"rows": []},
+                "/api/pricing/catalog": {
+                    "items": {"101": {"value": "80", "usd": "12.50", "usd_available": True}},
+                    "item_badges": {}, "routility_available": True, "stale": False, "fetched_at": 100},
+            }.get(path)
+            if data is None:
+                return route.fulfill(status=404, json={"error": "unimplemented offline fixture route"})
             return route.fulfill(body=json.dumps(data), content_type="application/json")
 
-        with sync_playwright() as p:
+        # ExitStack closes Chromium before the Playwright context stops, even
+        # when a UI assertion fails; unittest cleanup would run too late.
+        with sync_playwright() as p, ExitStack() as cleanup:
             try:
                 browser = p.chromium.launch(headless=True)
             except Exception as exc:
                 raise unittest.SkipTest(f"Optional Chromium unavailable: {exc}")
-            self.addCleanup(lambda: browser.close() if browser.is_connected() else None)
-            page = browser.new_page()
+            cleanup.callback(browser.close)
+            page = browser.new_page(reduced_motion="reduce")
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.route("**/*", fixture)
@@ -100,5 +124,5 @@ class UsdLockupBrowserTest(unittest.TestCase):
             page.wait_for_function("!genBusy")
             self.assertEqual(page.locator("#invBody input.val").input_value(), "1.30")
             self.assertEqual(errors, [])
+            self.assertEqual(external, [])
             self.assertFalse(any(path.startswith("/api/send") for path in requested))
-            browser.close()

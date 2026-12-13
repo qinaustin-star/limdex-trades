@@ -164,6 +164,9 @@ class ReviewPagingTests(unittest.TestCase):
         bottoms=[]
         for step in (1,2,3,4):
             self.page.evaluate('step=>show(step)',step)
+            self.page.locator(f'#v{step}').evaluate(
+                'el=>Promise.all(el.getAnimations().map(animation=>animation.finished))')
+            self.page.evaluate('()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
             footer=self.page.locator(f'#v{step}>.view-footer')
             box=footer.bounding_box();bottoms.append(box['y']+box['height'])
         self.assertLess(max(bottoms)-min(bottoms),1,bottoms)

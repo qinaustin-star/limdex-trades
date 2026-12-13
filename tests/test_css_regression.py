@@ -32,13 +32,27 @@ ALLOWED_REMOVED = {
     ".uitem img": "Use .uitem > img for thumbnails only; descendant badge/currency images must not inherit a background or border.",
     "#customModal .slot img": "Limit thumbnail sizing to the clipped slot-art frame so status/badge art keeps its own dimensions.",
     "#customModal .slot img.imgfail": "Thumbnail failure styling is scoped to the slot-art frame; badge images are not thumbnails.",
+    ".btn-primary:hover:not(:disabled)": "buttons.css shares one enabled-action hover rule across primary, ok, danger and warn buttons.",
+    ".steps::-webkit-scrollbar": "scrollbars.css now styles the step strip with the same global native-scrollbar rule as other scrollable regions.",
+    **{f"{scope}::-webkit-scrollbar{part}": "scrollbars.css applies the same native-scrollbar rules globally instead of per panel."
+       for scope in ("#reviewList", ".logbox", ".modal")
+       for part in ("", "-thumb", "-thumb:hover", "-track")},
 }
 
 
 def _style_block():
     with open(TEMPLATE, encoding="utf-8") as fh:
         html = fh.read()
-    return html[html.index("<style>") + len("<style>"):html.index("</style>")]
+    styles = re.findall(r"<style\b[^>]*>(.*?)</style>", html, re.S)
+    # Include the stylesheets the real template loads, not every file on disk.
+    for link in re.findall(r"<link\b[^>]*>", html):
+        if not re.search(r"rel=['\"]stylesheet['\"]", link):
+            continue
+        match = re.search(r"filename=['\"]([^'\"]+\.css)['\"]", link)
+        if match:
+            with open(os.path.join(HERE, "..", "webui", "static", match[1]), encoding="utf-8") as fh:
+                styles.append(fh.read())
+    return "\n".join(styles)
 
 
 def _selectors(css):
@@ -65,6 +79,12 @@ def _expected():
 
 
 class CssRegressionTest(unittest.TestCase):
+    def test_consolidated_styles_preserve_replacement_rules(self):
+        css = _style_block()
+        for selector in ("*::-webkit-scrollbar", "*::-webkit-scrollbar-thumb",
+                         ".btn:is(.btn-primary,.btn-ok,.btn-danger,.btn-warn):hover:not(:disabled)"):
+            self.assertIn(selector, css)
+
     def test_no_baseline_selector_dropped(self):
         missing = sorted(_expected() - _selectors(_style_block()))
         allowed = [s for s in missing if s in ALLOWED_REMOVED]

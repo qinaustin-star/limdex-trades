@@ -3,6 +3,7 @@
 import threading
 import time
 import unittest
+from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest import mock
@@ -12,7 +13,8 @@ from core.roblox_api import RobloxClient
 from executor.trade_bot import TradeBotService
 from tests.test_trade_bot import CFG, FakeClient, OWNERS, _StableTmpTestCase, _seed_group
 
-CFG_AUTO = {**CFG, "delays": {**CFG["delays"], "start_time_delay_minutes": "Auto"}}
+CFG_AUTO = deepcopy(CFG)
+CFG_AUTO["delays"]["start_time_delay_minutes"] = "Auto"
 
 
 def _iso_ago(seconds):
@@ -287,7 +289,7 @@ class TestWarningModal(_StableTmpTestCase):
 class TestRunAutoFlow(_StableTmpTestCase):
     def _svc(self):
         client = FakeClient()
-        return TradeBotService(client, CFG_AUTO, log_fn=lambda m: None), client
+        return TradeBotService(client, deepcopy(CFG_AUTO), log_fn=lambda m: None), client
 
     def test_auto_run_completes_without_waits(self):
         _seed_group()
@@ -349,6 +351,7 @@ class TestRunAutoFlow(_StableTmpTestCase):
 
     def test_cap_fit_answer_starts_after_holds_with_reduced_cap(self):
         _seed_group()
+        fixture_before = deepcopy(CFG_AUTO)
         svc, client = self._svc()
         svc.cfg["trading_limits"]["max_trades_sent"] = None  # start unlimited
         inv = lambda uid: [{"uaid": "u-9", "ccid": "t-cc-1"}]
@@ -372,6 +375,7 @@ class TestRunAutoFlow(_StableTmpTestCase):
         slept.assert_called_once()  # the HOLD wait still slept - cap_fit never skips it
         self.assertAlmostEqual(slept.call_args[0][0], 1000 * 60.0, delta=1)
         self.assertEqual(len(client.sent), 1)
+        self.assertEqual(CFG_AUTO, fixture_before, "Live-cap edits must not leak into another test's configuration")
 
 
 if __name__ == "__main__":

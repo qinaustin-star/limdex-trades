@@ -35,8 +35,10 @@ class ItemBadgeAssetsTests(unittest.TestCase):
             self.assertIn(evidence, readme)
 
     def test_static_directory_is_packaged_by_existing_build_config(self):
-        self.assertIn("webui\\static", (ROOT / "build.bat").read_text(encoding="utf-8"))
-        self.assertIn("static", (ROOT / "UnifiedApp.spec").read_text(encoding="utf-8"))
+        self.assertIn("scripts\\package_app.py", (ROOT / "build.bat").read_text(encoding="utf-8"))
+        package = (ROOT / "scripts/package_app.py").read_text(encoding="utf-8")
+        self.assertIn("webui/static;webui/static", package)
+        self.assertIn("--add-data", package)
 
     def test_projected_preserves_routility_exclamation_cutouts(self):
         with Image.open(ASSET_DIR / "projected.png") as image:

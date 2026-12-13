@@ -20,7 +20,7 @@ class RecipientControlUiTests(unittest.TestCase):
         cls.p.stop()
 
     def setUp(self):
-        self.page=self.browser.new_page(viewport={"width":1440,"height":960})
+        self.page=self.browser.new_page(viewport={"width":1440,"height":960}, reduced_motion="reduce")
         self.page.set_default_timeout(2500)
         self.client=app.test_client()
         self.cfg=deepcopy(_DEFAULTS)
@@ -93,11 +93,12 @@ class RecipientControlUiTests(unittest.TestCase):
         self.assertEqual(self.page.locator("#settingsOverlay").get_by_role("link",name="Data from RoUtility",include_hidden=True).count(),0)
         for width in (1440,375):
             self.page.set_viewport_size({"width":width,"height":960})
+            self.page.evaluate('()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
             for theme in ("light","dark"):
                 self.page.evaluate("t=>document.documentElement.dataset.theme=t",theme)
                 box=selector.bounding_box()
                 self.assertLessEqual(box["x"]+box["width"],width)
-                self.assertLessEqual(box["height"],36)
+                self.assertLessEqual(box["height"],36.01)  # Chromium subpixel rounding only.
                 if os.getenv("TOP_VALUE_SCREENSHOTS"):
                     out=Path(os.environ["TOP_VALUE_SCREENSHOTS"])
                     out.mkdir(exist_ok=True)

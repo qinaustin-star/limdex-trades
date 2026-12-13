@@ -216,13 +216,16 @@ class PricingProgressUiTests(unittest.TestCase):
             for theme in ('dark','light'):
                 self.page.set_viewport_size({'width':width,'height':1000})
                 self.page.evaluate('theme=>document.documentElement.dataset.theme=theme',theme)
+                self.page.evaluate('()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
                 self.assertTrue(self.page.evaluate('document.documentElement.scrollWidth<=innerWidth'))
-                fits=self.page.locator('.progress-offer').evaluate_all("""cards=>cards.every(card=>{
-                  const box=card.getBoundingClientRect();return card.scrollWidth<=card.clientWidth&&
-                    [...card.querySelectorAll('[data-loop-item],.badge-st')].every(el=>{
-                      const b=el.getBoundingClientRect();return b.left>=box.left&&b.right<=box.right;
-                    });})""")
-                self.assertTrue(fits,(width,theme))
+                geometry=self.page.locator('.progress-offer').evaluate_all("""cards=>cards.map(card=>{
+                  const box=card.getBoundingClientRect();return {overflow:card.scrollWidth-card.clientWidth,
+                    outside:[...card.querySelectorAll('[data-loop-item],.badge-st')].map(el=>{
+                      const b=el.getBoundingClientRect();return {selector:el.className||el.tagName,
+                        left:box.left-b.left,right:b.right-box.right};
+                    }).filter(b=>b.left>0||b.right>0)};})""")
+                self.assertTrue(all(card['overflow']<=0 and not card['outside'] for card in geometry),
+                                (width,theme,geometry))
         self.assertGreater(self.page.locator('#cellsGrid .queue-money').count(),0)
 
     def test_collapsed_preview_advances_with_current_trade_and_handles_the_last_trade(self):

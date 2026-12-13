@@ -160,7 +160,7 @@ class LayoutRepairsTests(unittest.TestCase):
             sizes.append(art['height'])
         self.assertAlmostEqual(*sizes,delta=1)
 
-    def test_review_fits_desktop_and_uses_height_with_readable_compact_names(self):
+    def test_review_fits_desktop_with_at_most_four_readable_rows(self):
         self.generate_mixed()
         self.page.evaluate("""()=>{
           const rows=state.results;
@@ -169,9 +169,24 @@ class LayoutRepairsTests(unittest.TestCase):
         }""")
         for width,height in ((1198,693),(1253,803),(1440,960)):
             self.page.set_viewport_size({"width":width,"height":height})
+            self.page.locator('#v3').evaluate(
+                'el=>Promise.all(el.getAnimations().map(animation=>animation.finished))')
+            self.page.evaluate('()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
             pane=self.page.locator("#reviewScroll")
             self.assertTrue(pane.evaluate("e=>e.scrollWidth<=e.clientWidth+1"),width)
-            self.assertGreater(pane.bounding_box()["height"],height*.65)
+            self.assertTrue(pane.evaluate("e=>e.scrollHeight<=e.clientHeight+1"),width)
+            geometry = self.page.locator('#reviewList').evaluate("""grid=>{
+              const cells=[...grid.querySelectorAll('.trade-row')],css=getComputedStyle(grid),
+                pane=document.querySelector('#reviewScroll'),padding=getComputedStyle(pane),
+                gap=parseFloat(css.rowGap)||0,height=cells[0].getBoundingClientRect().height,
+                available=pane.clientHeight-parseFloat(padding.paddingTop)-parseFloat(padding.paddingBottom),
+                rows=Math.min(4,Math.max(1,Math.floor((available+gap)/(height+gap))));
+              return {count:cells.length,capacity:rows*css.gridTemplateColumns.split(' ').length,
+                rowCount:new Set(cells.map(cell=>Math.round(cell.getBoundingClientRect().top))).size};
+            }""")
+            self.assertEqual(geometry['count'], geometry['capacity'], (width, height, geometry))
+            self.assertGreaterEqual(geometry['rowCount'], 1)
+            self.assertLessEqual(geometry['rowCount'], 4)
             row=self.page.locator("#reviewList .trade-row").first
             self.assertLessEqual(row.bounding_box()["height"],175)
             icon=row.locator(".source-icon").bounding_box()

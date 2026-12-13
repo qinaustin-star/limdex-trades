@@ -29,6 +29,12 @@ class _Bot:
 
 class BaseTest(unittest.TestCase):
     def setUp(self):
+        provider = mock.Mock()
+        provider.catalog.return_value = {"items": {}, "fetched_at": 0,
+                                         "stale": False, "revision": 0}
+        patch = mock.patch.object(srv, "_routility_service", return_value=provider)
+        patch.start()
+        self.addCleanup(patch.stop)
         srv._ctx.clear()
         srv.ccid_gate._load_memo = (None, None)
         self.tmp = tempfile.mkdtemp()

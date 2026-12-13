@@ -43,7 +43,8 @@ class CompactReviewTests(unittest.TestCase):
 
     def setUp(self):
         self.client = app.test_client()
-        self.page = self.browser.new_page(viewport={"width": 1440, "height": 960})
+        self.page = self.browser.new_page(viewport={"width": 1440, "height": 960},
+                                          reduced_motion="reduce")
         self.page.set_default_timeout(4000)
         self.generation = GENERATION
         self.queued = []
