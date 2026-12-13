@@ -46,8 +46,20 @@ class LayoutRepairsTests(unittest.TestCase):
         self.assertLessEqual(self.page.locator('#sendBack').bounding_box()['y']+self.page.locator('#sendBack').bounding_box()['height'],1000)
 
     def test_upgrade_basis_preserves_table_geometry_and_scroll(self):
-        self.long_inventory()
-        self.page.evaluate("""() => {
+        # Startup and show(2) can both refresh inventory. Make the endpoint
+        # agree with this test's long table instead of letting a late response
+        # replace 42 synthetic rows with the shared five-row fixture.
+        with self.client.get('/api/gate') as response:
+            original = response.get_json()['instances'][0]
+        instances = [{**original, 'asset_id': str(10000+n), 'ccid': 'layout-'+str(n),
+                      'name': 'Long fixture item '+str(n), 'is_on_hold': False}
+                     for n in range(42)]
+        self.page.route('**/api/gate?user_id=*', lambda route: route.fulfill(json={'instances': instances}))
+        # Drain any response started by the shared startup fixture before
+        # loading the test-owned endpoint through the real inventory pipeline.
+        self.page.wait_for_load_state('networkidle')
+        self.page.evaluate("""async () => {
+          await loadInventory({force:true});
           show(2);
           quickCfg={...quickCfg,pricing:{...quickCfg?.pricing,robux_conversion:{enabled:false}}};
           state.pricingCatalog={'10000':{value:245000,usd:'12.50',usd_available:true}};
@@ -56,6 +68,7 @@ class LayoutRepairsTests(unittest.TestCase):
             PricingState.setOverride(state.pricing,basis,'10000',value);
           }
         }""")
+        self.assertEqual(self.page.evaluate('state.inv.length'), 42)
         self.page.locator("#v2").evaluate(
             "el => Promise.all(el.getAnimations().map(animation => animation.finished))")
         snapshot = """() => {
@@ -70,8 +83,14 @@ class LayoutRepairsTests(unittest.TestCase):
         for width in (760, 1440):
             with self.subTest(width=width):
                 self.page.set_viewport_size({"width": width, "height": 960})
-                self.page.evaluate("""() => {
-                  setUpgradeBasis('rolimons_value');
+                self.page.evaluate("setUpgradeBasis('rolimons_value')")
+                self.page.wait_for_function("""() => {
+                  const scroll=document.querySelector('#v2 .inventory-scroll');
+                  return $('invBody').rows.length===42 && scroll.scrollHeight-scroll.clientHeight>=125;
+                }""")
+                self.page.evaluate("""async () => {
+                  await document.fonts.ready;
+                  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
                   document.querySelector('#v2 .inventory-scroll').scrollTop=125;
                   window.firstUpgradeRow=$('invBody').rows[0];
                 }""")
