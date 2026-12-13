@@ -1,0 +1,18 @@
+name: Bug report
+description: Describe a reproducible problem using sanitized examples.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem and expected behavior
+      description: Do not include credentials, real recipient data, or private logs.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+  - type: textarea
+    id: environment
+    attributes:
+      label: Version and environment

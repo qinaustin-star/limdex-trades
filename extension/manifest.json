@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Unified App Credential Sync",
+  "version": "1.0.6",
+  "description": "Syncs Roblox, Rolimons, RoUtility, and Adurite sessions to Unified Apps via its native host.",
+  "permissions": ["cookies", "storage", "nativeMessaging"],
+  "host_permissions": [
+    "*://*.roblox.com/*",
+    "*://*.rolimons.com/*",
+    "*://*.adurite.com/*",
+    "https://routility.io/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {}
+}

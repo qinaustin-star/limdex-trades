@@ -1,0 +1,232 @@
+#capFromFile
+#capFromFile:checked
+#customModal #cPicker
+#customModal #cSearch:focus-visible
+#customModal .catgrid
+#customModal .catgrid .invcard
+#customModal .cbadge
+#customModal .invcard
+#customModal .invcard .qbadge
+#customModal .invcard.sel
+#customModal .invcard:hover
+#customModal .invimg
+#customModal .invimg .ph
+#customModal .invimg img
+#customModal .invimg img.on
+#customModal .invmeta
+#customModal .invname
+#customModal .offcell
+#customModal .offcell h4
+#customModal .offcell.active
+#customModal .offreq
+#customModal .qbadge
+#customModal .slot
+#customModal .slot .rx
+#customModal .slot img
+#customModal .slot img.imgfail
+#customModal .slot.empty
+#customModal .slot.empty span
+#customModal .slot:has(img.imgfail)::after
+#customModal .slots
+#customModal .stationrobux
+#customModal .totals
+#customModal .totals b
+#reviewList
+#reviewList::-webkit-scrollbar
+#reviewList::-webkit-scrollbar-thumb
+#reviewList::-webkit-scrollbar-thumb:hover
+#reviewList::-webkit-scrollbar-track
+#reviewSearch
+#sendStrip
+#settingsBody #rangeRows
+#settingsOverlay .modal
+#settingsOverlay .setrow input[type="checkbox"]
+#settingsOverlay details
+#settingsOverlay details[open] summary
+#settingsOverlay details[open] summary::after
+#settingsOverlay fieldset
+#settingsOverlay fieldset legend
+#settingsOverlay summary
+#settingsOverlay summary::-webkit-details-marker
+#settingsOverlay summary::after
+#toast
+*
+*::after
+*::before
+.badge-hold
+.badge-path
+.badge-path.custom
+.badge-path.down
+.badge-path.up
+.badge-st
+.btn
+.btn-ghost
+.btn-ghost:hover:not(:disabled)
+.btn-ok
+.btn-primary
+.btn-primary:hover:not(:disabled)
+.btn-warn
+.btn-x
+.btn.loading
+.btn.loading::after
+.btn:active:not(:disabled)
+.btn:disabled
+.btn:focus-visible
+.card
+.card.allheld
+.card.excluded
+.card.excluded .ckmark
+.card.selected
+.card.selected .ckmark
+.card:focus-visible
+.card:hover
+.cbadge
+.cbadge.hold
+.cbody
+.ccc
+.ccc strong
+.cell
+.cell .avatar
+.cell .avatar img
+.cell .cbody
+.cell .rank
+.cell .tdesc
+.cell .tdet
+.cell .thint
+.cell .trow
+.cell .uinfo
+.cell .uname
+.cell.active
+.cell.dim
+.cell.error
+.cell.stopped
+.cells-grid
+.chip
+.chip:focus-visible
+.chips
+.cimg
+.cimg img
+.cimg img.on
+.ckmark
+.ckmark svg
+.cname
+.crow
+.crow b
+.crow span
+.grid
+.hint
+.iclock
+.iclock circle
+.iclock path
+.ico
+.logbox
+.logbox .livebtn
+.logbox .logline
+.logbox .logline.hl
+.logbox::-webkit-scrollbar
+.logbox::-webkit-scrollbar-thumb
+.logbox::-webkit-scrollbar-thumb:hover
+.logbox::-webkit-scrollbar-track
+.modal
+.modal .field
+.modal .field span
+.modal h3
+.modal input
+.modal-back
+.modal-back.open
+.modal-back.open .modal
+.modal::-webkit-scrollbar
+.modal::-webkit-scrollbar-thumb
+.modal::-webkit-scrollbar-thumb:hover
+.nav
+.ph
+.rngrow .btn
+.rngrow input
+.rngrow input.rbuf
+.rngrow input[data-kind="range"]
+.row
+.setrow
+.setrow input[type=text]
+.setrow label
+.setrow textarea
+.sk-line
+.sk-line.w60
+.sk-line.w80
+.skeleton-card
+.skeleton-card .sk-body
+.skeleton-card .sk-img
+.st-dim
+.st-dryrun
+.st-failed
+.st-retry
+.st-sending
+.st-sent
+.st-skipped
+.state
+.state .state-msg
+.state .state-title
+.status-line
+.status-line.err
+.status-line.ok
+.step-label
+.step-tab
+.step-tab + .step-tab::before
+.step-tab .step-dot
+.step-tab.active
+.step-tab.active .step-dot
+.step-tab.done
+.step-tab.done .step-dot
+.step-tab:focus-visible
+.steps
+.steps::-webkit-scrollbar
+.trade-row
+.trade-row .tdetail
+.trade-row .tline
+.trade-row .tname
+.trade-row input.rn
+.trade-row input.rn:focus
+.trade-row input.rn:hover
+.trade-row:last-child
+.uitem
+.uitem .muted
+.uitem img
+.view
+.view.active
+.viewtoggle
+.viewtoggle button
+.viewtoggle button.on
+.viewtoggle button:first-child
+.viewtoggle button:hover
+.winbtn
+.winbtn.close:hover
+.winbtn:focus-visible
+.winbtn:hover
+.winbtns
+.xbtn
+::selection
+:root
+[data-theme="dark"]
+[data-theme="light"]
+[tabindex]:focus-visible
+body
+h2
+h2 .h2info
+h2 .h2info:hover
+header
+header h1
+input:disabled
+input:focus
+input:focus-visible
+input[type=number]
+input[type=text]
+label.chk
+main
+select
+select:disabled
+select:focus
+select:focus-visible
+table.inv
+table.inv input.val
+table.inv td
+table.inv th
+tr.row-excluded td

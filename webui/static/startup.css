@@ -1,0 +1,17 @@
+#startupCover{position:fixed;inset:0;z-index:6000;display:none;align-items:center;justify-content:center;background:var(--bg)}
+[data-booting] #startupCover{display:flex}
+[data-booting] .app-header,[data-booting] main{visibility:hidden}
+.startup-mark{display:flex;flex-direction:column;align-items:center;gap:26px}
+.startup-mark img{width:48px;height:64px;object-fit:contain}
+.startup-spinner{width:20px;height:20px;box-sizing:border-box;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:startup-spin .85s linear infinite}
+@keyframes startup-spin{to{transform:rotate(360deg)}}
+.startup-back{align-items:safe center}
+.startup-back .startup-dialog{width:min(360px,100%);box-sizing:border-box;padding:24px;outline:none;box-shadow:none}
+.startup-dialog h2{font-size:16px;margin:0 0 16px;font-weight:600}
+.startup-summary{list-style:none;margin:0;padding:0;background:var(--panel2);border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.startup-summary li{padding:8px 12px;line-height:1.5}
+.startup-summary li+li{border-top:1px solid var(--border)}
+.startup-dialog .row{margin:20px 0 0!important;gap:8px}
+.startup-dialog .row .btn:first-child{margin-right:auto}
+[data-focus-input="pointer"] .startup-back .btn:focus-visible,[data-focus-input="pointer"] .step-tab:focus-visible{outline:none;box-shadow:none}
+@media(prefers-reduced-motion:reduce){.startup-spinner{animation:none}}
