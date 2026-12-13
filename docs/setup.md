@@ -48,7 +48,7 @@ python tools/run_checks.py
 This runner uses a disposable source copy and blocks external Python TCP and native curl HTTP
 connections (loopback remains available for browser/asyncio infrastructure). Some integration/parity checks depend on a specifically named
 sibling repository and can skip when it is absent. See validation.md for
-the actual snapshot results, including any failures and skipped coverage.
+the recorded test results, including any failures and skipped coverage.
 
 ## Drop-detection tier file
 
