@@ -156,11 +156,14 @@ class SendLayoutTests(unittest.TestCase):
                 self.assertLess(self.page.locator('.progress-recipient').bounding_box()['width'],self.page.locator('#cardsView').bounding_box()['width']*.6)
 
     def test_status_strip_shows_counts_and_today_without_errors(self):
-        # Isolate the renderer from the fixture's idle status response. Drain
-        # the initial poll after stopping its interval before injecting state.
+        status={'running':True,'trades_sent':7,'trades_24h':12,'cap_24h':100,
+                'last_error':'<img src=x onerror=alert(1)>'}
+        # Own the status endpoint too: any initial poll must agree with the
+        # state under test, even if its response finishes after networkidle.
+        self.page.route('**/api/send/status',lambda route:route.fulfill(json=status))
         self.page.evaluate("show(4);clearInterval(state.pollTimer);state.pollTimer=null")
         self.page.wait_for_load_state('networkidle')
-        self.page.evaluate("sendPrepared=false;sendPreparing=false;renderSendSummary({running:true,trades_sent:7,trades_24h:12,cap_24h:100,last_error:'<img src=x onerror=alert(1)>'})")
+        self.page.evaluate("s=>{sendPrepared=false;sendPreparing=false;renderSendSummary(s)}",status)
         expect(self.page.locator('.send-run-state')).to_have_text('Running')
         expect(self.page.locator('.send-run-stat').first.locator('b')).to_have_text('7')
         expect(self.page.get_by_role('progressbar',name='Trades sent in the last 24 hours')).to_have_attribute('aria-valuenow','12')
@@ -169,7 +172,9 @@ class SendLayoutTests(unittest.TestCase):
         expect(self.page.locator('.send-daily-stat')).to_contain_text('Today')
         expect(self.page.locator('.send-run-error')).to_have_count(0)
         expect(self.page.locator('#sendRunStatus')).not_to_contain_text('<img')
-        self.page.evaluate("renderSendSummary({phase:'done',summary:'Error: private failure details',last_error:'private failure details'})")
+        status.clear()
+        status.update(phase='done',summary='Error: private failure details',last_error='private failure details')
+        self.page.evaluate("s=>renderSendSummary(s)",status)
         expect(self.page.locator('#sendRunStatus')).not_to_contain_text('private failure details')
         expect(self.page.locator('#sendRunStatus img')).to_have_count(0)
         expect(self.page.locator('#vtInventory')).to_have_text('Inventory')
