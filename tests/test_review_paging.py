@@ -22,6 +22,16 @@ class ReviewPagingTests(unittest.TestCase):
           state.results=PricingState.visible(state.pricing.resultContributions);show(3);
         }""",count)
         self.page.wait_for_load_state('networkidle')
+        # A viewport resize can leave the previous page capacity in place
+        # until ResizeObserver's animation frame runs. Measure after fitting
+        # the real, settled layout rather than treating no overflow as ready.
+        self.page.locator('#v3').evaluate(
+            'el=>Promise.all(el.getAnimations().map(animation=>animation.finished))')
+        self.page.evaluate("""async()=>{
+          await document.fonts.ready;
+          ReviewList.fit();
+          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        }""")
         self.page.wait_for_function("$('reviewScroll').scrollHeight<=$('reviewScroll').clientHeight+1")
         return self.page.locator('#reviewList .trade-row').count()
 
