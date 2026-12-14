@@ -1,30 +1,27 @@
-# Screenshot gallery
+# Offline examples
 
-Captured **December 14, 2026**, from the app's templates, CSS and
-JavaScript in headless Chromium. Screenshots use offline example data.
+These captures use the current interface and fictional data. Browser requests go to in-memory fixtures. No sign-in, trade, ad, message or native session transfer is needed.
 
-All accounts, item IDs, matches, prices and progress shown are synthetic.
-External browser requests are intercepted or aborted. No trading, posting or
-Discord action is performed. No credentials are loaded. Fixture artwork is
-placeholder imagery; provider logos/badges keep their existing attribution.
+## Compare proposals
 
-## Review generated proposals
+![Compare proposals](screenshots/review.png)
 
-![Review generated proposals with example data](screenshots/review.png)
+## Find the copy by serial
 
-## Inspect prepared candidate matches before sending
+![Find the copy by serial](screenshots/all-copies.png)
 
-![Inspect prepared candidate matches before sending with example data](screenshots/prepared-matches.png)
+## Exclude one copy
 
-## Inspect owned copies and serial numbers
+![Exclude one copy](screenshots/owned-copies.png)
 
-![Inspect owned copies and serial numbers with example data](screenshots/owned-copies.png)
+## Inspect matches before sending
+
+![Inspect matches before sending](screenshots/prepared-matches.png)
+
+## Search the prepared list
+
+![Search the prepared list](screenshots/filtered-matches.png)
 
 ## Reproduce
 
-Install `requirements-dev.txt` and Playwright Chromium in a desktop repository.
-For the extension, install Python, Pillow and Playwright separately; its runtime
-does not need Python packages. Run `python tools/capture_screenshots.py`.
-The script uses the existing offline UI fixtures (or mocked Chrome APIs),
-works from a disposable copy and writes PNGs to `docs/screenshots/`.
-
+In a clean checkout, install the packages in `requirements-dev.txt`. Run `python -m playwright install chromium` and `python tools/capture_screenshots.py`. The script renders a disposable copy and records the PNG digests in [the screenshot manifest](screenshots/manifest.json).

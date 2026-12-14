@@ -1,0 +1,11 @@
+{
+  "capture_date": "2026-12-14",
+  "mode": "offline synthetic data",
+  "sha256": {
+    "all-copies.png": "00fb7b2c2cc262f3bd054fe7fa3f06fb2d41c21d52f63dc35a52fcdd2119dff3",
+    "owned-copies.png": "df2ab3bca7bc101a01fb3166c91fdedd9be221c7cabfa527942115df36923d48",
+    "prepared-matches.png": "404c394a0eedee0bcb884ab2daf7cb5f0b5bf909d9aa6fc06ae15a5abc859453",
+    "filtered-matches.png": "bec9ce9e49eb9e73ce154516a223270beebc4a98ac92a39b1e8e316bbcfa81d8",
+    "review.png": "126aaacf86d4e34dd0fcc260bce7ca51f9412421ab6a17987b7be9ce8722dc6d"
+  }
+}

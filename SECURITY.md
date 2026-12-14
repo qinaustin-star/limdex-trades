@@ -1,15 +1,19 @@
-# Security and private data
+# Report a security concern
 
-Do not commit runtime configuration, browser cookies, API keys, TOTP
-secrets, Discord credentials, webhooks, account inventories, recipient
-lists or application logs. Runtime folders are excluded by .gitignore.
+Use the repository’s **Security** tab and **Report a vulnerability** if available. Otherwise contact the maintainer through an established private channel. If neither is available, wait for a private channel. Do not put sensitive details in issues, discussions or pull requests.
 
-Run tests in disposable copies with blank configuration. Dry-run trading
-is not an offline mode: production startup and preparation can still
-contact external services. Screenshot fixtures use simulated responses.
+Include the affected version or commit, platform, observed impact and steps using synthetic data. Remove account names, file paths, tokens, private URLs and metadata from images. Never attach settings, session files, raw logs, real trades or recipient lists. If access may have leaked, stop affected services, revoke sessions and rotate the exposed secrets at their providers. Deleting a file leaves earlier copies intact.
 
-If a credential has been uploaded, revoke or rotate it. Deleting the
-current file does not remove it from existing Git history.
+## Limdex Trades data boundaries
 
-Report security concerns privately to the repository owner. Do not post
-credentials or personal account data in issues or pull requests.
+Startup and preparation can contact Roblox, Rolimon’s and RoUtility for inventory, pricing, ownership and profile data. Optional notifications may send run details to Discord. Preparation can make requests even when no trade is sent. Approving **Start send** can initiate real trades.
+
+Protect both `data/` and `dist/data/`, including settings, account credentials, saves, owner and recipient caches, and logs. Configuration may contain session values, keys or two-factor secrets in plain text. Stop the app before moving or deleting these files.
+
+[Credential Sync](extension/README.md) is an optional source extension. Chrome grants cookies, storage and native messaging permissions, with site access requested for each selected service. It can read Roblox, Rolimon’s, Adurite or RoUtility sessions, request the Roblox account ID and write to existing Trades and Market configurations. It stores preferences in Chrome. Native files and backups may retain credentials after access is revoked.
+
+Leave it off unless you need it. To retire it, deselect services and save, remove the extension in Chrome, then run the matching `extension/uninstall_host.bat` for this installer. Check earlier registrations separately. Clear saved sessions in both installations, including RoUtility session files, and revoke sessions at each provider. Keep native host logs private.
+
+## Testing and releases
+
+Use disposable copies with blank settings, mock responses and external traffic blocked from startup. Treat executable files from forks as independent builds. Confirm the project owner, repository, release tag and ZIP digest through the official project links. A matching hash alone cannot identify a publisher.

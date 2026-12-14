@@ -1,18 +1,31 @@
 name: Bug report
-description: Describe a reproducible problem using sanitized examples.
+description: Describe a reproducible problem with synthetic examples.
 body:
-  - type: textarea
-    id: problem
+  - type: markdown
     attributes:
-      label: Problem and expected behavior
-      description: Do not include credentials, real recipient data, or private logs.
+      value: |
+        For a security concern, follow SECURITY.md privately. Never attach account data, paths, credentials, configuration files or raw logs.
+  - type: input
+    id: version
+    attributes:
+      label: Release tag or source commit
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Operating system and browser or runtime version
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
-      label: Steps to reproduce
+      label: Steps using example data
+    validations:
+      required: true
   - type: textarea
-    id: environment
+    id: problem
     attributes:
-      label: Version and environment
+      label: Expected and observed behavior
+    validations:
+      required: true

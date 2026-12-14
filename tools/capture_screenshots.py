@@ -2,6 +2,8 @@
 from pathlib import Path
 from copy import deepcopy
 from urllib.parse import urlsplit
+import hashlib
+import json
 import io
 import os
 import shutil
@@ -14,8 +16,11 @@ ROOT=Path(__file__).resolve().parents[1]
 OUT=Path(os.environ.get('SCREENSHOT_OUTPUT',str(ROOT/'docs/screenshots')))
 OUT.mkdir(parents=True,exist_ok=True)
 
+hashes={}
+
 def save(page,name,clip=None):
     page.evaluate('document.fonts.ready')
+    page.evaluate('Promise.all([...document.images].filter(i=>i.offsetWidth).map(i=>i.decode()))')
     page.evaluate('()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))')
     png=page.screenshot(animations='disabled',**({'clip':clip} if clip else {}))
     im=Image.open(io.BytesIO(png)).convert('RGB')
@@ -23,16 +28,33 @@ def save(page,name,clip=None):
     result=Image.new('RGB',(width,im.height+44),'#1a1a1c')
     result.paste(im,((width-im.width)//2,0))
     draw=ImageDraw.Draw(result)
-    try: font=ImageFont.truetype('C:/Windows/Fonts/segoeui.ttf',14)
+    try: font=ImageFont.truetype('segoeui.ttf',14)
     except OSError: font=ImageFont.load_default()
     draw.text((16,im.height+12),'Example data | Offline UI preview | Captured '+date.today().isoformat(),fill='#c6c6cc',font=font)
     result.save(OUT/name,optimize=True)
+    hashes[name]=hashlib.sha256((OUT/name).read_bytes()).hexdigest()
     print(name,result.size,flush=True)
 
 def mock_art(page):
-    # Original geometric illustration, solely for screenshot fixture thumbnails.
-    svg='''<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="#182338"/><path d="M22 40L43 57L64 30L85 57L106 40L94 91H34Z" fill="#9abdfa"/><path d="M34 91H94V100H34Z" fill="#e8c871"/><circle cx="64" cy="67" r="8" fill="#e8c871"/></svg>'''
-    page.route('**/static/item-badges/rare.png',lambda r:r.fulfill(body=svg,content_type='image/svg+xml'))
+    # Only the example item thumbnails use these original cut stones.
+    def stone(route):
+        hue = int(route.request.url.rsplit("/", 1)[-1].split(".")[0])
+        svg = f"""<svg viewBox="0 0 160 160" xmlns="http://www.w3.org/2000/svg" width="320" height="320">
+          <g transform="rotate(-12 80 80)">
+            <path fill="hsl({hue},85%,41%)" d="M80 8 140 45 140 112 80 151 20 112 20 45Z"/>
+            <path fill="hsl({hue},90%,69%)" d="M80 8 80 38 45 60 20 45Z"/>
+            <path fill="hsl({hue},95%,84%)" d="M80 8 140 45 114 60 80 38Z"/>
+            <path fill="hsl({hue},95%,56%)" d="M140 45 140 112 114 98 114 60Z"/>
+            <path fill="hsl({hue},89%,30%)" d="M80 151 140 112 114 98 80 122Z"/>
+            <path fill="hsl({hue},85%,50%)" d="M80 151 20 112 45 98 80 122Z"/>
+            <path fill="hsl({hue},90%,81%)" d="M20 45 45 60 45 98 20 112Z"/>
+            <path fill="hsl({hue},95%,64%)" d="M45 60 80 38 114 60 114 98 80 122 45 98Z"/>
+            <path fill="#fff" opacity=".34" d="M45 60 80 38 114 60 45 98Z"/>
+            <path fill="white" d="M44 37 48 53 64 57 48 61 44 78 40 61 24 57 40 53Z"/>
+          </g></svg>"""
+        route.fulfill(body=svg, content_type='image/svg+xml')
+
+    page.route("**/sample/*.svg", stone)
 
 
 def trade_bot():
@@ -44,24 +66,42 @@ def trade_bot():
         p.emulate_media(reduced_motion='reduce');p.set_viewport_size({'width':1280,'height':900})
         mock_art(p)
         p.evaluate("window.pywebview={api:{}};window.dispatchEvent(new Event('pywebviewready'))")
+        p.route('**/api/gate/exclusion', lambda r: r.fulfill(json={'ok': True}))
+        p.evaluate('''()=>{
+            const ids=[101,101,202,303,404,101], hues=[208,208,36,265,156,208];
+            const names=['Azure crystal','Azure crystal','Amber crystal','Violet crystal','Jade crystal','Azure crystal'];
+            state.itemBadgeMap={};
+            state.gate=state.inv=ids.map((id,i)=>({...state.inv[i%5],asset_id:id,ccid:'example-copy-'+i,
+                serial_number:[42,781,616,930,135,2105][i],name:names[i],acronym:'EX',badges:[],
+                is_on_hold:false,hard_excluded:false,image_url:'/sample/'+hues[i]+'.svg'}));
+            renderGrid('sendStrip');setSendView('inventory',false);
+        }''')
+        p.mouse.move(1,850)
+        save(p,'all-copies.png')
+        card = p.locator('#sendStrip .card').first
+        card.click()
+        p.locator('#sendStrip .excluded').wait_for()
+        p.mouse.move(1,850)
+        save(p,'owned-copies.png')
         def people(route):
-            trade={'type':'Upgrade Crown','offer':[{'id':'101','name':'Example Azure Crown','qty':2,'value':1200,'image':'/static/item-badges/rare.png'}],
-                   'required':[{'id':'202','name':'Example Rare Crown','qty':1,'value':2600,'image':'/static/item-badges/rare.png'}],'offering_robux':100}
-            route.fulfill(json={'preview':[{'user_id':222+i,'username':'ExampleCollector'+str(i+1),'rank':i+1,'oldest_days':round(2.1+i*2.3,1),'avatar':'/static/item-badges/rare.png','trades':[deepcopy(trade)]} for i in range(4)]})
+            trade={'type':'Crystal upgrade','offer':[{'id':'101','name':'Azure crystal','qty':2,'value':1200,'image':'/sample/208.svg'}],
+                   'required':[{'id':'202','name':'Amber crystal','qty':1,'value':2600,'image':'/sample/36.svg'}],'offering_robux':100}
+            route.fulfill(json={'preview':[{'user_id':222+i,'username':'ExampleCollector'+str(i+1),'rank':i+1,'oldest_days':round(2.1+i*2.3,1),'avatar':'/sample/208.svg','trades':[deepcopy(trade)]} for i in range(4)]})
         p.route('**/api/users/preview',people)
         p.get_by_role('button',name='Prepare',exact=True).click()
         p.wait_for_function('sendPreparing&&!sendStarting')
         case.phase='prepared';p.evaluate('pollSend()');p.wait_for_function('sendPrepared')
         p.mouse.move(1,850)
         save(p,'prepared-matches.png')
-        p.evaluate("""()=>{const names=['Example Azure Crown','Example Rare Crown','Example Silver Bundle','Example Winter Hat'];state.gate=Array.from({length:20},(_,i)=>({...state.inv[i%state.inv.length],ccid:'example-copy-'+i,serial_number:i+1,name:names[i%4],acronym:'EX',is_on_hold:false,hard_excluded:i<2,image_url:'/static/item-badges/rare.png'}));renderGrid('sendStrip');setSendView('inventory',false);}""")
-        p.locator('#inventoryPane').wait_for(state='visible')
-        save(p,'owned-copies.png')
+        p.locator('.match-toolbar input').fill('ExampleCollector2')
+        p.wait_for_function("document.querySelector('[data-user-count]').innerText.includes('1 / 4')")
+        save(p,'filtered-matches.png')
+        assert case.starts == 0
         rows=[]
-        for i in range(12):
-            row=deepcopy(SAMPLES[(0,3,4,5)[i%4]])
+        for i in range(3):
+            row=deepcopy(SAMPLES[(0,2,5)[i]])
             row['contributionId']='example-review-'+str(i)
-            row['group_name']=['Crown upgrade','Custom proposal','Four for one','USD upgrade'][i%4]+' '+str(i+1)
+            row['group_name']=['Crystal upgrade','Split an amber crystal','USD upgrade'][i]
             rows.append(row)
         p.evaluate("rows=>{state.pricing.queueContributions=[];state.queue=[];state.pricing.resultContributions=rows;state.results=PricingState.visible(rows);show(3)}",rows)
         save(p,'review.png')
@@ -72,6 +112,8 @@ def trade_bot():
 if '--worker' in sys.argv:
     sys.path.insert(0,str(Path.cwd()))
     trade_bot()
+    manifest = {'capture_date':date.today().isoformat(), 'mode':'offline synthetic data','sha256':hashes}
+    (OUT/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf8')
 else:
     with tempfile.TemporaryDirectory(prefix='offline-ui-') as tmp:
         target=Path(tmp)/ROOT.name
