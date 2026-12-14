@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import importlib.util
 import re
 import unittest
@@ -30,9 +31,12 @@ class ItemBadgeAssetsTests(unittest.TestCase):
             ).getbbox(), None)
             self.assertNotEqual(rare.convert("RGB").tobytes(), ultra.convert("RGB").tobytes())
         readme = (ASSET_DIR / "README.md").read_text(encoding="utf-8")
-        for evidence in ("https://routility.io/", "2026-11-09", "permission",
-                         "SHA-256", "transformation", "personal project", "#f6c945"):
+        for evidence in ("MIT", "tools/draw_badges.py", "SHA-256", "original Limdex"):
             self.assertIn(evidence, readme)
+        for name in NAMES:
+            digest = hashlib.sha256((ASSET_DIR / f"{name}.png").read_bytes()).hexdigest()
+            self.assertIn(f"| `{name}.png` | `{digest}` |", readme)
+        self.assertNotIn("personal project", readme)
 
     def test_static_directory_is_packaged_by_existing_build_config(self):
         self.assertIn("scripts\\package_app.py", (ROOT / "build.bat").read_text(encoding="utf-8"))
@@ -40,7 +44,7 @@ class ItemBadgeAssetsTests(unittest.TestCase):
         self.assertIn("webui/static;webui/static", package)
         self.assertIn("--add-data", package)
 
-    def test_projected_preserves_routility_exclamation_cutouts(self):
+    def test_projected_preserves_transparent_exclamation_cutouts(self):
         with Image.open(ASSET_DIR / "projected.png") as image:
             alpha = image.getchannel("A")
             self.assertEqual(alpha.getpixel((32, 34)), 0)
