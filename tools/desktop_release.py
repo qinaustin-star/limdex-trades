@@ -1,5 +1,8 @@
 """Validate desktop payloads against the clean checkout and staged PyInstaller output."""
+import ast
 import json
+import os
+from pathlib import Path
 import platform
 import subprocess
 import sys
@@ -41,6 +44,19 @@ def finish():
     STAMP.write_text(json.dumps({"source": source, "payload": payload}), encoding="utf-8")
 
 
+def validate_origins():
+    """PyInstaller can pick up unrelated DLLs from PATH, even inside a venv."""
+    work = BUILD / ("startup-work/UnifiedApp" if TRADE else "work/RolimonsApp")
+    table, = ast.literal_eval((work / "COLLECT-00.toc").read_text(encoding="utf-8"))
+    approved = (ROOT, Path(sys.prefix), Path(sys.base_prefix), Path(os.environ["SystemRoot"]) / "System32")
+    for name, source, kind in table:
+        origin = Path(source).resolve()
+        if not any(origin.is_relative_to(root.resolve()) for root in approved):
+            raise RuntimeError(f"Unapproved {kind} source for {name}")
+        if any(x in name.lower() for x in ("opus.dll", "libopus-", ".jar", "win-arm64", "win-x86", ".x86.dll")):
+            raise RuntimeError(f"Unneeded library in Windows x64 package: {name}")
+
+
 def validate():
     from PyInstaller.archive.readers import CArchiveReader
     from importlib import metadata
@@ -48,6 +64,7 @@ def validate():
     if sys.version_info[:2] != (3, 12) or sys.platform != "win32" or platform.machine().lower() != "amd64":
         raise RuntimeError("Windows x64 with Python 3.12 is required")
     source = revision()
+    validate_origins()
     stamp = json.loads(STAMP.read_text(encoding="utf-8")) if STAMP.is_file() else {}
     if source != stamp.get("source"):
         raise RuntimeError("Source revision changed or was unverified. Rebuild first.")
@@ -79,8 +96,11 @@ def validate():
         if name.startswith("_internal/webui/") and sha256(file) != sha256(ROOT / name.removeprefix("_internal/")):
             raise RuntimeError(f"UI does not match source: {name}")
     archive = CArchiveReader(str(package / EXE)).open_embedded_archive("PYZ.pyz")
-    if any("rolimons_wrapper" in key.lower() for key in archive.toc):
+    if any("rolimons_wrapper" in key.lower() or key in {"rolimons", "core.rolimons"}
+           or key.startswith(("rolimons.", "core.rolimons.")) for key in archive.toc):
         raise RuntimeError("Unapproved wrapper in executable")
+    if TRADE and "core.catalog_prices" not in archive.toc:
+        raise RuntimeError("Missing catalog reader")
     compat = archive.extract("proxy_tools")
     if not compat or "Limdex's frozen-only" not in str(compat.co_consts[0]) or "Proxy" in compat.co_names:
         raise RuntimeError("Unverified module property binding in executable")

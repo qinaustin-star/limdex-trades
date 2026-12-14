@@ -27,7 +27,7 @@ def is_local(host):
         return False
 
 
-def guard(record):
+def guard(record, *, desktop=False):
     """Reject external addresses before DNS or connection, including UDP."""
     def deny(kind):
         record(kind)
@@ -53,6 +53,19 @@ def guard(record):
         def deny_native(*args, **kwargs):
             deny("native HTTP")
         http.Session.request = http.AsyncSession.request = http.request = deny_native
+
+    if desktop:
+        from urllib.parse import urlsplit
+        import requests
+        original_send = requests.Session.send
+
+        def send(session, request, **kwargs):
+            if not is_local(urlsplit(request.url).hostname):
+                record("provider request")
+                raise requests.ConnectionError("Provider disabled for offline checks")
+            return original_send(session, request, **kwargs)
+
+        requests.Session.send = send
 
     # Never inherit a user proxy or allow a native webview to resolve providers.
     for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):

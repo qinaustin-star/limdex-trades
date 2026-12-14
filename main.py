@@ -18,7 +18,7 @@ if _OFFLINE_CHECK:
 _LOCAL_ONLY = _OFFLINE_CHECK or (__name__ == "__main__" and os.environ.get("LIMDEX_LOOPBACK_ONLY") == "1")
 if _LOCAL_ONLY:
     from core import offline_check
-    offline_check.guard(lambda kind: print(f"Offline check blocked {kind}"))
+    offline_check.guard(lambda kind: print(f"Offline check blocked {kind}"), desktop=True)
 
 from webui.server import create_app
 
