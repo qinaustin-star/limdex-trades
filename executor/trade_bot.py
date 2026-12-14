@@ -1879,7 +1879,9 @@ class TradeBotService:
             self._review_required = bool(wait_for_review)
             self._prepared_guard = prepared_guard
             # let the client's stoppable sleeps bail out early on stop
-            self.client.stop_check = lambda: self._stop_event.is_set()
+            previous_stop_check = getattr(self.client, "stop_check", None)
+            run_stop_check = self._stop_event.is_set
+            self.client.stop_check = run_stop_check
             with self._cells_lock:
                 self._recipes = {}
                 self._cells = []
@@ -1917,6 +1919,11 @@ class TradeBotService:
                     if self._stop_event.is_set():
                         self._set_phase("done", "Stopped")
                     with self._start_lock:
+                        # The client also serves inventory/UI reads while idle.
+                        # Keep cancellation active until this worker exits,
+                        # then release only the callback owned by this run.
+                        if getattr(self.client, "stop_check", None) is run_stop_check:
+                            self.client.stop_check = previous_stop_check
                         self._status.update(running=False, preparing=False, awaiting_review=False)
                         self._review_required = False
                         self._prepared_guard = None
