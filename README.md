@@ -42,6 +42,9 @@ Download the ZIP and checksums from [Releases](https://github.com/qinaustin-star
 Extract everything and follow `README.txt`; keep `UnifiedApp.exe` beside
 `_internal`. To build locally, run `.\build.bat`.
 
+The optional [Credential Sync extension](extension/README.md) lets you choose
+which browser sessions to copy locally. Sync starts off.
+
 [Architecture](docs/architecture.md) · [Checks](https://github.com/qinaustin-star/trade-bot-ecosystem/actions)
 · [Commit history](https://github.com/qinaustin-star/trade-bot-ecosystem/commits/main/)
 · [Issues](https://github.com/qinaustin-star/trade-bot-ecosystem/issues)

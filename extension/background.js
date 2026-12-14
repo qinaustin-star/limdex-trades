@@ -1,128 +1,169 @@
-﻿// Unified App credential sync - MV3 service worker.
-// Hands session cookies to a registered Native Messaging host, which merges
-// them straight into the app's config.json. No polling, no HTTP push.
-// NEVER touches opt_secret / roblox_cloud_api_key.
+// Only explicitly enabled services with granted site access may be collected.
+importScripts('sync_settings.js');
+const {services, normalize, selected} = CredentialSync;
+const HOST_NAME = 'unified_cred_sync';
+let queue = Promise.resolve();
 
-const ROBLOX_COOKIE_URL = "https://www.roblox.com";
-const ROLIMONS_COOKIE_URL = "https://www.rolimons.com";
-const ROUTILITY_COOKIE_URL = "https://routility.io/api/ads/";
-const ADURITE_COOKIE_DOMAIN = "adurite.com";
-const AUTH_URL = "https://users.roblox.com/v1/users/authenticated";
-const HOST_NAME = "unified_cred_sync";
-
-function setBadge(ok, text) {
-  const color = ok ? "#2e7d52" : "#c0392b";
-  chrome.action.setBadgeBackgroundColor({ color });
-  chrome.action.setBadgeText({ text });
+async function settings() {
+  return normalize((await chrome.storage.local.get('syncSettings')).syncSettings);
 }
 
-function recordOutcome(ok, text, detail, title) {
-  const entry = { ok, text, detail: detail || "", time: new Date().toISOString() };
-  chrome.storage.local.set({ lastSync: entry });
-  chrome.action.setTitle({ title });
+async function outcome(ok, badge, detail, revision = '') {
+  // Preferences and status only: never store session values in extension storage.
+  const status = {ok, detail, revision, time: new Date().toISOString()};
+  await chrome.storage.local.set({lastSync: status});
+  await chrome.action.setBadgeText({text: badge});
+  await chrome.action.setBadgeBackgroundColor({color: ok ? '#28664c' : '#a23c37'});
+  await chrome.action.setTitle({title: `Credential Sync: ${detail}`});
+  return status;
 }
 
-async function collectCredentials() {
-  const cookie = await chrome.cookies.get({ url: ROBLOX_COOKIE_URL, name: ".ROBLOSECURITY" });
-  if (!cookie || !cookie.value) {
-    console.log("[sync] no .ROBLOSECURITY cookie - not logged in?");
-    return null;
-  }
-  let userId = null;
-  try {
-    const auth = await fetch(AUTH_URL, {
-      headers: { "Cookie": `.ROBLOSECURITY=${cookie.value}` },
-    });
-    if (auth.ok) {
-      userId = (await auth.json()).id;
-    } else {
-      console.log(`[sync] auth check failed: ${auth.status}`);
+async function refreshState() {
+  const current = await settings();
+  const enabled = selected(current);
+  await chrome.action.setBadgeText({text: enabled.length ? '' : 'OFF'});
+  await chrome.action.setBadgeBackgroundColor({color: '#59636e'});
+  await chrome.action.setTitle({title: enabled.length ? 'Credential Sync: Open preferences' : 'Credential Sync: Off — choose services to begin'});
+}
+
+function belongsTo(domain, base) {
+  const value = (domain || '').replace(/^\./, '');
+  return value === base || value.endsWith('.' + base);
+}
+
+async function collect(service) {
+  if (service === 'roblox') {
+    const cookie = await chrome.cookies.get({url: 'https://www.roblox.com', name: '.ROBLOSECURITY'});
+    if (!cookie?.value) return null;
+    const result = {roblox_cookie: cookie.value};
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    try {
+      // The browser attaches its own Roblox cookies; Cookie is a forbidden fetch header.
+      const response = await fetch('https://users.roblox.com/v1/users/authenticated', {
+        credentials: 'include', signal: controller.signal,
+      });
+      if (response.ok) result.user_id = (await response.json()).id;
+    } catch {
+      // A temporary identity lookup failure must not erase the app's saved user ID.
+    } finally {
+      clearTimeout(timeout);
     }
-  } catch (e) {
-    console.log(`[sync] auth check error: ${e}`);
+    return result;
   }
-  const roliData = await chrome.cookies.get({ url: ROLIMONS_COOKIE_URL, name: "_RoliData" });
-  const roliVerify = await chrome.cookies.get({ url: ROLIMONS_COOKIE_URL, name: "_RoliVerification" });
-  // Whole adurite.com jar (cf_clearance etc. rotate; host merges non-empty values).
-  let aduriteCookies = {};
-  try {
-    const jar = await chrome.cookies.getAll({ domain: ADURITE_COOKIE_DOMAIN });
-    for (const c of jar || []) {
-      if (c.value) aduriteCookies[c.name] = c.value;
+  if (service === 'rolimons') {
+    const result = {};
+    for (const [name, field] of [['_RoliData', 'roli_data'], ['_RoliVerification', 'roli_verification']]) {
+      const cookie = await chrome.cookies.get({url: 'https://www.rolimons.com', name});
+      if (cookie?.value) result[field] = cookie.value;
     }
-  } catch (e) {
-    console.log(`[sync] adurite cookie read failed: ${e}`);
+    return Object.keys(result).length ? result : null;
   }
-  let routilityCookies;
+  if (service === 'adurite') {
+    const jar = await chrome.cookies.getAll({domain: 'adurite.com'});
+    const cookies = Object.fromEntries(jar.filter(cookie => belongsTo(cookie.domain, 'adurite.com') && cookie.value)
+      .map(cookie => [cookie.name, cookie.value]));
+    return Object.keys(cookies).length ? {adurite_cookies: cookies} : null;
+  }
+  if (service === 'routility') {
+    const jar = await chrome.cookies.getAll({url: 'https://routility.io/api/ads/'});
+    const cookies = Object.fromEntries(jar.filter(cookie => cookie.httpOnly && cookie.secure &&
+      cookie.domain.replace(/^\./, '') === 'routility.io' && !/^(?:cf_|__cf)/.test(cookie.name) && cookie.value)
+      .map(cookie => [cookie.name, cookie.value]));
+    // Empty is intentional: a logout clears only the saved RoUtility session.
+    return {routility_cookies: cookies};
+  }
+  return null;
+}
+
+async function syncNow(reason, changedService = null) {
+  let revision = '';
+  const finish = (...args) => outcome(...args, revision);
   try {
-    const jar = await chrome.cookies.getAll({ url: ROUTILITY_COOKIE_URL });
-    routilityCookies = Object.fromEntries(jar
-      .filter(c => c.httpOnly && c.secure && c.domain.replace(/^\./, "") === "routility.io"
-        && !/^(?:cf_|__cf)/.test(c.name) && c.value)
-      .map(c => [c.name, c.value]));
+    const current = await settings();
+    revision = current.revision;
+    const enabled = selected(current);
+    if (!enabled.length) return finish(false, 'OFF', 'Sync is off. Choose services and save preferences.');
+    if (reason === 'automatic' && !current.automatic) return {ok: false, skipped: true};
+    const requested = changedService ? enabled.filter(key => key === changedService) : enabled;
+    if (!requested.length) return {ok: false, skipped: true};
+    const permitted = [];
+    for (const key of requested) {
+      if (await chrome.permissions.contains({origins: services[key].origins})) permitted.push(key);
+    }
+    if (permitted.length !== requested.length) {
+      return finish(false, '!', 'Site access is missing. Open preferences and save to grant it.');
+    }
+    const payload = {};
+    const captured = [];
+    const missing = [];
+    for (const key of permitted) {
+      const values = await collect(key);
+      if (values) {
+        Object.assign(payload, values);
+        captured.push(key);
+      } else missing.push(services[key].name);
+    }
+    // Consent/site access may change while cookie reads or identity lookup await.
+    const latest = await settings();
+    if (JSON.stringify(latest) !== JSON.stringify(current)) {
+      await refreshState();
+      return {ok: false, skipped: true};
+    }
+    for (const key of permitted) {
+      if (!await chrome.permissions.contains({origins: services[key].origins})) {
+        return finish(false, '!', 'Site access changed. No credentials were sent.');
+      }
+    }
+    if (!captured.length) return finish(false, '!', `No session found. Sign in to ${missing.join(', ')}.`);
+    payload.services = captured;
+    let reply;
+    try {
+      reply = await chrome.runtime.sendNativeMessage(HOST_NAME, payload);
+    } catch {
+      return finish(false, 'ERR', 'Local host unavailable. Follow the host setup steps.');
+    }
+    if (!reply?.ok) return finish(false, 'ERR', 'The local host rejected the update. Check the app setup.');
+    if (reply.partial) return finish(false, '!', 'Some app files could not be updated. Check the apps and retry.');
+    if (!reply.files) return finish(false, '!', 'No matching app files found. Open the related app once, then retry.');
+    const names = captured.map(key => services[key].name).join(', ');
+    return finish(true, 'OK', `Synced ${names}.${missing.length ? ` No session found for ${missing.join(', ')}.` : ''}`);
   } catch {
-    console.log("[sync] RoUtility cookie read failed");
-  }
-  return {
-    roblox_cookie: cookie.value,
-    user_id: userId,
-    roli_data: roliData ? roliData.value : "",
-    roli_verification: roliVerify ? roliVerify.value : "",
-    adurite_cookies: aduriteCookies,
-    routility_cookies: routilityCookies,
-  };
-}
-
-async function syncNow(reason) {
-  try {
-    const creds = await collectCredentials();
-    if (!creds) {
-      setBadge(false, "!");
-      recordOutcome(false, "!", "No .ROBLOSECURITY cookie - log into roblox.com in this browser.",
-        "Credential Sync: Sign in to Roblox");
-      return;
-    }
-    // sendNativeMessage starts the registered host per call and closes it after the reply.
-    const reply = await chrome.runtime.sendNativeMessage(HOST_NAME, creds);
-    if (reply && reply.ok) {
-      setBadge(true, "OK");
-      recordOutcome(true, "OK", `reason=${reason}; updated: ${(reply.updated || []).join(", ") || "nothing changed"}`,
-        reply.updated?.length ? "Credentials synced" : "Credentials up to date");
-      console.log(`[sync] pushed via native host (${reason}), updated: ${(reply.updated || []).join(", ") || "nothing changed"}`);
-    } else {
-      setBadge(false, "ERR");
-      recordOutcome(false, "ERR", "Sync failed: native host rejected the update.",
-        "Credential Sync: Host rejected update");
-      console.log(`[sync] host rejected sync (${reason}): ${JSON.stringify(reply)}`);
-    }
-  } catch (e) {
-    const diag = `err=${e} | extId=${chrome.runtime.id} | mv=${chrome.runtime.getManifest().version} | ${navigator.userAgent}`;
-    setBadge(false, "ERR");
-    recordOutcome(false, "ERR", "Sync failed: native host unreachable.",
-      "Credential Sync: Host unavailable");
-    console.log(`[sync] DIAG ${diag}`);
+    return finish(false, 'ERR', 'Sync could not complete. Check site access and local app setup.');
   }
 }
 
-chrome.runtime.onInstalled.addListener(() => syncNow("installed"));
-chrome.runtime.onStartup.addListener(() => syncNow("startup"));
-chrome.action.onClicked.addListener(() => syncNow("manual-click"));
-chrome.cookies.onChanged.addListener((change) => {
-  if (change.cookie.domain.replace(/^\./, "") === "routility.io" &&
-      change.cookie.httpOnly && change.cookie.secure &&
-      !/^(?:cf_|__cf)/.test(change.cookie.name) && change.cause !== "overwrite") {
-    return syncNow("routility-session-change");
+function enqueue(reason, service = null) {
+  queue = queue.catch(() => {}).then(() => syncNow(reason, service));
+  return queue;
+}
+
+chrome.runtime.onInstalled.addListener(async () => { await refreshState(); });
+chrome.runtime.onStartup.addListener(() => enqueue('automatic'));
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.syncSettings) return refreshState();
+});
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (sender.id !== chrome.runtime.id) return false;
+  if (message?.action === 'syncNow') {
+    enqueue('manual').then(sendResponse).catch(() => sendResponse({ok: false, detail: 'Sync could not complete.'}));
+    return true;
   }
-  // Logout/rotation fires a removal first; racing it would push the dead
-  // cookie over the good one, so removals are never synced.
-  if (change.removed) return;
-  const domain=(change.cookie.domain||"").replace(/^\./,"");
-  if (change.cookie.name === ".ROBLOSECURITY") return syncNow("cookie-change");
-  else if (["_RoliData","_RoliVerification"].includes(change.cookie.name) &&
-           (domain === "rolimons.com" || domain.endsWith(".rolimons.com"))) {
-    return syncNow("rolimons-cookie-change");
+  if (message?.action === 'settingsChanged') {
+    refreshState().then(() => sendResponse({ok: true})).catch(() => sendResponse({ok: false}));
+    return true;
   }
-  else if (change.cookie.domain && change.cookie.domain.endsWith(ADURITE_COOKIE_DOMAIN)) {
-    return syncNow("adurite-cookie-change");
-  }
+  return false;
+});
+chrome.cookies.onChanged.addListener(change => {
+  const cookie = change.cookie;
+  if (!cookie) return;
+  let service = null;
+  if (belongsTo(cookie.domain, 'routility.io') && cookie.httpOnly && cookie.secure &&
+      !/^(?:cf_|__cf)/.test(cookie.name) && change.cause !== 'overwrite') service = 'routility';
+  else if (change.removed) return;
+  else if (belongsTo(cookie.domain, 'roblox.com') && cookie.name === '.ROBLOSECURITY') service = 'roblox';
+  else if (belongsTo(cookie.domain, 'rolimons.com') && ['_RoliData', '_RoliVerification'].includes(cookie.name)) service = 'rolimons';
+  else if (belongsTo(cookie.domain, 'adurite.com')) service = 'adurite';
+  if (service) return enqueue('automatic', service);
 });

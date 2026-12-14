@@ -263,7 +263,7 @@ class ProtocolRoundTrip(unittest.TestCase):
             "native_host.rolimons_poster_paths = lambda: [];"
             "native_host.main()" % (_EXT_DIR, cfg)
         )
-        msg = json.dumps({"roblox_cookie": GOOD_COOKIE, "user_id": GOOD_ID}).encode()
+        msg = json.dumps({"services": ["roblox"], "roblox_cookie": GOOD_COOKIE, "user_id": GOOD_ID}).encode()
         frame = struct.pack("<I", len(msg)) + msg
         proc = subprocess.run([sys.executable, "-c", code], input=frame,
                               capture_output=True, env=env)

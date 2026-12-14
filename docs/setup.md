@@ -36,6 +36,8 @@ git clone https://github.com/qinaustin-star/rolimons-extension.git "Rolimons Ext
 To install the catalog export host, follow the extension README. The Trade
 Bot's credential-sync extension is a separate optional extension in its
 `extension/` directory; use that directory's installer and your own extension ID.
+It starts off. Open its popup, choose services, save preferences to grant site
+access, then use Sync now or explicitly enable automatic sync.
 
 ## Tests
 

@@ -1,17 +1,18 @@
 {
   "manifest_version": 3,
   "name": "Unified App Credential Sync",
-  "version": "1.0.6",
-  "description": "Syncs Roblox, Rolimons, RoUtility, and Adurite sessions to Unified Apps via its native host.",
+  "version": "1.1.0",
+  "description": "Optional local session sync. Choose services, grant site access, and control automatic syncing.",
   "permissions": ["cookies", "storage", "nativeMessaging"],
-  "host_permissions": [
-    "*://*.roblox.com/*",
-    "*://*.rolimons.com/*",
-    "*://*.adurite.com/*",
+  "optional_host_permissions": [
+    "https://*.roblox.com/*",
+    "https://*.rolimons.com/*",
+    "https://*.adurite.com/*",
     "https://routility.io/*"
   ],
   "background": {
     "service_worker": "background.js"
   },
-  "action": {}
+  "action": {"default_popup": "popup.html", "default_title": "Credential Sync: Set up"},
+  "options_ui": {"page": "popup.html", "open_in_tab": true}
 }

@@ -43,4 +43,6 @@ echo.
 echo Installed (all browser hives).
 echo   Manifest : %MANIFEST%
 echo Restart Chrome so it picks up the registration, then reload the extension.
+echo Open the extension popup, choose services and Save preferences.
+echo Sync stays off until you choose services. Use Sync now or enable automatic sync.
 pause

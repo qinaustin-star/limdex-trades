@@ -1,25 +1,40 @@
-﻿# Unified App Credential Sync (Chrome extension)
+# Credential Sync (Chrome extension)
 
-Install once:
+Optional session sync for the desktop apps. Every service starts **off**,
+including when upgrading from a version without preferences. The catalog-filter
+extension is separate.
 
-1. Open `chrome://extensions`
-2. Enable **Developer mode** (top right)
-3. Click **Load unpacked** and select this `extension\` folder
-4. Copy the extension ID shown on the extension card
-5. Run `install_host.bat` (double-click) and paste the ID when prompted -
-   this registers the native messaging host for your user account
-6. Restart Chrome so the registration is picked up
+## Set up
 
-That's it. On every real `.ROBLOSECURITY` change (and on browser start) the
-extension hands your cookie, resolved user id, and Rolimons `_RoliData` /
-`_RoliVerification` to a small local helper (`native_host.py`) which merges
-them straight into the app's `config.json`. No polling, no open app needed.
+1. Open each desktop app once to create its settings.
+2. In `chrome://extensions`, enable Developer mode, choose **Load unpacked**,
+   and select this `extension` folder.
+3. Copy its extension ID and run `install_host.bat` from the same folder.
+   The native helper requires Python 3.
+4. Open the extension popup. Select the services you want, then **Save preferences**.
+   Chrome asks for access to those sites only. Saving does not copy sessions.
+5. Select **Sync now**, or explicitly enable **Sync automatically** for browser
+   startup and session changes. Automatic sync also starts off.
 
-Badge: OK = pushed, ERR = host not reachable (run install_host.bat), ! = not
-logged in.
+| Service | Values copied | Local destination |
+| --- | --- | --- |
+| Roblox | `.ROBLOSECURITY` and signed-in account ID | Trade Bot and existing Rolimons App configs |
+| Rolimons | `_RoliData` and `_RoliVerification` | Trade Bot; verification also goes to Rolimons App |
+| RoUtility | Secure HttpOnly cookies for `routility.io`, excluding Cloudflare | Rolimons App's local session file |
+| Adurite | Cookies for `adurite.com` and its subdomains, including clearance | Existing Rolimons App configs |
 
-Note: the running Unified App re-reads its config constantly - freshly synced
-credentials apply without restarting it (unless a trade send is mid-run).
+The selected services work independently; Roblox sign-in is required only for
+Roblox sync. Roblox is contacted directly for its account ID. The local host
+writes selected values to unencrypted app files; no project server receives
+credentials. Chrome storage holds preferences and status, not session values.
+TOTP secrets and Cloud API keys are left unchanged.
 
-Note: the TOTP secret (`opt_secret`) and Cloud API key cannot be read from a
-browser - set those once in `data\config.json`; they essentially never change.
+Uncheck a service and save to stop future transfers and remove its site access.
+Previously saved app credentials remain until changed in the apps' Settings.
+A RoUtility logout clears its local session file when RoUtility automatic sync
+is enabled. Other missing/removed sessions do not overwrite good saved values.
+
+**OFF** means no services are enabled; **OK** means the local sync completed;
+**!** means sign-in/site access or app setup needs attention; **ERR** means the
+local sync failed. Open the popup for details. No desktop service is started
+and no trades, ads, or messages are sent by this extension.

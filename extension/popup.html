@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Credential Sync</title>
+  <link rel="stylesheet" href="popup.css">
+  <script src="sync_settings.js" defer></script>
+  <script src="popup.js" defer></script>
+</head>
+<body>
+<main>
+  <header><p class="eyebrow">Trading Ecosystem</p><h1>Credential Sync</h1>
+    <p>Copy selected browser sessions to the apps on this computer.</p></header>
+  <form id="preferences">
+    <fieldset>
+      <legend>Choose services</legend>
+      <label class="service"><input type="checkbox" id="roblox"><span><strong>Roblox</strong><small>Sign-in session and account ID. Both desktop apps.</small></span></label>
+      <label class="service"><input type="checkbox" id="rolimons"><span><strong>Rolimons</strong><small>Posting session values. Both desktop apps.</small></span></label>
+      <label class="service"><input type="checkbox" id="routility"><span><strong>RoUtility</strong><small>Secure sign-in cookies, excluding Cloudflare. Rolimons App.</small></span></label>
+      <label class="service"><input type="checkbox" id="adurite"><span><strong>Adurite</strong><small>Cookies including sign-in and clearance. Rolimons App.</small></span></label>
+    </fieldset>
+    <label class="automatic"><input type="checkbox" id="automatic"><span><strong>Sync automatically</strong><small>At browser startup and when an enabled service's session changes.</small></span></label>
+    <p class="note">All services start off. Saving asks Chrome for access to the selected sites. Use Sync now to copy sessions immediately.</p>
+    <div class="actions"><button type="submit" id="save">Save preferences</button><button type="button" id="sync" disabled>Sync now</button></div>
+  </form>
+  <section class="status" aria-label="Sync status"><p id="status" role="status" aria-live="polite">Loading preferences…</p><p id="last-sync" class="note"></p></section>
+  <details>
+    <summary>Connect the local apps</summary>
+    <ol><li>Open each desktop app once to create its settings.</li>
+      <li>Run <code>install_host.bat</code> from this extension folder. Enter this extension's ID from <code>chrome://extensions</code>.</li>
+      <li>Return here, choose services, save preferences, then select Sync now.</li></ol>
+    <p class="note">The local helper requires Python 3. This extension is separate from the catalog-filter extension.</p>
+  </details>
+  <details>
+    <summary>Where your sessions go</summary>
+    <p>Selected values are passed to a local helper and saved unencrypted in the desktop apps' local files. Roblox is also contacted to identify the signed-in account. No project server receives your credentials.</p>
+    <p>The extension saves only preferences and sync status in Chrome storage. TOTP secrets and Cloud API keys are left unchanged.</p>
+    <p>Turning a service off stops future transfers and removes this extension's site access. It leaves credentials already saved in the apps unchanged. Manage those in the apps' Settings.</p>
+  </details>
+</main>
+</body>
+</html>

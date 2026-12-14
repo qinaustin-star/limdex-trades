@@ -24,6 +24,34 @@ import sys
 
 HOST_DIR = os.path.dirname(os.path.abspath(__file__))
 UA_ROOT = os.path.dirname(HOST_DIR)
+SERVICE_FIELDS = {
+    "roblox": {"roblox_cookie", "user_id"},
+    "rolimons": {"roli_data", "roli_verification"},
+    "routility": {"routility_cookies"},
+    "adurite": {"adurite_cookies"},
+}
+
+
+def scoped_message(msg):
+    """New extension messages carry an explicit selection; old host clients remain compatible."""
+    if "services" not in msg:
+        return msg, None
+    chosen = msg["services"]
+    if not isinstance(chosen, list) or any(not isinstance(key, str) or key not in SERVICE_FIELDS for key in chosen):
+        raise ValueError("invalid service selection")
+    allowed = set().union(*(SERVICE_FIELDS[key] for key in chosen)) if chosen else set()
+    return {key: value for key, value in msg.items() if key in allowed}, set(chosen)
+
+
+def write_json(path, value):
+    tmp = "%s.host-%d.tmp" % (path, os.getpid())
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(value, fh, indent=2)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
 
 
 def config_paths():
@@ -172,13 +200,16 @@ def handle_message(raw):
         msg = json.loads(raw.decode("utf-8"))
         if not isinstance(msg, dict):
             raise ValueError("message must be a JSON object")
+        msg, chosen = scoped_message(msg)
     except (UnicodeDecodeError, ValueError) as exc:
         return {"ok": False, "error": "bad message: %s" % exc}
 
     errors = []
     updated = set()
     written = 0
-    for path in config_paths():
+    trade_bot_paths = config_paths() if chosen is None or chosen & {"roblox", "rolimons"} else []
+    poster_paths = rolimons_poster_paths() if chosen is None or chosen else []
+    for path in trade_bot_paths:
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             cfg = {}
@@ -191,14 +222,17 @@ def handle_message(raw):
             # One locked/corrupt target must not abort the remaining ones.
             errors.append("%s: %s" % (path, exc))
             continue
-        updated.update(merge_credentials(cfg, msg))
-        tmp = "%s.host-%d.tmp" % (path, os.getpid())
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(cfg, fh, indent=2)
-        os.replace(tmp, path)
-        written += 1
+        changes = merge_credentials(cfg, msg)
+        if changes:
+            try:
+                write_json(path, cfg)
+            except OSError as exc:
+                errors.append("%s: %s" % (path, exc))
+                continue
+            updated.update(changes)
+            written += 1
 
-    for path in rolimons_poster_paths():
+    for path in poster_paths:
         if not os.path.isfile(path):
             continue
         try:
@@ -209,12 +243,15 @@ def handle_message(raw):
         except (ValueError, OSError) as exc:
             errors.append("%s: %s" % (path, exc))
             continue
-        updated.update(merge_rolimons_poster(cfg, msg))
-        tmp = "%s.host-%d.tmp" % (path, os.getpid())
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(cfg, fh, indent=2)
-        os.replace(tmp, path)
-        written += 1
+        changes = merge_rolimons_poster(cfg, msg)
+        if changes:
+            try:
+                write_json(path, cfg)
+            except OSError as exc:
+                errors.append("%s: %s" % (path, exc))
+                continue
+            updated.update(changes)
+            written += 1
         jar = msg.get("routility_cookies")
         if isinstance(jar, dict) and len(jar) <= 20 and all(
             re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", name)
@@ -223,16 +260,17 @@ def handle_message(raw):
             for name, value in jar.items()
         ):
             session_path = os.path.join(os.path.dirname(path), "routility-session.json")
-            session_tmp = "%s.host-%d.tmp" % (session_path, os.getpid())
-            with open(session_tmp, "w", encoding="utf-8") as fh:
-                json.dump(jar, fh)
-            os.replace(session_tmp, session_path)
-            if jar:
-                updated.add("poster.routility_session")
+            try:
+                write_json(session_path, jar)
+            except OSError as exc:
+                errors.append("%s: %s" % (session_path, exc))
+                continue
+            written += 1
+            updated.add("poster.routility_session")
 
     if errors and not written:
         return {"ok": False, "error": errors[0]}
-    return {"ok": True, "updated": sorted(updated), "files": written}
+    return {"ok": True, "updated": sorted(updated), "files": written, "partial": bool(errors)}
 
 
 def read_message():
