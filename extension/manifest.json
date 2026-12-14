@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Trading Ecosystem Credential Sync",
+  "name": "Limdex Credential Sync",
   "version": "1.1.0",
   "description": "Optional local session sync. Choose services, grant site access, and control automatic syncing.",
   "permissions": ["cookies", "storage", "nativeMessaging"],

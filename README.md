@@ -1,13 +1,13 @@
-# Trade Bot Ecosystem
+# Limdex Trades
 
 [![Checks](https://img.shields.io/badge/Checks-GitHub_Actions-2088FF)](https://github.com/qinaustin-star/trade-bot-ecosystem/actions)
 ![Windows](https://img.shields.io/badge/platform-Windows-0078D6) ![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 Generate, review, prepare and send Roblox limited-item trade proposals from a Windows desktop app.
 
-[Download for Windows](https://github.com/qinaustin-star/trade-bot-ecosystem/releases/latest) · [Setup](docs/setup.md) · [Trading Ecosystem](https://github.com/qinaustin-star/trading-ecosystem)
+[Download for Windows](https://github.com/qinaustin-star/trade-bot-ecosystem/releases/latest) · [Setup](docs/setup.md) · [Limdex](https://github.com/qinaustin-star/trading-ecosystem)
 
-![Trade Bot Ecosystem](docs/screenshots/review.png)
+![Limdex Trades](docs/screenshots/review.png)
 
 *Example data. [More screenshots](docs/screenshots.md).*
 
@@ -50,7 +50,7 @@ which browser sessions to copy locally. Sync starts off.
 · [Commit history](https://github.com/qinaustin-star/trade-bot-ecosystem/commits/main/)
 · [Issues](https://github.com/qinaustin-star/trade-bot-ecosystem/issues)
 
-Part of [Trading Ecosystem](https://github.com/qinaustin-star/trading-ecosystem).
+Part of [Limdex](https://github.com/qinaustin-star/trading-ecosystem).
 
 [Attribution](docs/attribution.md) · [Security](SECURITY.md)
 · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)

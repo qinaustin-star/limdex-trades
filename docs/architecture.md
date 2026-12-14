@@ -15,4 +15,4 @@ in the folder package rather than unpacked on every launch.
 
 `extension/` is an optional credential-sync browser extension and native host.
 It differs from `qinaustin-star/rolimons-extension`, which filters the catalog
-and stages item exports into the Rolimons app.
+and stages item exports into Limdex Market.

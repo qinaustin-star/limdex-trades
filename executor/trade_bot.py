@@ -563,7 +563,7 @@ class TradeBotService:
                             "description": self._live_desc,
                             "color": self._live_color,
                             "fields": fields,
-                            "footer": {"text": "Roblox Trade Bot"}}]}
+                            "footer": {"text": "Limdex Trades"}}]}
 
     def live_webhook(self, title=None, desc=None, color=None, force=False):
         """One Discord message that edits itself as the run progresses.
@@ -1651,7 +1651,7 @@ class TradeBotService:
             self._set_phase("done", self._status.get("last_error") or "Setup stopped or incomplete")
             return
         if not self._review_required:
-            self.live_webhook("Trade Bot Started", "Initializing run…",
+            self.live_webhook("Limdex Trades started", "Initializing run…",
                              0x3498DB, force=True)
 
         # resolve item names for every required asset id (parity of auto_fetch_item_names)
@@ -1771,7 +1771,7 @@ class TradeBotService:
                 self._mark_remaining("stopped", "Stopped before sending")
                 return
             self._live_candidates = total_candidates
-            self.live_webhook("Trade Bot Running",
+            self.live_webhook("Limdex Trades running",
                               f"Found {total_candidates} users to process.",
                               0x3498DB, force=True)
 

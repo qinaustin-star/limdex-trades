@@ -1,4 +1,4 @@
-"""Unified App entry point.
+"""Limdex Trades entry point.
 
 Starts the Flask server on port 5000, then opens the pywebview window.
 """
@@ -211,9 +211,9 @@ def main():
         print(f"could not establish single-instance guard: {e}")
         return
     if _single_instance_handle is None:
-        message = "Trade Bot is already running."
+        message = "Limdex Trades is already running."
         try:
-            ctypes.windll.user32.MessageBoxW(0, message, "Trade Bot", 0x40)
+            ctypes.windll.user32.MessageBoxW(0, message, "Limdex Trades", 0x40)
         except Exception:
             print(message)
         return
@@ -222,17 +222,17 @@ def main():
         _run_app()
     except Exception:
         startup_failed = True
-        logging.exception("Trade Bot startup failed")
+        logging.exception("Limdex Trades startup failed")
     finally:
         release(_single_instance_handle)
         _single_instance_handle = None
     if startup_failed:
         try:
             ctypes.windll.user32.MessageBoxW(
-                0, "Trade Bot could not open. See app.log for details.",
-                "Trade Bot", 0x10)
+                0, "Limdex Trades could not open. See app.log for details.",
+                "Limdex Trades", 0x10)
         except Exception:
-            print("Trade Bot could not open. See app.log for details.")
+            print("Limdex Trades could not open. See app.log for details.")
 
 
 def _run_app():
@@ -255,7 +255,7 @@ def _run_app():
         import webview
         api = WindowApi()
         initial_width, initial_height = _initial_window_size()
-        window = webview.create_window("Trade Bot Ecosystem", f"http://127.0.0.1:{port}",
+        window = webview.create_window("Limdex Trades", f"http://127.0.0.1:{port}",
                                        width=initial_width, height=initial_height, resizable=True,
                                        frameless=True, easy_drag=False, min_size=(960, 600),
                                        shadow=False, background_color="#1a1a1c", js_api=api)

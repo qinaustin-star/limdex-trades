@@ -1,4 +1,4 @@
-# Credential Sync (Chrome extension)
+# Limdex Credential Sync (Chrome extension)
 
 Optional session sync for the desktop apps. Every service starts **off**,
 including when upgrading from a version without preferences. The catalog-filter
@@ -18,10 +18,10 @@ extension is separate.
 
 | Service | Values copied | Local destination |
 | --- | --- | --- |
-| Roblox | `.ROBLOSECURITY` and signed-in account ID | Trade Bot and existing Rolimons App configs |
-| Rolimons | `_RoliData` and `_RoliVerification` | Trade Bot; verification also goes to Rolimons App |
-| RoUtility | Secure HttpOnly cookies for `routility.io`, excluding Cloudflare | Rolimons App's local session file |
-| Adurite | Cookies for `adurite.com` and its subdomains, including clearance | Existing Rolimons App configs |
+| Roblox | `.ROBLOSECURITY` and signed-in account ID | Limdex Trades and existing Limdex Market configs |
+| Rolimons | `_RoliData` and `_RoliVerification` | Limdex Trades; verification also goes to Limdex Market |
+| RoUtility | Secure HttpOnly cookies for `routility.io`, excluding Cloudflare | Limdex Market's local session file |
+| Adurite | Cookies for `adurite.com` and its subdomains, including clearance | Existing Limdex Market configs |
 
 The selected services work independently; Roblox sign-in is required only for
 Roblox sync. Roblox is contacted directly for its account ID. The local host

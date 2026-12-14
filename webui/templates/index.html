@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Trade Bot Ecosystem</title>
+  <title>Limdex Trades</title>
   <link rel="icon" href="/static/ecosystem.svg">
   <link rel="stylesheet" href="{{ url_for('static', filename='palette.css') }}">
   <script>
@@ -672,7 +672,7 @@ tr.row-excluded td { opacity:.4; }
 <div id="startupCover" role="status" aria-label="Loading"><div class="startup-mark"><img src="/static/ecosystem.svg" alt=""><span class="startup-spinner" aria-hidden="true"></span></div></div>
 <script id="startupConfig" type="application/json">{{ startup_config|default({})|tojson }}</script>
 <header class="app-header">
-  <h1><img src="/static/ecosystem.svg" alt="" width="24" height="24" style="vertical-align:-6px;margin-right:8px" draggable="false">Trade Bot</h1>
+  <h1><img src="/static/ecosystem.svg" alt="" width="24" height="24" style="vertical-align:-6px;margin-right:8px" draggable="false">Limdex Trades</h1>
   <nav class="steps" id="steps" aria-label="Trade steps"></nav>
   <div class="header-actions">
   <button class="btn btn-ghost" onclick="openSaveModal()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg> Save</button>
