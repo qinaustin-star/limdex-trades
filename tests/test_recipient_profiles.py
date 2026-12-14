@@ -390,9 +390,28 @@ class ProfileTests(_StableTmpTestCase):
     def test_stop_during_rolling_window_does_not_dispatch(self):
         with mock.patch.object(profiles.time, "monotonic", return_value=100), \
                 mock.patch.object(profiles.requests.Session, "get") as get:
-            profiles._budget._starts.extend([99] * 38)
+            profiles._budget._completed.extend([99] * 38)
             self.assert_pauses([1])
             get.assert_not_called()
+
+    def test_slow_dispatch_cannot_release_its_reservation_early(self):
+        budget = profiles._budget
+        with mock.patch.object(profiles.time, "monotonic", return_value=100) as clock:
+            budget.acquire(lambda: None)
+            clock.return_value = 102  # dispatch occurred later than admission
+            budget.finish(response(headers={"X-RateLimit-Remaining": "800"}))
+            for _ in range(37):
+                budget.acquire(lambda: None)
+                budget.finish(None)
+            clock.return_value = 161
+            def pause(until):
+                self.assertEqual(until, 163)
+                raise profiles.MetricsError("waiting")
+            with self.assertRaisesRegex(profiles.MetricsError, "waiting"):
+                budget.acquire(lambda: None, pause)
+            clock.return_value = 163
+            budget.acquire(lambda: None, self.fail)
+            budget.finish(None)
 
     def test_wait_for_first_header_is_cancellable(self):
         stopping = threading.Event()

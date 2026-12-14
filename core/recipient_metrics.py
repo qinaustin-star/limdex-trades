@@ -85,7 +85,7 @@ class _ProfileBudget:
 
     def __init__(self):
         self._condition = threading.Condition()
-        self._starts = deque()
+        self._completed = deque()
         self._probe_after_limit = False
         self._active = 0
         self._left = None
@@ -98,19 +98,17 @@ class _ProfileBudget:
             while True:
                 check_running()
                 now = time.monotonic()
-                while self._starts and self._starts[0] + _WINDOW_SECONDS <= now:
-                    self._starts.popleft()
+                while self._completed and self._completed[0] + _WINDOW_SECONDS <= now:
+                    self._completed.popleft()
                 delay = rate.remaining(SCOPE)
-                if len(self._starts) >= _WINDOW_STARTS:
-                    delay = max(delay, self._starts[0] + _WINDOW_SECONDS - now)
+                if len(self._completed) + self._active >= _WINDOW_STARTS:
+                    delay = max(delay, self._completed[0] + _WINDOW_SECONDS - now)
                 if self._left == 0:
                     delay = max(delay, self._until - now)
                 if delay > 0:
                     if on_wait:
                         on_wait(now + delay)
-                    # Allow a few milliseconds between reserving a slot and
-                    # dispatching the HTTP request at the window boundary.
-                    self._condition.wait(min(delay + 0.01, 0.1))
+                    self._condition.wait(min(delay, 0.1))
                     continue
                 if now >= self._until or self._probe_after_limit:
                     # Drain old responses and use one real cache miss as the
@@ -125,7 +123,6 @@ class _ProfileBudget:
                 if self._active < (WORKERS if self._parallel else 1):
                     break
                 self._condition.wait(0.1)
-            self._starts.append(now)
             self._active += 1
             if self._left is not None:
                 self._left -= 1
@@ -133,6 +130,10 @@ class _ProfileBudget:
     def finish(self, response):
         with self._condition:
             self._active -= 1
+            # Hold each slot from reservation through 61 seconds after the
+            # attempt. A delayed worker cannot dispatch late and then free
+            # its slot too early, even when responses arrive out of order.
+            self._completed.append(time.monotonic())
             try:
                 if response is not None and response.status_code in (200, 404):
                     self._observe(rate.headers_of(response.headers))
