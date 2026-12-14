@@ -640,14 +640,17 @@ tr.row-excluded td { opacity:.4; }
 #settingsOverlay .recipient-metrics{min-width:0;margin:16px 0 0;border-color:var(--settings-line)}
 #settingsOverlay .recipient-metrics legend{font-weight:600;color:var(--text)}
 .recipient-metrics p,.metric-status{margin:6px 0;color:var(--muted);font-size:12px;line-height:1.5}
-.metric-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+.metric-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:4px 0 12px}
 .metric-grid label{font-size:12px;display:grid;gap:4px;min-width:0}
 .metric-grid input{min-width:0;width:100%;box-sizing:border-box}
-.metric-toggle,.metric-actions{display:flex;align-items:center;gap:8px}
-.metric-actions{flex-wrap:wrap}
-.metric-source{border-top:1px solid var(--settings-line);margin-top:12px;padding-top:12px}
-.metric-source code{font-size:12px;overflow-wrap:anywhere}
-@media(max-width:460px){.metric-grid{grid-template-columns:1fr}}
+.metric-toggle,.metric-actions,.metric-source{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.metric-toggle{cursor:pointer;width:fit-content}
+.metric-source{border-top:1px solid var(--settings-line);margin-top:12px;padding-top:10px;justify-content:space-between}
+.metric-actions .btn{font-size:12px;padding:6px 10px;color:var(--text)}
+.metric-help{border:1px solid var(--settings-line);border-radius:50%;background:transparent;color:var(--muted);width:26px;height:26px;cursor:pointer}
+.metric-help:is(:hover,:focus-visible,[aria-expanded="true"]){color:var(--text);border-color:var(--muted)}
+#metricGuide code{font-size:12px;overflow-wrap:anywhere}
+@media(max-width:720px){.metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
   #settingsOverlay .modal{max-height:calc(100dvh - 40px);min-height:0;box-sizing:border-box}
   #settingsOverlay .modal>h3,#settingsOverlay .modal-top,#settingsOverlay .settings-actions{flex:0 0 auto}

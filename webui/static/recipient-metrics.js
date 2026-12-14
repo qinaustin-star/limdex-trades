@@ -4,22 +4,23 @@ function mountRecipientMetrics(sender, filters) {
   panel.className = "recipient-metrics";
   panel.innerHTML = `
     <legend>Recipient filters</legend>
-    <p>Use your own CSV. Values and ad counts stay local and do not refresh automatically.</p>
     <div class="metric-grid"></div>
     <label class="metric-toggle">
       <input type="checkbox" data-path="filters.include_unknown_recipients" data-kind="bool">
-      Allow missing data, including users outside the CSV
+      Allow missing data
     </label>
-    <p>Limits include both endpoints. Leave a limit blank to turn it off. Save changes to apply limits.</p>
     <div class="metric-source">
-      <strong>Local recipient data</strong>
-      <div class="metric-status" role="status">Checking data...</div>
+      <div class="metric-status" role="status">Checking CSV…</div>
       <div class="metric-actions">
+        <button type="button" class="metric-help" aria-label="Recipient filter help" aria-expanded="false" aria-controls="metricGuide">?</button>
         <input type="file" accept=".csv,text/csv" aria-label="Recipient CSV" hidden>
         <button type="button" class="btn btn-ghost" data-import>Import CSV</button>
         <button type="button" class="btn btn-ghost" data-clear>Clear data</button>
       </div>
-      <p>Import and clear take effect immediately. UTF-8 CSV up to 2 MiB, 50,000 rows.</p>
+    </div>
+    <div id="metricGuide" hidden>
+      <p>Both limits count. Leave a field blank for no limit. Allow missing data includes unlisted users and skips unknown values.</p>
+      <p>Import and clear apply immediately. The local CSV stays unchanged until you replace it. Use UTF-8, up to 2 MiB and 50,000 rows.</p>
       <code>user_id,inventory_value,trade_ads<br>101,45000,12<br>102,72000,</code>
     </div>`;
   const grid = panel.querySelector(".metric-grid");
@@ -45,6 +46,12 @@ function mountRecipientMetrics(sender, filters) {
   const file = panel.querySelector('input[type="file"]');
   const choose = panel.querySelector("[data-import]");
   const clear = panel.querySelector("[data-clear]");
+  const help = panel.querySelector(".metric-help");
+  const guide = panel.querySelector("#metricGuide");
+  help.onclick = () => {
+    guide.hidden = !guide.hidden;
+    help.setAttribute("aria-expanded", String(!guide.hidden));
+  };
   let present = true;
   async function update(method, body) {
     choose.disabled = clear.disabled = true;
@@ -60,7 +67,7 @@ function mountRecipientMetrics(sender, filters) {
       present = result.count > 0;
       status.textContent = present
         ? `${result.count} users / ${result.inventory_value} values / ${result.trade_ads} ad counts`
-        : "No CSV loaded. Import data before running with limits.";
+        : "No CSV loaded";
     } catch {
       status.textContent = "Recipient data unavailable. Try again.";
     } finally {
