@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <title>Original prices</title>
-  <rect x="1" y="3" width="30" height="26" rx="5" fill="#536378"/>
-  <path d="M7 11h18M7 16h9M7 21h13" stroke="white" stroke-width="3"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <title>Native prices</title>
+  <style>path { stroke: #adb5c1 } @media (prefers-color-scheme: light) { path { stroke: #536378 } }</style>
+  <path d="M2 3h12M2 8h7M2 13h10" fill="none" stroke-width="2" stroke-linecap="round"/>
 </svg>
