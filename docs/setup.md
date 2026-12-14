@@ -87,14 +87,15 @@ Stop and prepare again to change the limits.
   `data/recipient_profiles_v1.json` for reuse for 30 minutes. Keep it
   private. Close the app and remove this file to force fresh lookups.
   Old CSV files are ignored.
-- The first uncached lookup checks the available quota. The app allows up
-  to eight concurrent requests after receiving an uncached counter.
-  Each attempt reserves a slot. Cached responses cannot refill the budget.
-  The app shares this budget across preparations until reset or app exit.
-- If a lookup is needed and the budget is exhausted, preparation stops
-  before sending. Wait for the displayed retry time, then prepare again.
-  Completed lookups remain cached. Service errors also stop preparation,
-  even with **Allow missing data** on.
+- The app starts at most 38 profile requests per rolling 61 seconds,
+  including retries. It shares this limit across preparations in the same
+  session and respects longer waits from Rolimon’s. After the first
+  uncached counter it can check up to eight profiles at once.
+- When the limit is reached, a countdown appears and checks resume
+  automatically. You can search existing matches or press **Stop**.
+  If Rolimon’s still rejects a lookup after two rate-limit retries, or a
+  lookup fails, preparation stops before sending. **Allow missing data**
+  does not override a service error.
 
 ## Tests
 

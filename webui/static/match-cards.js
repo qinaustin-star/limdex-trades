@@ -15,7 +15,7 @@
   const activity=toolbar.querySelector('.match-progress');
   function progress(snapshot){
     const stage=snapshot?.preparation||{};
-    const label=stage.stage==='owners'?'Owners':stage.stage==='profiles'?'Checking':'Matching';
+    const label=stage.stage==='owners'?'Owners':stage.stage==='profiles'?(snapshot.summary||'Checking'):'Matching';
     const counts=stage.total&&stage.stage!=='profiles'?' '+stage.completed+'/'+stage.total:'';
     activity.textContent=snapshot?.cached?'Cached':snapshot?.preparing?label+counts:'';
     activity.hidden=!activity.textContent;

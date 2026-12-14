@@ -1,4 +1,5 @@
 """Run-scoped recipient decisions from public Rolimon's player info."""
+from collections import deque
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import json
 import math
@@ -16,6 +17,11 @@ SCOPE = ("rolimons_playerinfo",)
 WORKERS = 8
 CACHE_SECONDS = 30 * 60
 _FALLBACK_SECONDS = 60
+# Successful responses can show a much larger quota than the separate
+# 40-request burst limit. Leave headroom for timing jitter at both ends.
+_WINDOW_SECONDS = 61
+_WINDOW_STARTS = 38
+_RATE_RETRIES = 2
 CACHE_NAME = "recipient_profiles_v1.json"
 MAX_INTEGER = (1 << 53) - 1
 FIELDS = ("inventory_value", "trade_ads")
@@ -27,6 +33,10 @@ _UNAVAILABLE = "Rolimon’s player data unavailable. Try preparing again later."
 
 class MetricsError(ValueError):
     """Safe for the UI. Do not include player IDs, raw responses or paths."""
+
+
+class _RateLimited(MetricsError):
+    """The server deferred this lookup. No recipient decision was made."""
 
 
 def validate(filters):
@@ -67,7 +77,7 @@ def _read_cache(path, now):
 def _cooldown_error():
     seconds = math.ceil(rate.remaining(SCOPE))
     retry = f" Retry in {seconds} seconds." if seconds else " Try preparing again later."
-    return MetricsError("Rolimon’s player lookup paused." + retry)
+    return _RateLimited("Rolimon’s player lookup paused." + retry)
 
 
 class _ProfileBudget:
@@ -75,32 +85,47 @@ class _ProfileBudget:
 
     def __init__(self):
         self._condition = threading.Condition()
+        self._starts = deque()
+        self._probe_after_limit = False
         self._active = 0
         self._left = None
         self._until = 0
         self._has_reset = False
         self._parallel = False
 
-    def acquire(self, check_running):
+    def acquire(self, check_running, on_wait=None):
         with self._condition:
             while True:
                 check_running()
-                if rate.remaining(SCOPE):
-                    raise _cooldown_error()
                 now = time.monotonic()
-                if now >= self._until:
-                    # Use the first actual cache miss to learn the new quota.
-                    # Don't spend eight slots or send a separate probe.
-                    if not self._active:
+                while self._starts and self._starts[0] + _WINDOW_SECONDS <= now:
+                    self._starts.popleft()
+                delay = rate.remaining(SCOPE)
+                if len(self._starts) >= _WINDOW_STARTS:
+                    delay = max(delay, self._starts[0] + _WINDOW_SECONDS - now)
+                if self._left == 0:
+                    delay = max(delay, self._until - now)
+                if delay > 0:
+                    if on_wait:
+                        on_wait(now + delay)
+                    # Allow a few milliseconds between reserving a slot and
+                    # dispatching the HTTP request at the window boundary.
+                    self._condition.wait(min(delay + 0.01, 0.1))
+                    continue
+                if now >= self._until or self._probe_after_limit:
+                    # Drain old responses and use one real cache miss as the
+                    # probe. A short 429 must not refill the longer quota.
+                    if self._active:
+                        self._condition.wait(0.1)
+                        continue
+                    if now >= self._until:
                         self._left = None
-                        self._has_reset = self._parallel = False
-                        break
-                elif self._left == 0:
-                    rate.defer(SCOPE, self._until - now)
-                    raise _cooldown_error()
-                elif self._active < (WORKERS if self._parallel else 1):
+                        self._has_reset = False
+                    self._parallel = self._probe_after_limit = False
+                if self._active < (WORKERS if self._parallel else 1):
                     break
                 self._condition.wait(0.1)
+            self._starts.append(now)
             self._active += 1
             if self._left is not None:
                 self._left -= 1
@@ -111,6 +136,8 @@ class _ProfileBudget:
             try:
                 if response is not None and response.status_code in (200, 404):
                     self._observe(rate.headers_of(response.headers))
+                elif response is not None and response.status_code == 429:
+                    self._probe_after_limit = True
             finally:
                 self._condition.notify_all()
 
@@ -154,13 +181,15 @@ def _parse(response):
     status = response.status_code
     headers = rate.headers_of(response.headers)
     delay, reason = rate.rate_delay("rolimons_web", status, headers, fallback_delay=_FALLBACK_SECONDS)
+    if reason == "challenge":
+        raise MetricsError(_UNAVAILABLE)
     if delay is None and headers.get("x-ratelimit-remaining", "").strip() == "0":
         delay = _FALLBACK_SECONDS
     if delay is not None:
         rate.defer(SCOPE, max(1, delay))
     if status == 429:
         raise _cooldown_error()
-    if reason == "challenge" or status not in (200, 404):
+    if status not in (200, 404):
         raise MetricsError(_UNAVAILABLE)
     try:
         doc = response.json()
@@ -207,6 +236,7 @@ class RecipientProfiles:
         self._requests = {}
         self._decisions = {}
         self._failure = None
+        self._waiting_until = 0
         self.fetched = 0
         self.saved = True
 
@@ -217,6 +247,16 @@ class RecipientProfiles:
     @property
     def cached(self):
         return self.checked - self.fetched if self._needs_data else 0
+
+    def _waiting(self, deadline):
+        # Called under the budget lock only for actual cache misses.
+        self._waiting_until = deadline
+
+    @property
+    def waiting_seconds(self):
+        if self._failure or self._stopped():
+            return 0
+        return max(0, math.ceil(self._waiting_until - time.monotonic()))
 
     def excluded(self, user_id):
         # Sending never performs I/O or admits an unchecked recipient.
@@ -248,18 +288,24 @@ class RecipientProfiles:
             session.headers["User-Agent"] = "TradingEcosystem/1.0"
             self._sessions.append(session)
         session = self._local.session
-        for attempt in range(2):
+        disconnects = rejections = 0
+        while True:
             session.cookies.clear()
             response = None
-            _budget.acquire(self.check_running)
+            _budget.acquire(self.check_running, self._waiting)
             try:
                 response = session.get(PLAYER_URL + uid, timeout=(2.5, 4), allow_redirects=False)
                 return _parse(response)
+            except _RateLimited:
+                # Rejoin the shared queue after a 429, keeping this ID pending.
+                if rejections >= _RATE_RETRIES:
+                    raise
+                rejections += 1
             except (requests.ConnectionError, requests.Timeout):
-                # A reused socket can close between groups. Retry a read once,
-                # never a provider rejection or rate-limited response.
-                if attempt:
+                # A reused socket can close between groups. Retry a read once.
+                if disconnects:
                     raise MetricsError(_UNAVAILABLE) from None
+                disconnects += 1
             except requests.RequestException:
                 raise MetricsError(_UNAVAILABLE) from None
             finally:

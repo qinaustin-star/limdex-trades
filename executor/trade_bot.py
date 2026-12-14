@@ -222,6 +222,10 @@ class TradeBotService:
             self._preparation = {"stage": stage, "completed": completed, "total": total,
                                  "item_id": str(item_id) if item_id is not None else None,
                                  "item_name": self._item_name(item_id) if item_id is not None else ""}
+            if stage == "profiles":
+                checked, delay = self._profiles.checked, self._profiles.waiting_seconds
+                self._preparation.update(checked=checked, retry_in=delay)
+                self._summary = f"{checked} checked" + (f" · resumes in {delay}s" if delay else "")
 
     # ---------- run report (feature 3) ----------
     def _build_report(self):
@@ -1226,7 +1230,6 @@ class TradeBotService:
                 else:
                     while not wait([job], timeout=0.1).done:
                         self._set_preparation("profiles", index, len(trade_types))
-                        self._set_phase("searching", f"{self._profiles.checked} recipients checked")
                     cands = job.result()
             else:
                 cands = job or {}

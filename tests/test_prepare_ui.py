@@ -109,8 +109,10 @@ class PrepareUiTests(unittest.TestCase):
         search = self.page.locator('.match-toolbar input')
         search.fill('crown traderone')
         data['preview'].append({'user_id': 2, 'username': 'TraderTwo', 'oldest_days': 4, 'trade_types': ['A']})
-        status.update(partial_count=2, preview_revision=2)
+        status.update(partial_count=2, preview_revision=2, summary='38 checked · resumes in 59s',
+                      preparation={'stage':'profiles', 'checked':38, 'retry_in':59})
         self.page.evaluate('pollSend()')
+        expect(self.page.locator('.match-progress')).to_have_text('38 checked · resumes in 59s')
         expect(search).to_be_focused()
         expect(search).to_have_value('crown traderone')
         expect(self.page.locator('[data-user-count]')).to_have_text('1 / 2')
@@ -124,6 +126,11 @@ class PrepareUiTests(unittest.TestCase):
         self.page.locator('#startBtn').click()
         self.page.get_by_role('dialog').get_by_role('button', name='Start send', exact=True).click()
         expect(self.page.locator('[data-status-time]')).to_have_text('1m 25s')
+        status.update(summary='38 checked · resumes in 58s')
+        status['preparation']['retry_in'] = 58
+        self.page.evaluate('pollSend()')
+        expect(self.page.locator('.match-progress')).to_have_text('38 checked · resumes in 58s')
+        expect(search).to_have_value('crown traderone')
         expect(self.page.locator('#startBtn')).to_be_disabled()
         self.assertEqual(approvals, [{'dry_run': False, 'preparation_id': 'current'}])
         data['partial'] = False
@@ -152,6 +159,9 @@ class PrepareUiTests(unittest.TestCase):
         self.page.evaluate("PreparationUI.render($('usersView'),{phase:'searching',preparation:{stage:'matching',completed:3,total:12}})")
         expect(self.page.locator('.preparation-steps [aria-current=step]')).to_have_text('3Matching')
         expect(self.page.get_by_role('progressbar',name='Matching users')).to_have_attribute('aria-valuenow','3')
+        self.page.evaluate("""PreparationUI.render($('usersView'),{phase:'searching',
+            summary:'38 checked · resumes in 59s',preparation:{stage:'profiles',checked:38,retry_in:59}})""")
+        expect(self.page.locator('.preparation-item')).to_have_text('38 checked · resumes in 59s')
 
     def test_prepare_never_starts_and_ready_enables_start_without_a_recap(self):
         self.ready()

@@ -177,6 +177,43 @@ class BackgroundMatchingTests(_StableTmpTestCase):
             self.bot.cancel_preparation()
             self.assertEqual(self.bot.preview_snapshot(), (None, False))
 
+    def test_early_start_during_quota_wait_preserves_matches_and_stop_cancels(self):
+        self.filters.update(min_trade_ads=2)
+        self.bot.cfg['delays']['start_time_delay_minutes'] = 1
+        state.save_trade_groups([group('A', **{'60': 1})])
+        self.seed(60, [owner(1), owner(2)])
+        self.profile_file.write_text(json.dumps({'1': [self.now, 1000, 3]}))
+        with mock.patch.object(metrics, 'SCOPE', ('test', self._tmp)), \
+             mock.patch.object(metrics, '_budget', metrics._ProfileBudget()), \
+             mock.patch.object(metrics.requests.Session, 'get') as get, \
+             mock.patch.object(self.bot, '_await_prepared_review') as review, \
+             mock.patch.object(self.bot, 'live_webhook') as webhook:
+            metrics.rate.defer(metrics.SCOPE, 40)
+            self.bot.start(wait_for_review=True)
+            try:
+                deadline = time.perf_counter() + 3
+                while not self.bot.status()['preparation'].get('retry_in') and time.perf_counter() < deadline:
+                    time.sleep(.01)
+                status = self.bot.status()
+                self.assertEqual(status['preparation']['checked'], 1)
+                self.assertIn('1 checked · resumes in', status['summary'])
+                self.assertEqual(status['partial_count'], 1)
+                self.bot.resume_prepared()
+                status = self.bot.status()
+                self.assertGreater(status['startup_remaining'], status['preparation']['retry_in'])
+                self.assertTrue(status['preparing'])
+                self.assertFalse(status['awaiting_review'])
+            finally:
+                self.bot.stop()
+                self.bot._thread.join(2)
+            self.assertFalse(self.bot.status()['running'])
+            self.assertEqual(self.bot.status()['summary'], 'Stopped')
+            self.assertEqual(self.bot.preview_snapshot(), (None, False))
+            self.assertEqual(self.bot.client.sent, [])
+            get.assert_not_called()
+            review.assert_not_called()
+            webhook.assert_not_called()
+
     def test_unfiltered_group_visible_while_later_item_loads_then_cleared_on_stop(self):
         state.save_trade_groups([group('A', **{'60': 1}), group('B', **{'61': 1})])
         entered, release = threading.Event(), threading.Event()

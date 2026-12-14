@@ -25,9 +25,33 @@ class ProfileTests(_StableTmpTestCase):
                             min_trade_ads=0, max_trade_ads=11)
         self.enterContext(mock.patch.object(profiles, "SCOPE", ("test", self._tmp)))
         self.enterContext(mock.patch.object(profiles, "_budget", profiles._ProfileBudget()))
+        self.stopping = threading.Event()
 
     def make(self):
-        return profiles.RecipientProfiles(self.filters, lambda: False)
+        return profiles.RecipientProfiles(self.filters, self.stopping.is_set)
+
+    def wait_for_pause(self, run, checked=0):
+        deadline = time.perf_counter() + 2
+        while (not run.waiting_seconds or run.checked < checked) and time.perf_counter() < deadline:
+            time.sleep(.005)
+        self.assertGreater(run.waiting_seconds, 0)
+        self.assertEqual(run.checked, checked)
+
+    def cancel_paused(self, run, pending, checked=0):
+        try:
+            self.wait_for_pause(run, checked)
+            self.assertFalse(pending.done())
+        finally:
+            self.stopping.set()
+        with self.assertRaisesRegex(profiles.MetricsError, "stopped"):
+            pending.result(timeout=1)
+        self.assertEqual(run.waiting_seconds, 0)
+
+    def assert_pauses(self, ids, checked=0):
+        with self.make() as run, ThreadPoolExecutor(1) as pool:
+            self.cancel_paused(run, pool.submit(run.select, ids), checked)
+        self.stopping.clear()
+        return run
 
     def test_anonymous_get_exact_contract_and_minimal_cache(self):
         with mock.patch.object(profiles.requests, "Session") as factory:
@@ -120,15 +144,69 @@ class ProfileTests(_StableTmpTestCase):
                 self.assertEqual(lookup.select([1, 3, 5, 30], limit=2), {"1", "3"})
                 self.assertEqual(request.call_count, 6)
 
-    def test_rate_limit_stops_new_requests_without_sleeping(self):
+    def test_rate_limit_wait_is_cancellable_and_shared_between_preparations(self):
         with mock.patch.object(profiles.requests.Session, "get",
                                return_value=response(429, {"Retry-After": "60"})) as request:
-            with self.assertRaises(profiles.MetricsError), self.make() as lookup:
-                lookup.select([12])
+            self.assert_pauses([12])
             self.assertGreater(profiles.rate.remaining(profiles.SCOPE), 55)
-            with self.assertRaises(profiles.MetricsError), self.make() as next_run:
-                next_run.select([13])
+            self.assert_pauses([13])
             self.assertEqual(request.call_count, 1)
+
+    def test_short_rejection_retries_same_profile_and_keeps_long_allowance(self):
+        origin = 1800000000
+        headers = {"Date": formatdate(origin, usegmt=True), "X-RateLimit-Limit": "900",
+                   "X-RateLimit-Remaining": "2", "X-RateLimit-Reset": str(origin + 600)}
+        rejection = {"X-RateLimit-Limit": "40", "Retry-After": "39", "X-RateLimit-Remaining": "0"}
+        with mock.patch.object(profiles.time, "monotonic", return_value=100) as clock, \
+                mock.patch.object(profiles.requests.Session, "get", side_effect=[
+                    response(headers=headers, success=True, value=45000, num_trade_ads=1),
+                    response(429, rejection),
+                    response(headers={"X-RateLimit-Remaining": "899"}, success=True, value=55000, num_trade_ads=2)
+                ]) as get, self.make() as run, ThreadPoolExecutor(1) as pool:
+            self.assertEqual(run.select([1]), {"1"})
+            pending = pool.submit(run.select, [2])
+            try:
+                self.wait_for_pause(run, 1)
+                self.assertEqual(run.waiting_seconds, 39)
+                self.assertEqual(get.call_count, 2)
+                self.assertTrue(run.excluded(2))
+                clock.return_value = 139
+                self.assertEqual(pending.result(timeout=2), {"2"})
+                self.assertEqual(run.waiting_seconds, 0)
+                self.assertEqual(get.call_args_list[1], get.call_args_list[2])
+                self.assertEqual(run.fetched, 2)
+                self.assertEqual(profiles._budget._left, 0)
+                self.assertEqual(profiles._budget._until, 700)
+            finally:
+                self.stopping.set()
+
+    def test_repeated_limits_are_bounded_and_respect_reset_and_fallback(self):
+        origin = 1800000000
+        reset = {"Date": formatdate(origin, usegmt=True), "X-RateLimit-Reset": str(origin + 5)}
+        starts = []
+        with mock.patch.object(profiles.time, "monotonic", return_value=100) as clock:
+            def reject(*args, **kwargs):
+                starts.append(clock.return_value)
+                return response(429, reset if len(starts) == 1 else {})
+            def advance(deadline):
+                clock.return_value = deadline
+            with mock.patch.object(profiles.requests.Session, "get", side_effect=reject), \
+                    self.make() as run, mock.patch.object(run, "_waiting", side_effect=advance):
+                with self.assertRaisesRegex(profiles.MetricsError, "Retry in"):
+                    run.select([1])
+                self.assertEqual(starts, [100, 105, 165])
+                self.assertEqual(run.checked, 0)
+                self.assertTrue(run.excluded(1))
+                self.assertFalse(self.cache.exists())
+
+    def test_challenge_is_never_retried_as_a_rate_limit(self):
+        with mock.patch.object(profiles.requests.Session, "get",
+                               return_value=response(429, {"cf-mitigated": "challenge"})) as get, \
+                self.make() as run:
+            with self.assertRaisesRegex(profiles.MetricsError, "unavailable"):
+                run.select([1])
+            self.assertEqual(get.call_count, 1)
+            self.assertEqual(profiles.rate.remaining(profiles.SCOPE), 0)
 
     def test_last_permitted_response_is_still_usable_while_cooling_down(self):
         now = int(time.time())
@@ -184,8 +262,7 @@ class ProfileTests(_StableTmpTestCase):
                 finally:
                     release.set()
                 self.assertEqual(pending.result(timeout=4), {"1", "2", "3"})
-            with self.assertRaisesRegex(profiles.MetricsError, "Retry in"), self.make() as next_run:
-                next_run.select([4])
+            self.assert_pauses([4])
             with self.make() as cached:
                 self.assertEqual(cached.select([1, 2, 3]), {"1", "2", "3"})
             self.assertEqual(get.call_count, 3)
@@ -194,8 +271,7 @@ class ProfileTests(_StableTmpTestCase):
         replies = [response(headers={"X-RateLimit-Remaining": str(left)}, success=True,
                             value=45000, num_trade_ads=1) for left in [2, 899, 899]]
         with mock.patch.object(profiles.requests.Session, "get", side_effect=replies) as get:
-            with self.assertRaisesRegex(profiles.MetricsError, "Retry in"), self.make() as run:
-                run.select(range(1, 150))
+            run = self.assert_pauses(range(1, 150), checked=3)
             self.assertEqual(get.call_count, 3)
             self.assertTrue(run.excluded(1))
             self.assertEqual(len(json.loads(self.cache.read_text())), 3)
@@ -223,8 +299,7 @@ class ProfileTests(_StableTmpTestCase):
                 self.assertEqual(get.call_count, 3)
             finally:
                 release.set()
-            with self.assertRaisesRegex(profiles.MetricsError, "Retry in"):
-                pending.result(timeout=4)
+            self.cancel_paused(run, pending, checked=3)
             self.assertEqual(get.call_count, 3)
 
     def test_lower_counts_apply_immediately_and_cached_counts_never_refill(self):
@@ -238,8 +313,7 @@ class ProfileTests(_StableTmpTestCase):
             for uid in (1, 2, 3):
                 with self.make() as run:
                     self.assertEqual(run.select([uid]), {str(uid)})
-            with self.assertRaises(profiles.MetricsError), self.make() as run:
-                run.select([4])
+            self.assert_pauses([4])
             self.assertEqual(get.call_count, 3)
 
     def test_reset_uses_server_clock_and_age_without_assuming_a_window_length(self):
@@ -256,12 +330,16 @@ class ProfileTests(_StableTmpTestCase):
             with self.make() as run:
                 self.assertEqual(run.select([1, 2]), {"1", "2"})
             now[0] += 93
-            with self.assertRaises(profiles.MetricsError), self.make() as run:
-                run.select([3])
-            self.assertEqual(profiles.rate.remaining(profiles.SCOPE), 1)
-            now[0] += 1
-            with self.make() as run:
-                self.assertEqual(run.select([3]), {"3"})
+            with self.make() as run, ThreadPoolExecutor(1) as pool:
+                pending = pool.submit(run.select, [3])
+                try:
+                    self.wait_for_pause(run)
+                    self.assertEqual(run.waiting_seconds, 1)
+                    self.assertEqual(get.call_count, 2)
+                    now[0] += 1
+                    self.assertEqual(pending.result(timeout=2), {"3"})
+                finally:
+                    self.stopping.set()
             self.assertEqual(get.call_count, 3)
 
     def test_retry_spends_a_slot_and_invalid_hints_cannot_replenish_it(self):
@@ -274,9 +352,47 @@ class ProfileTests(_StableTmpTestCase):
             with self.make() as run:
                 self.assertEqual(run.select([1]), {"1"})
                 self.assertEqual(run.select([2]), {"2"})
-            with self.assertRaises(profiles.MetricsError), self.make() as run:
-                run.select([3])
+            self.assert_pauses([3])
             self.assertEqual(get.call_count, 3)
+
+    def test_rolling_limit_across_groups_retries_and_preparations(self):
+        starts = []
+        def serve(*args, **kwargs):
+            starts.append(clock.return_value)
+            if len(starts) == 1:
+                raise profiles.requests.Timeout()
+            return response(headers={"X-RateLimit-Remaining": "800"}, success=True,
+                            value=45000, num_trade_ads=1)
+        with mock.patch.object(profiles.time, "monotonic", return_value=100) as clock, \
+                mock.patch.object(profiles.requests.Session, "get", side_effect=serve):
+            with self.make() as first:
+                self.assertEqual(len(first.select(range(1, 10))), 9)
+            clock.return_value = 110
+            with self.make() as run, ThreadPoolExecutor(2) as pool:
+                groups = [pool.submit(run.select, ids) for ids in (range(10, 35), range(30, 50))]
+                try:
+                    self.wait_for_pause(run, checked=28)
+                    self.assertEqual(starts, [100] * 10 + [110] * 28)
+                    self.assertEqual(run.waiting_seconds, 51)
+                    self.assertEqual(run.select([1]), {"1"})  # cache hit while waiting
+                    clock.return_value = 161
+                    self.wait_for_pause(run, checked=39)
+                    self.assertEqual(run.waiting_seconds, 10)
+                    self.assertEqual(starts.count(161), 10)
+                    clock.return_value = 171
+                    self.assertEqual([len(job.result(timeout=2)) for job in groups], [25, 20])
+                    self.assertEqual(starts.count(171), 2)
+                    self.assertEqual(run.waiting_seconds, 0)
+                    self.assertEqual((run.fetched, run.cached), (40, 1))
+                finally:
+                    self.stopping.set()
+
+    def test_stop_during_rolling_window_does_not_dispatch(self):
+        with mock.patch.object(profiles.time, "monotonic", return_value=100), \
+                mock.patch.object(profiles.requests.Session, "get") as get:
+            profiles._budget._starts.extend([99] * 38)
+            self.assert_pauses([1])
+            get.assert_not_called()
 
     def test_wait_for_first_header_is_cancellable(self):
         stopping = threading.Event()
