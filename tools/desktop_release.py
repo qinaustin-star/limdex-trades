@@ -53,7 +53,7 @@ def validate_origins():
         origin = Path(source).resolve()
         if not any(origin.is_relative_to(root.resolve()) for root in approved):
             raise RuntimeError(f"Unapproved {kind} source for {name}")
-        if any(x in name.lower() for x in ("opus.dll", "libopus-", ".jar", "win-arm64", "win-x86", ".x86.dll")):
+        if any(x in name.lower() for x in ("opus.dll", "libopus-", ".jar", ".x86.dll")):
             raise RuntimeError(f"Unneeded library in Windows x64 package: {name}")
 
 
@@ -71,6 +71,10 @@ def validate():
     package = ROOT / "dist"
     payload = stamp["payload"]
     expected = inventory(STAGED)
+    for architecture in ("win-arm64", "win-x64", "win-x86"):
+        loader = f"_internal/webview/lib/runtimes/{architecture}/native/WebView2Loader.dll"
+        if loader not in expected:
+            raise RuntimeError(f"Missing required WebView2 runtime directory: {architecture}")
     if expected != set(payload):
         raise RuntimeError("Staged build contents changed after installation")
     installed = inventory(package)
