@@ -1,4 +1,4 @@
-"""Draw the original Limdex glyphs with Pillow, without fonts or network data.
+"""Draw alternate Limdex glyphs in build/limdex-artwork, leaving the UI intact.
 
 Run from either desktop checkout with its pinned build environment.
 Coordinates refer to a 64-unit square. The transparent safe margin keeps
@@ -8,8 +8,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-WEB = Path(__file__).resolve().parents[1] / "webui"
-STATIC = WEB / "static"
+OUTPUT = Path(__file__).resolve().parents[1] / "build" / "limdex-artwork" / "webui"
 INK = "#14233b"
 
 
@@ -63,12 +62,14 @@ def glyph(name, size=64):
     return image.resize((size, size), Image.Resampling.BOX)
 
 
-def main():
+def main(web=OUTPUT):
+    static = web / "static"
+    (static / "item-badges").mkdir(parents=True, exist_ok=True)
     for name in ("projected", "hyped", "hoarded", "rare", "ultra-rare", "hold", "robux"):
-        glyph(name).save(STATIC / "item-badges" / f"{name}.png")
-    for target in (WEB, STATIC):
+        glyph(name).save(static / "item-badges" / f"{name}.png")
+    for target in (web, static):
         glyph("robux", 128).save(target / "robux_icon.png")
-    glyph("projected", 128).save(WEB / "projected_icon.png")
+    glyph("projected", 128).save(web / "projected_icon.png")
 
 
 if __name__ == "__main__":
