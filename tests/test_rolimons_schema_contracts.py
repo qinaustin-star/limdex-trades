@@ -1,7 +1,5 @@
 """Offline, source-specific Rolimons contracts. No real client initialization."""
-import asyncio
 import copy
-from contextlib import ExitStack
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,26 +10,10 @@ from core.roblox_api import RobloxClient
 from core import trade_card, discord_bot
 from executor.trade_bot import TradeBotService
 from finders.upgrade_finder import build_rolimons_pool
-import rolimons
+from core.catalog_prices import parse_catalog_best_prices
 from webui import server
 
 SAMPLES = json.loads((Path(__file__).parent / "fixtures" / "rolimons_schema_samples.json").read_text(encoding="utf-8"))
-
-
-class PageResponse:
-    status = 200
-
-    def __init__(self, variables):
-        self.html = "<script>" + "".join("var " + name + "=" + json.dumps(value) + ";" for name, value in variables.items()) + "</script>"
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *args):
-        return False
-
-    async def text(self):
-        return self.html
 
 
 class RolimonsSchemaContracts(unittest.TestCase):
@@ -70,31 +52,13 @@ class RolimonsSchemaContracts(unittest.TestCase):
                 self.raw["api_v3"]["assets"]["139578207"][7] = flag
                 self.assertFalse(build_rolimons_pool(self.raw["api_v3"])[139578207]["is_projected"])
 
-    def test_catalog_page_adapter_uses_nineteen_and_twenty_one(self):
-        session = SimpleNamespace(get=lambda url: PageResponse({"item_details": self.raw["catalog_page"]}))
-        rows = asyncio.run(rolimons.generic_item_info(session=session))
-        projected = rows["1:139578207"]
-        self.assertEqual((projected.item_name, projected.rap, projected.value, projected.projected),
-                         ("Tri-Laser 333", 38374, None, 1))
-        valued = rows["1:1029025"]
-        self.assertEqual((valued.acronym, valued.value, valued.demand, valued.trend, valued.projected),
-                         ("CF", 450000, 4, 2, None))
-        self.assertEqual(rows["1:1031429"].rare, 1)
-        self.assertEqual(rows["2:939596"].asset_type_id, "bundle:4")
-        self.assertEqual(projected.thumbnail_url_lg, self.raw["catalog_page"]["1:139578207"][23])
-
-    def test_item_page_named_object_is_accepted_without_losing_classification(self):
-        # Only the public scalar item object is under test. Historical/player
-        # collections are deliberately excluded from fixtures and mocked here.
-        variables = {"item_details_data": self.raw["item_page"], "value_changes": []}
-        for name in ("history_data", "sales_data", "ownership_data", "hoards_data", "bc_copies_data", "all_copies_data"):
-            variables[name] = {}
-        session = SimpleNamespace(get=lambda url: PageResponse(variables))
-        with ExitStack() as stack:
-            for method in ("history_data", "sales_data", "ownership_data", "hoards_data", "bc_copies_data", "all_copies_data", "value_changes"):
-                stack.enter_context(mock.patch.object(rolimons.helpers.Parse.Item, method, return_value=[]))
-            row = asyncio.run(rolimons.item_info("139578207", session=session))
-        self.assertEqual((row.item_name, row.rap, row.value, row.projected), ("Tri-Laser 333", 38374, None, 1))
+    def test_catalog_page_reader_matches_public_best_price_positions(self):
+        html = '<script>var item_details = ' + json.dumps(self.raw['catalog_page']) + ';</script>'
+        prices = parse_catalog_best_prices(html)
+        expected = {int(key.split(':')[-1]): data[5] for key, data in self.raw['catalog_page'].items()
+                    if type(data[5]) is int and data[5] > 0}
+        self.assertEqual(prices, expected)
+        self.assertIn(939596, prices)
 
     def test_thumbnail_adapter_keeps_asset_and_bundle_routes_distinct(self):
         client = RobloxClient.__new__(RobloxClient)

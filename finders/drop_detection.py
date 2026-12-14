@@ -7,21 +7,22 @@ is retired by this port).
 Detects items that are likely about to drop in value by comparing their RAP
 and best_price against the previous value tier from Values.txt.
 
-Differences from source (structural only, zero behavior change):
-- No sys.path hack: `from rolimons import ...` resolves through the
-  core/__init__.py shim to the vendored core\rolimons copy.
+The public catalog-price reader is implemented in core.catalog_prices.
+Filtering rules retain their existing behavior.
+
+Storage:
 - Values.txt lives in the app data dir (seeded verbatim from the original
   drop_detection folder on first use) instead of beside this module.
 - dropped_items log lands in the data dir too.
 """
 
-import asyncio
 import os
 import shutil
 import time
 from typing import Dict, List, Optional, Set, Tuple
 
 from core.config import data_dir
+from core.catalog_prices import fetch_catalog_best_prices
 
 # webui injects dual_log so finder output reaches the UI log too (not just
 # app.log); bare `log(...)` calls below resolve here at call time.
@@ -254,26 +255,8 @@ def is_drop_candidate(
 
 
 # ---------------------------------------------------------------------------
-# Wrapper: Fetch Best Prices
+# Public Catalog Best Prices
 # ---------------------------------------------------------------------------
-
-async def _fetch_best_prices_async() -> Dict[int, int]:
-    """Internal async function to call the rolimons wrapper."""
-    from rolimons import generic_item_info  # type: ignore  # vendored core copy
-    all_items = await generic_item_info()
-    result = {}
-    for item_id_raw, item in all_items.items():
-        try:
-            if ":" in item_id_raw:
-                item_id = int(item_id_raw.split(":", 1)[1])
-            else:
-                item_id = int(item_id_raw)
-            bp = item.best_price
-            if bp is not None and bp > 0:
-                result[item_id] = int(bp)
-        except (ValueError, AttributeError):
-            continue
-    return result
 
 
 # Session-lifetime cache: fetched once per process, gone when it closes.
@@ -283,9 +266,7 @@ _best_prices_ts: float = 0.0
 
 def fetch_best_prices() -> Optional[Dict[int, int]]:
     """
-    Synchronous wrapper around the async rolimons generic_item_info() call.
-    asyncio.run creates a fresh loop per call-site thread - never share a
-    loop across threads (Flask request threads each get their own).
+    Fetch catalog best prices using the application-owned synchronous reader.
     Cached for the lifetime of the process (combo popups re-fire this per
     generation; best prices are raw market data and don't need refreshing).
     Returns dict of {item_id: best_price} or None on failure.
@@ -296,9 +277,9 @@ def fetch_best_prices() -> Optional[Dict[int, int]]:
               f"(age {int(time.time() - _best_prices_ts)}s)")
         return _best_prices_cache
     try:
-        result = asyncio.run(_fetch_best_prices_async())
+        result = fetch_catalog_best_prices()
     except Exception as e:
-        log(f"[Drop Detection] ERROR: Failed to fetch best prices from Rolimons wrapper: {e}")
+        log(f"[Drop Detection] ERROR: Failed to fetch best prices from Rolimons catalog: {e}")
         return None
     _best_prices_cache = result
     _best_prices_ts = time.time()
@@ -389,8 +370,8 @@ def apply_drop_detection(
 
     log(f"[Drop Detection] Loaded {len(value_tiers)} value tiers from Values.txt.")
 
-    # ---- Fetch best prices from wrapper ----
-    log("[Drop Detection] Fetching best prices from Rolimons wrapper...")
+    # ---- Fetch best prices from the public catalog ----
+    log("[Drop Detection] Fetching best prices from Rolimons catalog...")
     best_prices = fetch_best_prices()
     if best_prices is None:
         log("[Drop Detection] Could not fetch best prices. Skipping drop detection.")

@@ -532,7 +532,7 @@ class TestGenerationMetadata(StableTmpTestCase):
         c2 = self.FakeClient(details, [], ts=222.0)
         inner = mock.Mock(return_value={i: 999999 for i in _pool()})
         g1, g2 = {}, {}
-        with mock.patch.object(dd_mod, "_fetch_best_prices_async",
+        with mock.patch.object(dd_mod, "fetch_catalog_best_prices",
                                side_effect=inner):
             uf.generate_upgrades(c1, self._enabled_dd_cfg(), 7, generation=g1)
             uf.generate_upgrades(c2, self._enabled_dd_cfg(), 7, generation=g2)

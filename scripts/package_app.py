@@ -16,7 +16,6 @@ for resource in ('webui/templates;webui/templates','webui/static;webui/static',
                  'webui/robux_icon.png;webui','webui/projected_icon.png;webui'):
     source,destination=resource.split(';')
     args.extend(['--add-data',str(root/source)+';'+destination])
-args.extend(['--paths','core','--collect-all','rolimons'])
 for module in ('torch','torchvision','cv2','onnxruntime','pandas','scipy','transformers',
                'imageio','imageio_ffmpeg','duckdb','openpyxl','matplotlib'):
     args.extend(['--exclude-module',module])

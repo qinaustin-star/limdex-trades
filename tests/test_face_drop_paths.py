@@ -1,41 +1,23 @@
 import unittest
 import tempfile
-from types import SimpleNamespace
+import json
+from core import catalog_prices
 from unittest import mock
 
 from finders import drop_detection as dd
 
 
 class FaceDropPathTests(unittest.TestCase):
-    def test_actual_vendored_parser_feeds_canonical_ids_to_detector(self):
-        class Response:
-            status = 200
-
-            async def text(self):
-                row = ["Fixture face", 1, 400, 10000, -1, 400, 0, 1, 0, 1,
-                       0, 10, 0, 0, 0, "FACE", 10000, 2, 1, 0, 0, 0, 0, ""]
-                import json
-                payload = {"1:102617707": row, "2:504989506044": row}
-                return "<script>var item_details = " + json.dumps(payload) + ";</script>"
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *args):
-                return False
-
-        class Session:
-            def get(self, _url):
-                return Response()
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *args):
-                return False
-
-        with mock.patch("rolimons.aiohttp.ClientSession", side_effect=Session):
-            prices = dd.asyncio.run(dd._fetch_best_prices_async())
+    def test_public_catalog_reader_feeds_canonical_ids_to_detector(self):
+        row = ['Fixture face', 1, 400, 10000, -1, 400]
+        response = mock.Mock()
+        response.text = '<script>var item_details = ' + json.dumps({
+            '1:102617707': row, '2:504989506044': row}) + ';</script>'
+        session = mock.MagicMock()
+        session.__enter__.return_value = session
+        session.get.return_value = response
+        with mock.patch.object(catalog_prices.requests, 'Session', return_value=session):
+            prices = catalog_prices.fetch_catalog_best_prices()
         self.assertEqual(prices, {102617707: 400, 504989506044: 400})
         items = {item_id: {
             "name": "Fixture face", "value": 10000, "rap": 400,
@@ -56,14 +38,11 @@ class FaceDropPathTests(unittest.TestCase):
         self.assertEqual(status["checked_count"], 2)
 
     def test_asset_and_bundle_keys_reach_detector_as_canonical_ids(self):
-        async def catalog():
-            return {
-                "1:102617707": SimpleNamespace(best_price=400),
-                "2:504989506044": SimpleNamespace(best_price=400),
-            }
-
-        with mock.patch("rolimons.generic_item_info", side_effect=catalog):
-            prices = dd.asyncio.run(dd._fetch_best_prices_async())
+        html = '<script>var item_details = ' + json.dumps({
+            '1:102617707': ['Face', 1, 0, 0, 0, 400],
+            '2:504989506044': ['Face bundle', 1, 0, 0, 0, 400],
+        }) + ';</script>'
+        prices = catalog_prices.parse_catalog_best_prices(html)
         self.assertEqual(prices, {102617707: 400, 504989506044: 400})
         items = {item_id: {
             "name": "Fixture face", "value": 10000, "rap": 400,

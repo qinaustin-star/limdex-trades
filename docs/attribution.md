@@ -9,9 +9,9 @@ respective owners. Component licenses do not relicense those assets.
 No affiliation with or endorsement by
 Roblox, Rolimons, RoUtility, Adurite or Discord is implied.
 
-`core/rolimons/` includes code adapted from
-[efenatuyo/rolimons-wrapper](https://github.com/efenatuyo/rolimons-wrapper),
-with local changes. File comparisons against upstream commit
-`88fa07a309a5620b084406b016aab2a5b1a84170` establish the source match.
-No upstream license or redistribution permission was found. The project's MIT
-notice does not grant rights to that code; permission remains unresolved.
+Earlier commits contain code adapted from
+[efenatuyo/rolimons-wrapper](https://github.com/efenatuyo/rolimons-wrapper).
+The current application replaces that dependency with its own catalog-price
+reader and does not include the wrapper in its package. Upstream permission
+for the historical copies remains unresolved; the project's MIT notice does
+not grant rights to those copies.

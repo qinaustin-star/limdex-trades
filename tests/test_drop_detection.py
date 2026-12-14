@@ -190,14 +190,14 @@ class TestBestPricesSessionCache(unittest.TestCase):
 
     def test_fetched_once_then_cached_for_session(self):
         inner = mock.Mock(return_value={1: 400})
-        with mock.patch.object(dd, "_fetch_best_prices_async", side_effect=inner):
+        with mock.patch.object(dd, "fetch_catalog_best_prices", side_effect=inner):
             first = dd.fetch_best_prices()
             second = dd.fetch_best_prices()
         self.assertEqual(inner.call_count, 1)   # network hit once per process
         self.assertIs(second, first)
 
     def test_failed_fetch_is_not_cached(self):
-        with mock.patch.object(dd, "_fetch_best_prices_async",
+        with mock.patch.object(dd, "fetch_catalog_best_prices",
                                side_effect=RuntimeError("down")):
             self.assertIsNone(dd.fetch_best_prices())
             self.assertIsNone(dd._best_prices_cache)
@@ -299,7 +299,7 @@ class TestApplyDropDetectionStatus(StableTmpTestCase):
         inner = mock.Mock(return_value={})
         s1, s2 = {}, {}
         items = {1: self._item(1)}
-        with mock.patch.object(dd, "_fetch_best_prices_async", side_effect=inner):
+        with mock.patch.object(dd, "fetch_catalog_best_prices", side_effect=inner):
             out1 = dd.apply_drop_detection(items, self._cfg(), set(), status=s1)
             dd.apply_drop_detection(items, self._cfg(), set(), status=s2)
         self.assertEqual(out1, items)
@@ -396,7 +396,7 @@ class TestApplyDropDetectionStatus(StableTmpTestCase):
         self._seed_values()
         inner = mock.Mock(side_effect=RuntimeError("down"))
         s1, s2 = {}, {}
-        with mock.patch.object(dd, "_fetch_best_prices_async", side_effect=inner):
+        with mock.patch.object(dd, "fetch_catalog_best_prices", side_effect=inner):
             dd.apply_drop_detection({1: self._item(1)}, self._cfg(), set(), status=s1)
             dd.apply_drop_detection({1: self._item(1)}, self._cfg(), set(), status=s2)
         self.assertEqual(inner.call_count, 2)
@@ -408,7 +408,7 @@ class TestApplyDropDetectionStatus(StableTmpTestCase):
         self._seed_values()
         inner = mock.Mock(return_value={1: 3000})
         s1, s2 = {}, {}
-        with mock.patch.object(dd, "_fetch_best_prices_async", side_effect=inner):
+        with mock.patch.object(dd, "fetch_catalog_best_prices", side_effect=inner):
             dd.apply_drop_detection({1: self._item(1)}, self._cfg(), set(), status=s1)
             dd.apply_drop_detection({1: self._item(1)}, self._cfg(), set(), status=s2)
         self.assertEqual(inner.call_count, 1)
