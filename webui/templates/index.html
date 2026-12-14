@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Trade Bot Ecosystem</title>
   <link rel="icon" href="/static/ecosystem.svg">
+  <link rel="stylesheet" href="{{ url_for('static', filename='palette.css') }}">
   <script>
   (function(){
     document.documentElement.dataset.focusInput="pointer";
@@ -16,16 +17,11 @@
   </script>
   <style>
     :root, [data-theme="dark"] {
-      color-scheme:dark;
-      --bg:#1a1a1c; --panel:#242426; --card:#2a2a2d; --card-hover:#303033;
-      --border:#38383a; --accent:#2997ff; --accent2:#0d5fb5; --selected:#0a2f52;
-    /* aliases so the Rolimons Trade-Alerts picker CSS is reused verbatim */
-    --panel2:var(--card); --line-strong:var(--border); --dim:var(--muted);
-      --hold:#ffd60a; --warn:#e07830; --warn-fill:#b25f26; --ok:#22863e; --text:#f5f5f7; --muted:#9a9aa0;
-      --text-dim:#8a8a90;
-      --fill:#1470c9; --on-fill:#fff; --link-soft:#9cc3ff; --sent:#7fd6a4; --fail:#ff8a8a;
-      --sunken:#151517; --avatar:#1f1f22; --hairline:#2c2c30; --line:#57575e;
-      --card-hover-border:#4a4a52; --tint-warm:#3a2f1e; --scrim:rgba(0,0,0,.55);
+      --panel2:var(--card); --line-strong:var(--border); --dim:var(--muted);
+      --hold:#ffd60a; --warn-fill:#a3470b; --ok:var(--action-success);
+      --fill:var(--action-primary); --link-soft:var(--accent);
+      --avatar:var(--panel); --line:var(--control-line);
+      --card-hover-border:var(--control-line); --tint-warm:#3a2f1e; --scrim:rgba(0,0,0,.55);
       --hl-bg:#3b2f10; --hl-line:#b8860b;
       --err:var(--fail);
       --toast-bg:#3a2323; --toast-line:#a33; --toast-text:#ffd9d9;
@@ -39,7 +35,7 @@
       --fs-xs:11px; --fs-sm:12px; --fs-base:13px; --fs-md:15px; --fs-lg:18px; --fs-xl:22px;
       --fw-medium:500; --fw-semibold:600;
       /* elevation ladder (dark = stepped surface luminance, not shadow) */
-      --surface-0:var(--bg); --surface-1:var(--panel); --surface-2:var(--card); --surface-3:#313135;
+      --surface-0:var(--bg); --surface-1:var(--panel); --surface-2:var(--card); --surface-3:var(--card-hover);
       --shadow-1:0 1px 2px rgba(0,0,0,.4);
       --shadow-2:0 4px 14px rgba(0,0,0,.45);
       --shadow-3:0 12px 40px rgba(0,0,0,.55);
@@ -55,14 +51,8 @@
       --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Helvetica,Arial,sans-serif;
     }
     [data-theme="light"] {
-      color-scheme:light;
-      --bg:#f5f5f7; --panel:#fff; --card:#fff; --card-hover:#fafafc;
-      --border:#d2d2d7; --accent:#0071e3; --accent2:#1e74d6; --selected:#e8f1fd;
-      --hold:#855c00; --warn:#c2410c; --warn-fill:#c2410c; --ok:#1f7a37; --text:#1d1d1f; --muted:#6e6e73;
-      --text-dim:#6e6e73;
-      --fill:var(--accent2); --on-fill:#fff; --link-soft:#0066cc; --sent:#1d7a34; --fail:#d70015;
-      --sunken:#fff; --avatar:#e8e8ed; --hairline:#e8e8ed; --line:#98989d;
-      --card-hover-border:#c8c8cd; --tint-warm:#fdf3d9; --scrim:rgba(0,0,0,.3);
+      --hold:#855c00; --warn-fill:#a3470b; --avatar:var(--sunken);
+      --tint-warm:#fdf3d9; --scrim:rgba(0,0,0,.3);
       --hl-bg:#fff4d6; --hl-line:#c78f00;
       --err:var(--fail);
       --toast-bg:#fdecec; --toast-line:#e08585; --toast-text:#a80d0d;
@@ -108,7 +98,7 @@
       .step-tab + .step-tab::before { width:var(--space-4); margin:0 var(--space-2); }
     }
     .step-tab.active { color:var(--text); font-weight:var(--fw-semibold); }
-    .step-tab.active .step-dot { background:var(--accent); border-color:var(--accent); color:var(--on-fill); }
+    .step-tab.active .step-dot { background:var(--action-primary); border-color:var(--action-primary); color:var(--on-fill); }
     .step-tab.done { color:var(--muted); }
     .step-tab.done .step-dot { background:var(--ok); border-color:var(--ok); color:var(--on-fill); }
     main { padding:20px 24px; width:100%; max-width:1440px; margin:0 auto; flex:1; min-height:0; min-width:0; }
@@ -578,8 +568,7 @@ tr.row-excluded td { opacity:.4; }
     #customModal .slot-art .badge-overlay{max-width:calc(100% - 42px)}
     @media(max-width:800px){.history-cap{margin-left:0}.send-footer{position:sticky;bottom:0;background:var(--bg)}}
 
-  #settingsOverlay{animation:none;align-items:center;padding:20px 16px;--settings-surface:#1a1a1c;--settings-group:#2a2a2d;--settings-field:#2a2a2d;--settings-line:#38383a}
-  [data-theme="light"] #settingsOverlay{--settings-surface:#f5f5f7;--settings-group:#fff;--settings-field:#fff;--settings-line:#d2d2d7}
+  #settingsOverlay{animation:none;align-items:center;padding:20px 16px;--settings-surface:var(--bg);--settings-group:var(--card);--settings-field:var(--panel);--settings-line:var(--border)}
   #settingsOverlay .modal{width:min(900px,92vw);padding:22px;border-radius:12px;background:var(--settings-surface);border-color:var(--settings-line);animation:none;box-shadow:0 12px 40px rgba(0,0,0,.4);font-size:13px}
   #settingsOverlay details{background:var(--settings-group);border:1px solid var(--settings-line);border-radius:8px;padding:10px 14px;margin:0 0 10px}
   #settingsOverlay summary{font-size:13px}
@@ -597,8 +586,6 @@ tr.row-excluded td { opacity:.4; }
     #customModal .slot-art>.cbadge.hold{top:4px;right:4px;left:auto}
     #settingsOverlay .modal>h3{font-size:16px;margin:0 0 14px}
     #settingsOverlay input[type="checkbox"]{width:16px;height:16px}
-#settingsOverlay{--dim:#9a9aa0;--muted:#9a9aa0}
-[data-theme="light"] #settingsOverlay{--dim:#6e6e73;--muted:#6e6e73}
 #settingsOverlay input:not([type="checkbox"]),#settingsOverlay select,#settingsOverlay textarea{border-radius:8px;padding:8px 12px}
 
 :is(#downCards,#sendStrip) .card{ background:var(--card); border:1px solid var(--border); border-radius:var(--radius-lg); overflow:hidden; cursor:pointer; user-select:none; position:relative; transition:border-color var(--dur-base) var(--ease-out), background var(--dur-base) var(--ease-out), transform var(--dur-fast) var(--ease-out); padding:0; }
@@ -654,7 +641,7 @@ tr.row-excluded td { opacity:.4; }
   #settingsOverlay .modal>h3,#settingsOverlay .modal-top,#settingsOverlay .settings-actions{flex:0 0 auto}
   #settingsBody,#settingsOverlay #tab-settings{flex:1 1 auto;min-height:0;overflow:auto;padding:2px 4px 12px 2px;scroll-padding:12px;display:block}
   #settingsOverlay details{flex:none;overflow:visible}
-  #settingsOverlay input[type="checkbox"]{appearance:none;-webkit-appearance:none;box-sizing:border-box;flex:0 0 16px!important;width:16px!important;min-width:16px;max-width:16px;height:16px!important;min-height:16px;max-height:16px;padding:0!important;margin:0;border:1px solid #606067;border-radius:4px;background:var(--settings-field);cursor:pointer;vertical-align:middle}
+  #settingsOverlay input[type="checkbox"]{appearance:none;-webkit-appearance:none;box-sizing:border-box;flex:0 0 16px!important;width:16px!important;min-width:16px;max-width:16px;height:16px!important;min-height:16px;max-height:16px;padding:0!important;margin:0;border:1px solid var(--control-line);border-radius:4px;background:var(--settings-field);cursor:pointer;vertical-align:middle}
   #settingsOverlay input[type="checkbox"]:checked{background-color:var(--action-primary);border-color:var(--action-primary);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3.5 8 3 3 6-6' stroke='white' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-size:14px;background-position:center;background-repeat:no-repeat}
   #settingsOverlay input[type="checkbox"]::after{content:none}
   #settingsOverlay input[type="checkbox"]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -682,10 +669,10 @@ tr.row-excluded td { opacity:.4; }
 <link rel="stylesheet" href="{{ url_for('static', filename='startup.css') }}">
 </head>
 <body>
-<div id="startupCover" role="status" aria-label="Loading"><div class="startup-mark"><img src="{{ url_for('static', filename='rolimons.svg') }}" alt=""><span class="startup-spinner" aria-hidden="true"></span></div></div>
+<div id="startupCover" role="status" aria-label="Loading"><div class="startup-mark"><img src="/static/ecosystem.svg" alt=""><span class="startup-spinner" aria-hidden="true"></span></div></div>
 <script id="startupConfig" type="application/json">{{ startup_config|default({})|tojson }}</script>
 <header class="app-header">
-  <h1><img src="/static/ecosystem.svg" alt="" width="21" height="21" style="vertical-align:-5px;margin-right:8px" draggable="false">Trade Bot</h1>
+  <h1><img src="/static/ecosystem.svg" alt="" width="24" height="24" style="vertical-align:-6px;margin-right:8px" draggable="false">Trade Bot</h1>
   <nav class="steps" id="steps" aria-label="Trade steps"></nav>
   <div class="header-actions">
   <button class="btn btn-ghost" onclick="openSaveModal()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg> Save</button>

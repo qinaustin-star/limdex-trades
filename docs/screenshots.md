@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-Captured **December 12, 2026**, from the app's templates, CSS and
+Captured **December 14, 2026**, from the app's templates, CSS and
 JavaScript in headless Chromium. Screenshots use offline example data.
 
 All accounts, item IDs, matches, prices and progress shown are synthetic.

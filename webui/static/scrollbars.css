@@ -1,9 +1,5 @@
 /* Minimal native scrollbars. Shared by the desktop apps and popup. */
-:root{--scrollbar-thumb:#6f6f78;--scrollbar-thumb-hover:#92929b}
-[data-theme="light"]{--scrollbar-thumb:#8a8a93;--scrollbar-thumb-hover:#62626c}
-@media(prefers-color-scheme:light){
-  :root:not([data-theme]){--scrollbar-thumb:#8a8a93;--scrollbar-thumb-hover:#62626c}
-}
+:root{--scrollbar-thumb:var(--control-line);--scrollbar-thumb-hover:var(--muted)}
 @media(forced-colors:none){
   @supports selector(::-webkit-scrollbar){
     *{scrollbar-width:auto;scrollbar-color:auto}

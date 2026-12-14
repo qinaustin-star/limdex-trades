@@ -1,15 +1,12 @@
 /* Shared action fills and icon geometry in both desktop apps. */
-:root,[data-theme="dark"],[data-theme="light"]{
-  --action-primary:#3b6fba;--action-danger:#a33d48;--action-success:#3c7746;
-}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;vertical-align:middle}
 .btn>svg,.btn>img,.btn>#themeLbl>svg{display:block;flex-shrink:0;margin:0;vertical-align:initial}
 .btn>#themeLbl{display:flex;align-items:center;justify-content:center}
 .btn.secret-eye{width:36px;height:36px;min-width:36px;min-height:36px;padding:6px;flex:0 0 36px}
 .btn-primary{background:var(--action-primary);border-color:var(--action-primary);color:#fff}
-.btn-ok{background:var(--action-success);border-color:var(--action-success);color:#fff}
-.btn-danger,.btn-warn{background:var(--action-danger);border-color:var(--action-danger);color:#fff}
-.btn:is(.btn-primary,.btn-ok,.btn-danger,.btn-warn):hover:not(:disabled){filter:brightness(1.1)}
+.btn-ok{background:var(--action-success);border-color:var(--action-success);color:#fff;--hover-fill:#0f6246}
+.btn-danger,.btn-warn{background:var(--action-danger);border-color:var(--action-danger);color:#fff;--hover-fill:#a02c40}
+.btn:is(.btn-primary,.btn-ok,.btn-danger,.btn-warn):hover:not(:disabled){background:var(--hover-fill,var(--action-hover));border-color:var(--hover-fill,var(--action-hover))}
 .control-icon{display:block;width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 button:has(>.control-icon),.ddsel-ico,.dcatt>button{display:inline-flex;align-items:center;justify-content:center}
 .ddsel-ico>svg,.dcatt>button>svg{display:block;margin:0}

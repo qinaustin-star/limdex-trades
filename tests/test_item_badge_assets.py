@@ -54,7 +54,8 @@ class ItemBadgeBrowserTests(unittest.TestCase):
         from playwright.sync_api import sync_playwright
 
         template = (ROOT / "webui/templates/index.html").read_text(encoding="utf-8")
-        css = re.search(r"<style>(.*?)</style>", template, re.S).group(1)
+        css = (ROOT / "webui/static/palette.css").read_text(encoding="utf-8")
+        css += re.search(r"<style>(.*?)</style>", template, re.S).group(1)
         renderer = (ROOT / "webui/static/item-badges.js").read_text(encoding="utf-8")
 
         def image(name):

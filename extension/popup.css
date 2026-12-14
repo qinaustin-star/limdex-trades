@@ -1,12 +1,11 @@
-:root { color-scheme: light dark; font: 14px/1.5 system-ui, sans-serif; --bg: #f5f7fa; --panel: #fff; --text: #202b37; --muted: #526170; --border: #cbd4df; --accent: #175caa; }
-@media (prefers-color-scheme: dark) { :root { --bg: #171d26; --panel: #202936; --text: #eef3fa; --muted: #b0bdcd; --border: #465469; --accent: #74b5ff; } }
+:root { font: 14px/1.5 "Segoe UI", system-ui, sans-serif; }
 * { box-sizing: border-box; }
 body { margin: 0; width: 410px; max-width: 100%; min-width: 320px; background: var(--bg); color: var(--text); }
 main { padding: 22px; }
 header { margin-bottom: 20px; }
 h1 { font-size: 24px; line-height: 1.2; margin: 4px 0 10px; }
 p { margin: 8px 0; }
-.eyebrow { color: var(--accent); font-size: 12px; font-weight: 650; letter-spacing: .06em; }
+.eyebrow { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 15px; font-weight: 650; }
 fieldset { margin: 0; padding: 0; border: 0; }
 legend { margin-bottom: 8px; font-weight: 650; }
 .service { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; margin-bottom: 7px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); cursor: pointer; }
@@ -16,7 +15,8 @@ small, .note { color: var(--muted); font-size: 12px; }
 .automatic { display: flex; align-items: flex-start; gap: 10px; margin: 16px 0 10px; cursor: pointer; }
 .actions { display: flex; gap: 9px; margin-top: 16px; }
 button { padding: 9px 12px; border-radius: 7px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font: inherit; cursor: pointer; }
-#sync { background: #185ca7; color: #fff; border-color: #185ca7; }
+#sync { background: var(--action-primary); color: var(--on-fill); border-color: var(--action-primary); }
+#sync:hover:not(:disabled) { background: var(--action-hover); border-color: var(--action-hover); }
 button:disabled { opacity: .5; cursor: default; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 .status { border-left: 3px solid var(--accent); padding: 2px 10px; margin: 18px 0; }

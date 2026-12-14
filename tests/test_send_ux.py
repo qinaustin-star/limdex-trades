@@ -75,12 +75,15 @@ class SendUxStaticTest(unittest.TestCase):
         self.assertNotIn("This read-only view", self.t)
 
     def test_theme_tokens(self):
-        light = re.search(r'\[data-theme="light"\] \{(.*?)\n    \}', self.css, re.S).group(1)
-        dark = re.search(r':root, \[data-theme="dark"\] \{(.*?)\n    \}', self.css, re.S).group(1)
-        self.assertIn("--fill:var(--accent2)", light)
-        self.assertIn("--accent2:#1e74d6", light)
-        self.assertIn("--ok:#1f7a37", light)
-        self.assertIn("--fill:#1470c9", dark)
+        self.assertIn("filename='palette.css'", self.t)
+        palette = _read(os.path.join(HERE, "..", "webui", "static", "palette.css"))
+        dark, light = palette.split('[data-theme="light"]')
+        for rules in (dark, light):
+            for name in ("bg", "text", "muted", "accent", "sent", "fail"):
+                self.assertRegex(rules, rf"--{name}: #[0-9a-f]{{6}};")
+        self.assertIn("--action-primary: #1465d8", dark)
+        self.assertIn("--fill:var(--action-primary)", self.css)
+        self.assertIn("--ok:var(--action-success)", self.css)
 
 
 PREAMBLE = r'''

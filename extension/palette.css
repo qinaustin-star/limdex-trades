@@ -1,0 +1,47 @@
+/* Trading Ecosystem. Edit site/assets/palette.css and run tools/sync_brand.py. */
+:root {
+  color-scheme: dark;
+  --bg: #1a1a1c;
+  --panel: #242426;
+  --card: #2a2a2d;
+  --card-hover: #303033;
+  --sunken: #151517;
+  --border: #38383a;
+  --hairline: #2c2c30;
+  --control-line: #57575e;
+  --text: #f5f5f7;
+  --muted: #a1a1a7;
+  --text-dim: #99999f;
+  --accent: #65b7ff;
+  --selected: #143659;
+  --sent: #76dbad;
+  --fail: #ff959f;
+  --warn: #ffc16f;
+  --action-primary: #1465d8;
+  --action-hover: #0e55be;
+  --action-success: #147454;
+  --action-danger: #b6374c;
+  --on-fill: #fff;
+}
+
+@media (prefers-color-scheme: light) {
+:root {
+  color-scheme: light;
+  --bg: #f5f5f7;
+  --panel: #ffffff;
+  --card: #ffffff;
+  --card-hover: #fafafc;
+  --sunken: #ffffff;
+  --border: #d2d2d7;
+  --hairline: #e8e8ed;
+  --control-line: #98989d;
+  --text: #1d1d1f;
+  --muted: #64646b;
+  --text-dim: #64646b;
+  --accent: #075bbd;
+  --selected: #e0eeff;
+  --sent: #086445;
+  --fail: #ae1d36;
+  --warn: #974500;
+}
+}

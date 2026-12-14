@@ -14,7 +14,10 @@ class ExtensionSetupManifest(unittest.TestCase):
         self.assertNotIn("host_permissions", manifest)
         self.assertEqual(len(manifest["optional_host_permissions"]), 4)
         self.assertEqual(manifest["action"]["default_popup"], "popup.html")
-        for name in ("popup.html", "popup.css", "popup.js", "sync_settings.js"):
+        self.assertEqual(manifest["icons"], manifest["action"]["default_icon"])
+        self.assertEqual(set(manifest["icons"]), {"16", "32", "48", "128"})
+        for name in ("popup.html", "popup.css", "palette.css", "popup.js", "sync_settings.js",
+                     *manifest["icons"].values()):
             self.assertTrue((ROOT / "extension" / name).is_file(), name)
 
 @unittest.skipUnless(NODE, "Node required")

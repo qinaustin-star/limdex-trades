@@ -11,7 +11,7 @@ root=Path(__file__).resolve().parents[1]
 (root/'build').mkdir(exist_ok=True)
 args=[sys.executable,'-m','PyInstaller','--onedir','--windowed','--noconfirm','--clean',
       '--name','UnifiedApp','--distpath','build/startup-dist','--workpath','build/startup-work',
-      '--specpath','build']
+      '--specpath','build','--icon',str(root/'webui/static/ecosystem.ico')]
 for resource in ('webui/templates;webui/templates','webui/static;webui/static',
                  'webui/robux_icon.png;webui','webui/projected_icon.png;webui'):
     source,destination=resource.split(';')

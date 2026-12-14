@@ -2,7 +2,7 @@
 [data-booting] #startupCover{display:flex}
 [data-booting] .app-header,[data-booting] main{visibility:hidden}
 .startup-mark{display:flex;flex-direction:column;align-items:center;gap:26px}
-.startup-mark img{width:48px;height:64px;object-fit:contain}
+.startup-mark img{width:56px;height:56px;object-fit:contain}
 .startup-spinner{width:20px;height:20px;box-sizing:border-box;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:startup-spin .85s linear infinite}
 @keyframes startup-spin{to{transform:rotate(360deg)}}
 .startup-back{align-items:safe center}
