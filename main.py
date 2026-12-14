@@ -255,7 +255,7 @@ def _run_app():
         import webview
         api = WindowApi()
         initial_width, initial_height = _initial_window_size()
-        window = webview.create_window("Unified App", f"http://127.0.0.1:{port}",
+        window = webview.create_window("Trade Bot Ecosystem", f"http://127.0.0.1:{port}",
                                        width=initial_width, height=initial_height, resizable=True,
                                        frameless=True, easy_drag=False, min_size=(960, 600),
                                        shadow=False, background_color="#1a1a1c", js_api=api)
