@@ -19,7 +19,7 @@ from decimal import Decimal, InvalidOperation
 from flask import Flask, g, jsonify, request, render_template, Response, make_response, send_file
 
 from core import config as core_config
-from core import state
+from core import recipient_metrics, state
 from core import workspace
 from gate import ccid_gate
 from finders import combo_finder, drop_detection, upgrade_finder
@@ -540,6 +540,7 @@ def _validate_settings_patch(body):
     filters = body.get("filters", {})
     if "exclude_top_value_count" in filters and not valid_count(filters["exclude_top_value_count"]):
         raise ValueError("Choose a supported recipient exclusion count")
+    recipient_metrics.validate(filters)
     pricing = body.get("pricing", {})
     if "display_value_basis" in pricing and pricing["display_value_basis"] not in BASES:
         raise ValueError("invalid display pricing basis")
@@ -822,8 +823,8 @@ def create_app(*, warm_context=False):
             return jsonify({"error": str(exc)}), 400
         with _lock:
             ctx = _build_context()
-            if ("exclude_top_value_count" in body.get("filters", {})
-                    and ctx["bot"].status().get("running")):
+            locked = recipient_metrics.KEYS | {"exclude_top_value_count"}
+            if locked.intersection(body.get("filters", {})) and ctx["bot"].status().get("running"):
                 return jsonify({"error": "Stop the current run before changing recipient exclusions"}), 409
             # The client context may predate an extension sync. Read without
             # migration/first-run side effects; fake contexts can have no file.
@@ -839,6 +840,11 @@ def create_app(*, warm_context=False):
                             "app", "drop_detection", "routility_drop_detection", "pricing"):
                 if section in body:
                     cfg[section] = core_config._deep_merge(cfg.get(section, {}), body[section])
+            if recipient_metrics.KEYS.intersection(body.get("filters", {})):
+                try:
+                    recipient_metrics.validate(cfg["filters"])
+                except recipient_metrics.MetricsError as exc:
+                    return jsonify({"error": str(exc)}), 400
             for section in ("drop_detection", "routility_drop_detection"):
                 if section not in cfg:
                     continue
@@ -868,6 +874,30 @@ def create_app(*, warm_context=False):
         if cred_changed:
             _build_context(force=True)
         return jsonify({"ok": True})
+
+    @app.route("/api/recipient-metrics", methods=["GET", "POST", "DELETE"])
+    def manage_recipient_metrics():
+        with _lock:
+            try:
+                if request.method in ("GET", "HEAD"):
+                    try:
+                        rows = recipient_metrics.read()
+                    except FileNotFoundError:
+                        rows = {}
+                elif _build_context()["bot"].status().get("running"):
+                    return jsonify(error="Stop the current run before changing recipient data."), 409
+                elif request.method == "DELETE":
+                    recipient_metrics.path().unlink(missing_ok=True)
+                    rows = {}
+                else:
+                    if request.mimetype != "text/csv":
+                        return jsonify(error="Choose a UTF-8 CSV file."), 415
+                    rows = recipient_metrics.replace(request.stream.read(recipient_metrics.MAX_BYTES + 1))
+                return jsonify(recipient_metrics.summarize(rows))
+            except recipient_metrics.MetricsError as exc:
+                return jsonify(error=str(exc)), 400
+            except OSError:
+                return jsonify(error="Could not access local recipient data."), 500
 
     # ---- CCID exclusion gate ----
     @app.get("/api/gate")

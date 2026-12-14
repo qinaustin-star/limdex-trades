@@ -39,6 +39,42 @@ Bot's credential-sync extension is a separate optional extension in its
 It starts off. Open its popup, choose services, save preferences to grant site
 access, then use Sync now or explicitly enable automatic sync.
 
+## Optional recipient filters
+
+Open **Settings > Sender > Recipient filters** or choose **Recipient filters**
+in the Send step's **Run settings**. Import a UTF-8 CSV with this header and
+one row per user. These sample rows use fictional data.
+
+```csv
+user_id,inventory_value,trade_ads
+101,45000,12
+102,72000,
+103,,0
+```
+
+- Supply positive, unique Roblox user IDs and at least one metric per row.
+  Use whole numbers without currency symbols or thousands separators. Blank
+  means unknown. Zero is a known value. Keep the same inventory valuation
+  and ad-count time period across all rows.
+- The app uses your figures as supplied. It does not fetch or refresh these
+  metrics. Use a fresh export when values change. Imports replace the entire
+  local file, up to 50,000 rows and 2 MiB.
+- Enter minimums or maximums and choose **Save changes**. Both endpoints
+  count. Leaving all four limits blank turns filtering off and skips CSV
+  reads during preparation.
+- By default an active limit excludes users with missing data for that
+  metric, including users missing from the file. **Allow missing data** lets
+  them through only if all their known metrics meet the active limits.
+  Preparation stops if the CSV is unreadable or an active metric has no
+  values anywhere in the file.
+- The app checks eligibility before capping owner lists and again before
+  sending. Existing exclusions still apply. Stop a run, including one
+  awaiting review, before changing the data or limits.
+
+**Import CSV** and **Clear data** act immediately. Clearing removes only the
+app's local copy at `data/recipient_metrics.csv`. It leaves the original CSV
+and saved limits intact. Keep these files private.
+
 ## Tests
 
 ```powershell

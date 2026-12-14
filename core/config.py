@@ -60,6 +60,11 @@ _DEFAULTS = {
     },
     "filters": {
         "exclude_top_value_count": 0,
+        "min_inventory_value": None,
+        "max_inventory_value": None,
+        "min_trade_ads": None,
+        "max_trade_ads": None,
+        "include_unknown_recipients": False,
         "owned_since_min_days": 2,
         "owned_since_max_days": 90,
         "last_online_max_days": 14,

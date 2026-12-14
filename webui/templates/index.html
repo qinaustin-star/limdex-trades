@@ -636,6 +636,17 @@ tr.row-excluded td { opacity:.4; }
 #settingsOverlay .secret-eye{min-width:36px;min-height:36px;padding:6px}
 #settingsOverlay .secret-eye svg{width:20px;height:20px;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:2}
 #settingsOverlay .secret-eye[aria-pressed="true"]{color:var(--accent)}
+#settingsOverlay .recipient-metrics{min-width:0;margin:16px 0 0;border-color:var(--settings-line)}
+#settingsOverlay .recipient-metrics legend{font-weight:600;color:var(--text)}
+.recipient-metrics p,.metric-status{margin:6px 0;color:var(--muted);font-size:12px;line-height:1.5}
+.metric-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+.metric-grid label{font-size:12px;display:grid;gap:4px;min-width:0}
+.metric-grid input{min-width:0;width:100%;box-sizing:border-box}
+.metric-toggle,.metric-actions{display:flex;align-items:center;gap:8px}
+.metric-actions{flex-wrap:wrap}
+.metric-source{border-top:1px solid var(--settings-line);margin-top:12px;padding-top:12px}
+.metric-source code{font-size:12px;overflow-wrap:anywhere}
+@media(max-width:460px){.metric-grid{grid-template-columns:1fr}}
 
   #settingsOverlay .modal{max-height:calc(100dvh - 40px);min-height:0;box-sizing:border-box}
   #settingsOverlay .modal>h3,#settingsOverlay .modal-top,#settingsOverlay .settings-actions{flex:0 0 auto}
@@ -793,6 +804,7 @@ tr.row-excluded td { opacity:.4; }
 
       <label class="hint history-cap" style="margin:0">
         <input id="capFromFile" type="checkbox" onchange="pushCapCfg()"> Count history towards the cap</label>
+      <button type="button" id="recipientMetricSettings" class="btn btn-ghost" style="grid-column:1/-1" onclick="openSettings('recipients')">Recipient filters</button>
       <div class="row send-history" role="group" aria-label="History and exports">
         <button class="btn btn-ghost" onclick="exportDrops()">Export drops/excluded</button>
         <button class="btn btn-danger" onclick="clearSentTrades()">Delete sent history</button>
@@ -956,6 +968,7 @@ tr.row-excluded td { opacity:.4; }
 <script src="{{ url_for('static', filename='stable-dom.js') }}"></script>
 <script src="{{ url_for('static', filename='pricing-state.js') }}"></script>
 <script src="{{ url_for('static', filename='settings-layout.js') }}"></script>
+<script src="{{ url_for('static', filename='recipient-metrics.js') }}"></script>
 <script src="{{ url_for('static', filename='item-badges.js') }}"></script>
 <script src="{{ url_for('static', filename='item-market.js') }}"></script>
 <script>
@@ -1252,6 +1265,9 @@ async function syncQuickSettings(){
       lockRecipientControl();
     }
     updateUsdRobuxControl();
+    const limited = ["min_inventory_value","max_inventory_value","min_trade_ads","max_trade_ads"]
+      .some(key=>cfg.filters?.[key]!=null);
+    $("recipientMetricSettings").textContent = limited ? "Recipient filters (limits on)" : "Recipient filters";
   }catch(e){}
 }
 async function pushUpgradeCfg(){
@@ -3227,7 +3243,11 @@ function rangeRow(range, buf, owner="drop_detection"){
     <input class="rbuf" type="text" data-kind="buffer" aria-label="Drop detection buffer" placeholder="buffer" value="${esc(buf)}">
     <button class="btn btn-danger" aria-label="Remove drop detection range" onclick="this.closest('.rngrow').remove()"><svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>`;
 }
-function openSettings(){
+function openSettings(section){
+  if(section==="recipients"){
+    $("sendOptions").open=false;
+    $("sendOptions").querySelector("summary").focus();
+  }
   fetch("/api/config?full=1").then(r=>r.json()).then(cfg=>{
     state.settingsCfg = cfg;
     PricingState.inputsFor(state.pricing,"routility_usd").usd_options={...cfg.pricing.basis_inputs.routility_usd.usd_options};
@@ -3246,10 +3266,16 @@ function openSettings(){
         return editor(p, setGet(p));
       }).join("")).join("")}</details>`
     ).join("");
+    const sender = $("settingsBody").querySelector('[data-path="filters.last_online_max_days"]').closest("details");
+    mountRecipientMetrics(sender, cfg.filters || {});
     $("settingsStatus").textContent = "";
     $("settingsOverlay").classList.add("open");
     state.settingsReturnFocus=document.activeElement;
-    $("settingsOverlay").querySelector("summary,button,input")?.focus();
+    if(section==="recipients"){
+      sender.open=true;
+      sender.querySelector('[data-kind="recipient-limit"]').focus();
+      sender.querySelector(".recipient-metrics").scrollIntoView({block:"nearest"});
+    }else $("settingsOverlay").querySelector("summary,button,input")?.focus();
   }).catch(()=>{ toast("Could not load settings - config unreadable."); });
 }
 function closeSettings(){ $("settingsOverlay").classList.remove("open");$("settingsBody").innerHTML="";state.settingsCfg=null;state.settingsReturnFocus?.focus(); }
@@ -3361,7 +3387,14 @@ async function saveSettings(){
     else if(el.dataset.kind==="array") v = el.value.split("\n").map(s=>s.trim()).filter(Boolean).map(s=>/^-?\d+$/.test(s)?Number(s):s);
     else {
       const raw = el.value.trim();
-      if(el.dataset.wasnum==="1"){
+      if(el.dataset.kind==="recipient-limit"){
+        if(raw!=="" && (!/^[0-9]+$/.test(raw) || !Number.isSafeInteger(Number(raw)))){
+          badFields.push("Recipient limits must be non-negative whole numbers or blank.");
+          return;
+        }
+        v = raw==="" ? null : Number(raw);
+      }
+      else if(el.dataset.wasnum==="1"){
         if(raw==="") return; // blank numeric = leave unchanged
         if(el.dataset.path==="delays.start_time_delay_minutes" && /^auto$/i.test(raw)) v = "Auto";
         else {
@@ -3388,7 +3421,8 @@ async function saveSettings(){
     const changes=settingsChanges(state.settingsCfg,root);
     if(!Object.keys(changes).length){$("settingsStatus").textContent="No changes to save.";return;}
     const r = await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(changes)});
-    $("settingsStatus").textContent = r.ok ? "Saved." : `Save failed (HTTP ${r.status}).`;
+    const failure = r.ok ? null : await r.json().catch(()=>null);
+    $("settingsStatus").textContent = r.ok ? "Saved." : failure?.error || `Save failed (HTTP ${r.status}).`;
     if(r.ok){
       state.settingsCfg=root;
       PricingState.inputsFor(state.pricing,"routility_usd").usd_options={...root.pricing.basis_inputs.routility_usd.usd_options};

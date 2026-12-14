@@ -19,7 +19,7 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
-from core import state
+from core import recipient_metrics, state
 from core import rate_limits as rate
 from core.top_value_exclusions import TopValueExclusions, valid_count
 from core.naming import parse_trade_group
@@ -49,7 +49,9 @@ class TradeBotService:
         self._pricing_context_by_group = {}
         self._top_value_exclusion_count = f.get("exclude_top_value_count", 0)
         self._excluded_user_ids = frozenset()
-        self._recipient_exclusions_ready = self._top_value_exclusion_count == 0
+        self._recipient_exclusions_ready = (self._top_value_exclusion_count == 0
+                                            and not recipient_metrics.enabled(f))
+        self._metric_excluded = None
 
         self.script_start_time = time.time()
         self.item_names_cache = self._load_names_cache()
@@ -851,14 +853,18 @@ class TradeBotService:
     def _recipient_excluded(self, user_id):
         count = getattr(self, "_top_value_exclusion_count",
                         self.cfg.get("filters", {}).get("exclude_top_value_count", 0))
+        metric_excluded = getattr(self, "_metric_excluded", None)
         return (not valid_count(count)
-                or (count > 0 and not getattr(self, "_recipient_exclusions_ready", False))
-                or str(user_id) in getattr(self, "_excluded_user_ids", ()))
+                or not getattr(self, "_recipient_exclusions_ready", count == 0)
+                or str(user_id) in getattr(self, "_excluded_user_ids", ())
+                or (metric_excluded is not None and metric_excluded(user_id)))
 
     def _load_recipient_exclusions(self, *, stop_check=None):
         self._excluded_user_ids = frozenset()
         self._recipient_exclusions_ready = False
-        count = self.cfg.get("filters", {}).get("exclude_top_value_count", 0)
+        self._metric_excluded = None
+        filters = self.cfg.get("filters", {})
+        count = filters.get("exclude_top_value_count", 0)
         self._top_value_exclusion_count = count
         stop_check = stop_check or self._stop_event.is_set
         try:
@@ -866,6 +872,9 @@ class TradeBotService:
                 raise ValueError("Choose a supported recipient exclusion count")
             if stop_check():
                 return False
+            self._metric_excluded = recipient_metrics.load_exclusion_test(filters)
+            if self._metric_excluded is not None:
+                self.print("Recipient CSV limits active for this run.")
             if count:
                 self._set_phase("setup", "Loading recipient exclusions…")
                 self._set_preparation("exclusions")
@@ -887,6 +896,10 @@ class TradeBotService:
                 return False
             self._recipient_exclusions_ready = True
             return True
+        except recipient_metrics.MetricsError as exc:
+            self._status["last_error"] = str(exc)
+            self.print(self._status["last_error"])
+            return False
         except Exception:
             self._status["last_error"] = "Recipient list unavailable; try again before starting."
             self.print(self._status["last_error"])
@@ -1241,7 +1254,7 @@ class TradeBotService:
                     trade_types, dry_run=False, status_cb=None):
         if self._recipient_excluded(target_user_id):
             if status_cb:
-                status_cb("skipped", "recipient excluded by top-value list")
+                status_cb("skipped", "recipient excluded by filters")
             return False
         trade_type_info = next((t for t in trade_types if t["type"] == trade_type), None)
         if not trade_type_info:
