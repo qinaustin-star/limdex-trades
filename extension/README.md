@@ -38,3 +38,16 @@ is enabled. Other missing/removed sessions do not overwrite good saved values.
 **!** means sign-in/site access or app setup needs attention; **ERR** means the
 local sync failed. Open the popup for details. No desktop service is started
 and no trades, ads, or messages are sent by this extension.
+
+## Remove the helper
+
+Disable automatic sync and uncheck every service. Save preferences, then
+remove Credential Sync at `chrome://extensions`. Run `uninstall_host.bat`
+from this folder before moving or deleting it. The installer needs
+`python` on PATH and registers only the current Windows user's Chrome host.
+The uninstaller removes that registration and its generated JSON manifest.
+It leaves any older registrations in other browsers or system accounts alone.
+
+Removing the helper leaves previously saved local app settings intact.
+If a session may have been exposed, revoke it with its provider. Close both
+apps before removing any remaining private copies, including backups.
