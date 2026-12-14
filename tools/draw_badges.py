@@ -58,12 +58,6 @@ def glyph(name, size=64):
         disk((3, 3, 61, 61), "#66e7a5", 4)
         line((22, 50, 22, 17, 37, 17, 43, 22, 43, 29, 37, 34, 22, 34), 7)
         line((33, 34, 45, 50), 7)
-    elif name == "utility":
-        # The letters RU identify the selected data source.
-        draw.rounded_rectangle(points((1, 5, 63, 59)), radius=10*scale, fill="#633ace")
-        line((10, 49, 10, 18, 22, 18, 27, 22, 27, 29, 22, 34, 10, 34), 6, "white")
-        line((18, 34, 28, 49), 6, "white")
-        line((37, 15, 37, 42, 42, 47, 49, 47, 54, 42, 54, 15), 6, "white")
     else:
         raise ValueError(name)
     return image.resize((size, size), Image.Resampling.BOX)
@@ -75,7 +69,6 @@ def main():
     for target in (WEB, STATIC):
         glyph("robux", 128).save(target / "robux_icon.png")
     glyph("projected", 128).save(WEB / "projected_icon.png")
-    glyph("utility").save(STATIC / "routility.png")
 
 
 if __name__ == "__main__":
