@@ -28,27 +28,32 @@
   function fit(){
     cancelAnimationFrame(fitFrame);
     fitFrame=requestAnimationFrame(()=>{
-      if(pane.hidden||!pane.clientHeight)return;
-      const cells=[...host.querySelectorAll('.match-recipient')];if(!cells.length)return;
-      const grid=getComputedStyle(host),padding=getComputedStyle(pane),bar=getComputedStyle(toolbar),
-        columns=grid.gridTemplateColumns.split(/\s+/).length,gap=parseFloat(grid.rowGap)||0,
-        width=cells[0].getBoundingClientRect().width,
-        available=pane.clientHeight-parseFloat(padding.paddingTop)-parseFloat(padding.paddingBottom)-toolbar.offsetHeight-(parseFloat(bar.marginBottom)||0);
-      if(Math.abs(width-measuredWidth)>.5){heights.clear();measuredWidth=width;}
-      for(const cell of cells)heights.set(cell.dataset.matchId,cell.getBoundingClientRect().height);
-      // Remember measured rows so a tall name list just beyond the page edge
-      // cannot make the page repeatedly grow and shrink as it enters/leaves.
-      const fallback=Math.min(...cells.map(cell=>cell.getBoundingClientRect().height)),filtered=matches();
-      let capacity=0,used=0;
-      for(let index=start;index<filtered.length&&capacity+columns<=100;index+=columns){
-        const group=filtered.slice(index,index+columns),height=Math.max(...group.map(({user,index})=>heights.get(String(user.user_id??index))||fallback));
-        if(capacity&&used+gap+height>available)break;
-        used+=(capacity?gap:0)+height;capacity+=group.length;
-      }
-      capacity=Math.max(1,capacity);
-      if(capacity===pageSize)return;
-      pageSize=capacity;pane.scrollTop=0;paint();
+      if(measure(matches()))paint();
     });
+  }
+  function measure(filtered){
+    if(pane.hidden||!pane.clientHeight)return;
+    const cells=[...host.querySelectorAll('.match-recipient')];if(!cells.length)return;
+    const grid=getComputedStyle(host),padding=getComputedStyle(pane),bar=getComputedStyle(toolbar),
+      columns=grid.gridTemplateColumns.split(/\s+/).length,gap=parseFloat(grid.rowGap)||0,
+      width=cells[0].getBoundingClientRect().width,
+      available=pane.clientHeight-parseFloat(padding.paddingTop)-parseFloat(padding.paddingBottom)-toolbar.offsetHeight-(parseFloat(bar.marginBottom)||0);
+    if(Math.abs(width-measuredWidth)>.5){heights.clear();measuredWidth=width;}
+    for(const cell of cells)heights.set(cell.dataset.matchId,cell.getBoundingClientRect().height);
+    // Remember measured rows so a tall name list just beyond the page edge
+    // cannot make the page repeatedly grow and shrink as it enters/leaves.
+    const fallback=Math.min(...cells.map(cell=>cell.getBoundingClientRect().height));
+    let capacity=0,used=0;
+    for(let index=start;index<filtered.length&&capacity+columns<=100;index+=columns){
+      const group=filtered.slice(index,index+columns),height=Math.max(...group.map(({user,index})=>heights.get(String(user.user_id??index))||fallback));
+      if(capacity&&used+gap+height>available)break;
+      used+=(capacity?gap:0)+height;capacity+=group.length;
+    }
+    capacity=Math.max(1,capacity);
+    if(capacity===pageSize)return;
+    pageSize=capacity;
+    pane.scrollTop=0;
+    return true;
   }
   async function hydrateAvatars(users){
     if(provisional||avatarFlight)return;
@@ -63,6 +68,15 @@
   }
   function paint(){
     const filtered=matches();start=Math.min(start,Math.max(0,filtered.length-1));
+    setSendStatus('','');
+    // Estimate with the current page, then measure any newly exposed rows
+    // before a frame can present an incorrect page boundary. A tall last row
+    // can shrink the estimate. Defer further reflow to the resize observer.
+    let visible=renderPage(filtered);
+    for(let pass=0;pass<2 && measure(filtered);pass++)visible=renderPage(filtered);
+    queueMicrotask(()=>hydrateAvatars(visible));
+  }
+  function renderPage(filtered){
     const visible=filtered.slice(start,start+pageSize);
     count.textContent=search.value.trim()?`${filtered.length.toLocaleString()} / ${rows.length.toLocaleString()}`:rows.length.toLocaleString();
     count.setAttribute('aria-label',search.value.trim()?`${filtered.length.toLocaleString()} matching users out of ${rows.length.toLocaleString()}`:`${rows.length.toLocaleString()} users`);
@@ -74,11 +88,14 @@
         <div class="progress-person"><span class="loop-position">${provisional?'…':'#'+esc(user.rank||index+1)}</span><div class="progress-avatar">${avatar?`<img src="${esc(img(avatar))}" alt="" width="30" height="30">`:''}</div><div class="progress-person-name"><b title="${esc(user.username)}">${esc(user.username)}</b><span>Oldest item ${Number.isFinite(Number(user.oldest_days))?Number(user.oldest_days).toFixed(1):'\u2014'} days</span></div><span class="progress-counts">${count} ${count===1?'match':'matches'}</span></div>
         ${tradeNames.length?`<div class="user-trade-names" role="list" aria-label="Matched trades for ${esc(user.username)}">${tradeNames.map(({base,suffix},i)=>`<span class="user-trade-name" role="listitem" data-render-key="user-trade-name-${i}" title="${esc(base+suffix)}"><span class="trade-name-text">${esc(base)}</span>${suffix?`<span class="trade-name-source">${esc(suffix)}</span>`:''}</span>`).join('')}</div>`:''}</section>`;
     }).join('')||`<div class="progress-empty">${search.value.trim()?'No matching users':'No users found'}</div>`);
-    setSendStatus('','');queueMicrotask(()=>hydrateAvatars(visible));fit();
+    return visible;
   }
   search.addEventListener('input',()=>{start=0;previousPages.length=0;pane.scrollTop=0;paint();});
   prev.onclick=()=>{start=previousPages.pop()??0;pane.scrollTop=0;paint();};
   next.onclick=()=>{previousPages.push(start);start+=pageSize;pane.scrollTop=0;paint();};
+  // A breakpoint can move the Send toolbar before the resize observer runs.
+  // Refit in that frame too, after the media query change has been delivered.
+  root.addEventListener('resize',fit);
   const observer=new ResizeObserver(fit);observer.observe(pane);observer.observe(host);observer.observe(toolbar);
   root.MatchCards={progress,hideOverlays(){},hide(){
     cancelAnimationFrame(fitFrame);toolbar.hidden=true;rows=[];key=null;

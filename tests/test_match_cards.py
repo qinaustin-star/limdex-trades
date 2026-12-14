@@ -141,6 +141,22 @@ class MatchCardsTests(unittest.TestCase):
         expect(self.page.locator('.match-recipient .loop-position').first).to_have_text('#1')
         self.assertFalse(self.errors,self.errors)
 
+    def test_first_paint_already_fits_a_tall_row_at_the_page_edge(self):
+        self.show_matches()
+        person=deepcopy(self.data['preview'][0])
+        rows=[{**person, 'user_id':str(1000+i), 'rank':i+1,
+               'trades':[trade(j) for j in range(35 if i==18 else 1)]} for i in range(100)]
+        metrics=self.page.evaluate("""async rows=>{
+          MatchCards.render({preview:rows},'mixed-first-paint');
+          const pane=$('recipientsPane'), count=()=>$('usersView').childElementCount;
+          const initial=count(), overflow=pane.scrollHeight-pane.clientHeight;
+          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+          return {initial,settled:count(),overflow};
+        }""",rows)
+        self.assertGreater(metrics['initial'],12,metrics)
+        self.assertLessEqual(metrics['overflow'],1,metrics)
+        self.assertEqual(metrics['initial'],metrics['settled'],metrics)
+
     def test_users_search_accepts_the_same_short_provider_names_as_sending(self):
         first=deepcopy(self.data['preview'][0]);second=deepcopy(first)
         first['trades'][0]['type']='UpCrown1~ROL-V~1'
