@@ -38,6 +38,14 @@ def _numbers(value):
             if (n := number(part.split(";")[0].strip())) is not None]
 
 
+def server_time(headers, wall_now=None):
+    """Estimate the response time from normalized headers, allowing for clock skew."""
+    server = _date(headers.get("date"))
+    if server is not None:
+        return server + (number(headers.get("age")) or 0)
+    return time.time() if wall_now is None else wall_now
+
+
 def backoff(base, attempt):
     ceiling = min(60.0, base * 2 ** min(max(0, attempt), 10))
     return random.uniform(ceiling / 2, ceiling)
@@ -50,10 +58,7 @@ def rate_delay(profile, status, headers, body=None, *, wall_now=None, fallback_d
     exhausted = any(n == 0 for n in _numbers(h.get("x-ratelimit-remaining", "")))
     if status not in (429, 503) and not (200 <= status < 300 and exhausted):
         return None, ""
-    now = time.time() if wall_now is None else wall_now
-    # Server Date avoids turning local clock drift into an early retry.
-    server = _date(h.get("date"))
-    origin = server + (number(h.get("age")) or 0) if server is not None else now
+    origin = server_time(h, wall_now)
     hints = []
     raw = h.get("retry-after")
     delay = number(raw)

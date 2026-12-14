@@ -1004,10 +1004,6 @@ class TradeBotService:
             all_filtered_users[asset_id] = filtered_users
             user_set = set(filtered_users.keys())
             candidates_set = user_set if candidates_set is None else candidates_set & user_set
-        if gathered is not None and not single_item and candidates_set:
-            # Quantity and intersection checks eliminate partial matches for free.
-            allowed = self._profiles.select(candidates_set)
-            candidates_set = {uid for uid in candidates_set if str(uid) in allowed}
         final_candidates = {}
         for user_id in candidates_set or set():
             username = None
@@ -1027,6 +1023,10 @@ class TradeBotService:
                     "uaids": all_uaids,
                     "days_owned": max_days_owned,
                 }
+        if gathered is not None and not single_item and final_candidates:
+            # Check quantities, common ownership and usable names before any I/O.
+            allowed = self._profiles.select(final_candidates)
+            return {uid: row for uid, row in final_candidates.items() if str(uid) in allowed}
         return final_candidates
 
     def find_candidates(self, trade_types):
@@ -1039,7 +1039,7 @@ class TradeBotService:
                                           thread_name_prefix="matching") as pool:
             result = self._find_candidates(trade_types, pool)
         self.print(f"[recipients] {profiles.checked} checked, {profiles.fetched} fetched, "
-                   f"{profiles.checked - profiles.fetched} cached.")
+                   f"{profiles.cached} cached.")
         if not profiles.saved:
             self.print("[recipients] Could not save the local profile cache.")
         return result

@@ -170,8 +170,9 @@ class RecipientMetricsTests(_StableTmpTestCase):
     def test_intersection_and_quantities_precede_profile_fetch(self):
         self.filters.update(max_trade_ads=0)
         self.assertTrue(self.service._load_recipient_exclusions())
-        by_id = {"a": [owner(1), owner(2), owner(3), owner(3), owner(4), owner(4)],
-                 "b": [owner(2), owner(3), owner(4), owner(5)],
+        unnamed = dict(owner(6), username="")
+        by_id = {"a": [owner(1), owner(2), owner(3), owner(3), owner(4), owner(4), unnamed, unnamed],
+                 "b": [owner(2), owner(3), owner(4), owner(5), owner(6)],
                  "c": [owner(4), owner(9)]}
         with mock.patch.object(self.service, "_get_raw_item_owners", side_effect=by_id.get), \
                 mock.patch.object(metrics.RecipientProfiles, "_fetch", return_value=(None, 0)) as fetch:

@@ -46,8 +46,12 @@ in the Send step’s **Run settings**. Enter whole numbers and choose **Save
 changes**. Both endpoints count. Zero is valid. Leave all four fields
 blank to skip profile lookups and cache reads.
 
-**Prepare** checks [Rolimon’s public player info](https://api.rolimons.com/players/v1/playerinfo/1)
-for matching owners. One anonymous request per uncached player returns
+Keep the limits blank unless you have permission for automated access.
+[Rolimon’s terms](https://www.rolimons.com/termsandprivacy) restrict
+automated access to the site and its APIs, including owner pages.
+
+**Prepare** checks Rolimon’s player info for matching owners.
+One anonymous request per uncached player returns
 inventory value (`value`) and total trade ads (`num_trade_ads`). These are
 Rolimon’s figures, which can lag the live inventory. A private inventory
 counts as an unknown value. **Allow missing data** skips unknown fields.
@@ -60,13 +64,21 @@ Stop and prepare again to change the limits.
 
 - The first run may take longer for new players or restrictive filters.
   The run log shows how many profiles were fetched and reused.
+- A minimum of zero still checks that the metric is known. With **Allow
+  missing data** on and only zero minimums, everyone passes those limits,
+  so the app skips profile requests entirely.
 - The app saves user IDs, timestamps and the two metrics in
   `data/recipient_profiles_v1.json` for reuse for 30 minutes. Keep it
   private. Close the app and remove this file to force fresh lookups.
   Old CSV files are ignored.
-- On a service failure or rate limit, preparation stops before sending.
-  Try preparing again after the provider recovers. Missing-data settings
-  do not override service errors.
+- The first uncached lookup checks the available quota. The app allows up
+  to eight concurrent requests after receiving an uncached counter.
+  Each attempt reserves a slot. Cached responses cannot refill the budget.
+  The app shares this budget across preparations until reset or app exit.
+- If a lookup is needed and the budget is exhausted, preparation stops
+  before sending. Wait for the displayed retry time, then prepare again.
+  Completed lookups remain cached. Service errors also stop preparation,
+  even with **Allow missing data** on.
 
 ## Tests
 

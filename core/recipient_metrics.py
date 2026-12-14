@@ -15,6 +15,7 @@ PLAYER_URL = "https://api.rolimons.com/players/v1/playerinfo/"
 SCOPE = ("rolimons_playerinfo",)
 WORKERS = 8
 CACHE_SECONDS = 30 * 60
+_FALLBACK_SECONDS = 60
 CACHE_NAME = "recipient_profiles_v1.json"
 MAX_INTEGER = (1 << 53) - 1
 FIELDS = ("inventory_value", "trade_ads")
@@ -69,12 +70,92 @@ def _cooldown_error():
     return MetricsError("Rolimon’s player lookup paused." + retry)
 
 
+class _ProfileBudget:
+    """One allowance for all matching groups and preparations in this process."""
+
+    def __init__(self):
+        self._condition = threading.Condition()
+        self._active = 0
+        self._left = None
+        self._until = 0
+        self._has_reset = False
+        self._parallel = False
+
+    def acquire(self, check_running):
+        with self._condition:
+            while True:
+                check_running()
+                if rate.remaining(SCOPE):
+                    raise _cooldown_error()
+                now = time.monotonic()
+                if now >= self._until:
+                    # Use the first actual cache miss to learn the new quota.
+                    # Don't spend eight slots or send a separate probe.
+                    if not self._active:
+                        self._left = None
+                        self._has_reset = self._parallel = False
+                        break
+                elif self._left == 0:
+                    rate.defer(SCOPE, self._until - now)
+                    raise _cooldown_error()
+                elif self._active < (WORKERS if self._parallel else 1):
+                    break
+                self._condition.wait(0.1)
+            self._active += 1
+            if self._left is not None:
+                self._left -= 1
+
+    def finish(self, response):
+        with self._condition:
+            self._active -= 1
+            try:
+                if response is not None and response.status_code in (200, 404):
+                    self._observe(rate.headers_of(response.headers))
+            finally:
+                self._condition.notify_all()
+
+    def _observe(self, headers):
+        now = time.monotonic()
+        cached = (headers.get("cf-cache-status", "").upper() in {"HIT", "STALE", "UPDATING"}
+                  or (rate.number(headers.get("age")) or 0) > 0)
+        reset = rate.number(headers.get("x-ratelimit-reset"))
+        if reset is not None and (not self._has_reset or (not cached and not self._parallel)):
+            seconds = reset - rate.server_time(headers)
+            if seconds > 0:
+                self._has_reset = True
+                self._until = now + seconds
+        if not self._has_reset and self._until <= now:
+            # A missing reset is not evidence of a per-minute limit. Recheck
+            # with one request after the same fallback used for a headerless 429.
+            self._until = now + _FALLBACK_SECONDS
+
+        # Responses can arrive out of order or carry old CDN counters. A
+        # response can reduce the current allowance, never refill it. Each
+        # request, including a retry, already reserved a slot before dispatch.
+        remaining = rate.number(headers.get("x-ratelimit-remaining"))
+        limit = rate.number(headers.get("x-ratelimit-limit"))
+        # Require an uncached counter before allowing concurrent starts.
+        # A cached reply may describe a different client's quota.
+        if not cached and remaining is not None:
+            self._parallel = True
+        if limit is not None:
+            maximum = max(0, int(limit) - 1)
+            remaining = maximum if remaining is None else min(maximum, remaining)
+        if remaining is not None and (self._left is None or remaining < self._left):
+            # An unexpected drop can reflect another client spending quota.
+            # Outstanding requests may not yet be in the server's count.
+            self._left = max(0, int(remaining) - self._active)
+
+
+_budget = _ProfileBudget()
+
+
 def _parse(response):
     status = response.status_code
     headers = rate.headers_of(response.headers)
-    delay, reason = rate.rate_delay("rolimons_web", status, headers, fallback_delay=60)
+    delay, reason = rate.rate_delay("rolimons_web", status, headers, fallback_delay=_FALLBACK_SECONDS)
     if delay is None and headers.get("x-ratelimit-remaining", "").strip() == "0":
-        delay = 60
+        delay = _FALLBACK_SECONDS
     if delay is not None:
         rate.defer(SCOPE, max(1, delay))
     if status == 429:
@@ -111,9 +192,14 @@ class RecipientProfiles:
             if low is not None or high is not None:
                 self._bounds.append((i, low, high))
         self._allow_missing = filters.get("include_unknown_recipients", False)
+        # With missing data allowed, a range covering every representable
+        # value cannot reject anyone. Still record the exact prepared IDs.
+        self._needs_data = not self._allow_missing or any(
+            low not in (None, 0) or high not in (None, MAX_INTEGER)
+            for _, low, high in self._bounds)
         self._stopped = stop_check
         self._path = Path(state.store_path(CACHE_NAME))
-        self._cache = _read_cache(self._path, time.time())
+        self._cache = _read_cache(self._path, time.time()) if self._needs_data else {}
         self._local = threading.local()
         self._sessions = []
         self._lock = threading.Lock()
@@ -126,6 +212,10 @@ class RecipientProfiles:
     @property
     def checked(self):
         return len(self._decisions)
+
+    @property
+    def cached(self):
+        return self.checked - self.fetched if self._needs_data else 0
 
     def excluded(self, user_id):
         # Sending never performs I/O or admits an unchecked recipient.
@@ -158,13 +248,12 @@ class RecipientProfiles:
             self._sessions.append(session)
         session = self._local.session
         for attempt in range(2):
-            self.check_running()
-            if rate.remaining(SCOPE):
-                raise _cooldown_error()
             session.cookies.clear()
+            response = None
+            _budget.acquire(self.check_running)
             try:
                 response = session.get(PLAYER_URL + uid, timeout=(2.5, 4), allow_redirects=False)
-                break
+                return _parse(response)
             except (requests.ConnectionError, requests.Timeout):
                 # A reused socket can close between groups. Retry a read once,
                 # never a provider rejection or rate-limited response.
@@ -172,7 +261,8 @@ class RecipientProfiles:
                     raise MetricsError(_UNAVAILABLE) from None
             except requests.RequestException:
                 raise MetricsError(_UNAVAILABLE) from None
-        return _parse(response)
+            finally:
+                _budget.finish(response)
 
     def _matches(self, values):
         for index, low, high in self._bounds:
@@ -211,6 +301,9 @@ class RecipientProfiles:
         with self._lock:
             if uid in self._decisions:
                 return self._decisions[uid]
+            if not self._needs_data:
+                self._decisions[uid] = True
+                return True
             if uid in self._cache:
                 self._decisions[uid] = self._matches(self._cache[uid][1:])
                 return self._decisions[uid]

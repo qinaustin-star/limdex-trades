@@ -1,5 +1,7 @@
 """Public player contract, bounded admission, local cache and privacy."""
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+from email.utils import formatdate
 import json
 import threading
 import time
@@ -22,6 +24,7 @@ class ProfileTests(_StableTmpTestCase):
         self.filters = dict(min_inventory_value=45000, max_inventory_value=72000,
                             min_trade_ads=0, max_trade_ads=11)
         self.enterContext(mock.patch.object(profiles, "SCOPE", ("test", self._tmp)))
+        self.enterContext(mock.patch.object(profiles, "_budget", profiles._ProfileBudget()))
 
     def make(self):
         return profiles.RecipientProfiles(self.filters, lambda: False)
@@ -157,3 +160,154 @@ class ProfileTests(_StableTmpTestCase):
     def test_profile_404_never_hides_a_bad_endpoint(self):
         with self.assertRaises(profiles.MetricsError):
             profiles._parse(response(404, success=False, code=3, message="Not found"))
+
+    def test_parallel_requests_wait_for_first_miss_and_reserve_the_last_slots(self):
+        first = threading.Event()
+        release = threading.Event()
+        together = threading.Barrier(2)
+        def serve(url, **kwargs):
+            if not first.is_set():
+                first.set()
+                self.assertTrue(release.wait(3))
+                return response(headers={"X-RateLimit-Remaining": "2"}, success=True, value=45000, num_trade_ads=1)
+            together.wait(3)
+            # Neither a HIT nor a response that arrives late can add slots.
+            return response(headers={"X-RateLimit-Remaining": "899", "CF-Cache-Status": "HIT"},
+                            success=True, value=45000, num_trade_ads=1)
+
+        with mock.patch.object(profiles.requests.Session, "get", side_effect=serve) as get:
+            with self.make() as run, ThreadPoolExecutor(1) as pool:
+                pending = pool.submit(run.select, [1, 2, 3])
+                try:
+                    self.assertTrue(first.wait(2))
+                    self.assertEqual(get.call_count, 1)
+                finally:
+                    release.set()
+                self.assertEqual(pending.result(timeout=4), {"1", "2", "3"})
+            with self.assertRaisesRegex(profiles.MetricsError, "Retry in"), self.make() as next_run:
+                next_run.select([4])
+            with self.make() as cached:
+                self.assertEqual(cached.select([1, 2, 3]), {"1", "2", "3"})
+            self.assertEqual(get.call_count, 3)
+
+    def test_budget_is_atomic_when_more_workers_than_slots_are_waiting(self):
+        replies = [response(headers={"X-RateLimit-Remaining": str(left)}, success=True,
+                            value=45000, num_trade_ads=1) for left in [2, 899, 899]]
+        with mock.patch.object(profiles.requests.Session, "get", side_effect=replies) as get:
+            with self.assertRaisesRegex(profiles.MetricsError, "Retry in"), self.make() as run:
+                run.select(range(1, 150))
+            self.assertEqual(get.call_count, 3)
+            self.assertTrue(run.excluded(1))
+            self.assertEqual(len(json.loads(self.cache.read_text())), 3)
+
+    def test_headerless_and_cached_responses_cannot_start_a_burst(self):
+        started = threading.Event()
+        release = threading.Event()
+        def serve(url, **kwargs):
+            if url.endswith("/1"):
+                return response(success=True, value=45000, num_trade_ads=1)
+            if url.endswith("/2"):
+                return response(headers={"CF-Cache-Status": "HIT", "X-RateLimit-Remaining": "899"},
+                                success=True, value=45000, num_trade_ads=1)
+            started.set()
+            self.assertTrue(release.wait(3))
+            headers = {"CF-Cache-Status": "EXPIRED", "X-RateLimit-Remaining": "0"}
+            return response(headers=headers, success=True, value=45000, num_trade_ads=1)
+
+        with mock.patch.object(profiles.requests.Session, "get", side_effect=serve) as get, \
+                self.make() as run, ThreadPoolExecutor(1) as pool:
+            self.assertEqual(run.select([1]), {"1"})
+            pending = pool.submit(run.select, range(2, 12))
+            try:
+                self.assertTrue(started.wait(2))
+                self.assertEqual(get.call_count, 3)
+            finally:
+                release.set()
+            with self.assertRaisesRegex(profiles.MetricsError, "Retry in"):
+                pending.result(timeout=4)
+            self.assertEqual(get.call_count, 3)
+
+    def test_lower_counts_apply_immediately_and_cached_counts_never_refill(self):
+        headers = [
+            {"X-RateLimit-Limit": "900", "X-RateLimit-Remaining": "899"},
+            {"X-RateLimit-Remaining": "1"},
+            {"X-RateLimit-Remaining": "893", "Age": "7", "CF-Cache-Status": "HIT"},
+        ]
+        with mock.patch.object(profiles.requests.Session, "get", side_effect=[
+                response(headers=h, success=True, value=51000, num_trade_ads=4) for h in headers]) as get:
+            for uid in (1, 2, 3):
+                with self.make() as run:
+                    self.assertEqual(run.select([uid]), {str(uid)})
+            with self.assertRaises(profiles.MetricsError), self.make() as run:
+                run.select([4])
+            self.assertEqual(get.call_count, 3)
+
+    def test_reset_uses_server_clock_and_age_without_assuming_a_window_length(self):
+        now = [80.0]
+        origin = 1800000000
+        initial = {"Date": formatdate(origin, usegmt=True), "Age": "7",
+                   "X-RateLimit-Remaining": "1", "X-RateLimit-Reset": str(origin + 101)}
+        stale = {"X-RateLimit-Remaining": "899", "X-RateLimit-Reset": str(origin + 8),
+                 "Date": formatdate(origin, usegmt=True), "CF-Cache-Status": "HIT"}
+        with mock.patch.object(profiles.time, "monotonic", side_effect=lambda: now[0]), \
+                mock.patch.object(profiles.requests.Session, "get", side_effect=[
+                    response(headers=h, success=True, value=45000, num_trade_ads=1)
+                    for h in (initial, stale, initial)]) as get:
+            with self.make() as run:
+                self.assertEqual(run.select([1, 2]), {"1", "2"})
+            now[0] += 93
+            with self.assertRaises(profiles.MetricsError), self.make() as run:
+                run.select([3])
+            self.assertEqual(profiles.rate.remaining(profiles.SCOPE), 1)
+            now[0] += 1
+            with self.make() as run:
+                self.assertEqual(run.select([3]), {"3"})
+            self.assertEqual(get.call_count, 3)
+
+    def test_retry_spends_a_slot_and_invalid_hints_cannot_replenish_it(self):
+        with mock.patch.object(profiles.requests.Session, "get", side_effect=[
+                response(headers={"X-RateLimit-Limit": "3", "X-RateLimit-Remaining": "899"},
+                         success=True, value=45000, num_trade_ads=1),
+                profiles.requests.Timeout(),
+                response(headers={"X-RateLimit-Remaining":"nan", "X-RateLimit-Reset":"bad"},
+                         success=True, value=45000, num_trade_ads=1)]) as get:
+            with self.make() as run:
+                self.assertEqual(run.select([1]), {"1"})
+                self.assertEqual(run.select([2]), {"2"})
+            with self.assertRaises(profiles.MetricsError), self.make() as run:
+                run.select([3])
+            self.assertEqual(get.call_count, 3)
+
+    def test_wait_for_first_header_is_cancellable(self):
+        stopping = threading.Event()
+        waiting = threading.Event()
+        def check():
+            waiting.set()
+            if stopping.is_set():
+                raise profiles.MetricsError("stopped")
+        budget = profiles._budget
+        budget.acquire(lambda: None)
+        with ThreadPoolExecutor(1) as pool:
+            pending = pool.submit(budget.acquire, check)
+            try:
+                self.assertTrue(waiting.wait(1))
+                stopping.set()
+                with self.assertRaisesRegex(profiles.MetricsError, "stopped"):
+                    pending.result(timeout=1)
+            finally:
+                budget.finish(None)
+
+    def test_all_values_including_unknown_pass_without_cache_or_network(self):
+        self.filters = {"min_trade_ads": 0, "max_inventory_value": profiles.MAX_INTEGER,
+                        "include_unknown_recipients": True}
+        with mock.patch.object(profiles, "_read_cache", side_effect=AssertionError("cache")), \
+                mock.patch.object(profiles.requests, "Session", side_effect=AssertionError("network")), \
+                self.make() as run:
+            self.assertEqual(run.select(["invalid", 1, 1, 2, 3], limit=2), {"1", "2"})
+            self.assertTrue(run.excluded(3))
+            self.assertEqual((run.checked, run.cached, run.fetched), (2, 0, 0))
+        self.filters["include_unknown_recipients"] = False
+        with mock.patch.object(profiles.RecipientProfiles, "_fetch", return_value=(50000, None)) as get, \
+                self.make() as strict:
+            self.assertEqual(strict.select([1]), set())
+            get.assert_called_once_with("1")
