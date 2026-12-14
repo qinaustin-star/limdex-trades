@@ -14,5 +14,5 @@ The localhost UI uses fixed port 5000. Native desktop dependencies are kept
 in the folder package rather than unpacked on every launch.
 
 `extension/` is an optional credential-sync browser extension and native host.
-It differs from `qinaustin-star/rolimons-extension`, which filters the catalog
-and stages item exports into Limdex Market.
+[Limdex Catalog](https://github.com/qinaustin-star/rolimons-extension)
+filters the catalog and stages item exports into Limdex Market separately.

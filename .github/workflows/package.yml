@@ -9,6 +9,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
@@ -19,7 +21,7 @@ jobs:
           python -m pip check
       - name: Build application files
         shell: cmd
-        run: build.bat
+        run: .\build.bat
       - name: Validate package and include installation and license files
         shell: pwsh
         run: |
@@ -32,13 +34,8 @@ jobs:
         with:
           name: trade-bot-ecosystem-windows-x64
           path: |
-            dist/UnifiedApp.exe
-            dist/_internal/
-            dist/SHA256SUMS.txt
-            dist/LICENSE
-            dist/ATTRIBUTION.txt
-            dist/THIRD_PARTY_NOTICES.txt
-            dist/README.txt
-            dist/resources/Values.txt
+            build/release/*.zip
+            build/release/*.zip.sha256
+            build/release/*.zip.build.json
           if-no-files-found: error
           retention-days: 14

@@ -10,6 +10,7 @@ import sys
 root=Path(__file__).resolve().parents[1]
 (root/'build').mkdir(exist_ok=True)
 args=[sys.executable,'-m','PyInstaller','--onedir','--windowed','--noconfirm','--clean',
+      '--paths',str(root/'tools/frozen'),'--additional-hooks-dir',str(root/'tools/build_hooks'),
       '--name','UnifiedApp','--distpath','build/startup-dist','--workpath','build/startup-work',
       '--specpath','build','--icon',str(root/'webui/static/ecosystem.ico')]
 for resource in ('webui/templates;webui/templates','webui/static;webui/static',

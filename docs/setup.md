@@ -14,8 +14,9 @@ python main.py
 
 The application starts a loopback-only Flask UI inside pywebview. Enter your
 own configuration in Settings. A clean clone contains no credentials or
-historical account data. Legacy migration is optional; old scripts are not
-required to install the application.
+historical account data. First launch can automatically import settings from legacy scripts nearby
+and merge source data into a new `dist` installation. Use an empty parent
+folder for a clean first launch. An ordinary startup may contact providers.
 
 ```powershell
 .\build.bat
@@ -105,9 +106,22 @@ python -m playwright install chromium
 python tools/run_checks.py
 ```
 
-This runner uses a disposable source copy and blocks external Python TCP and native curl HTTP
-connections (loopback remains available for browser/asyncio infrastructure). Some integration/parity checks depend on a specifically named
-sibling repository and can skip when it is absent. The repository Actions page records current check results.
+This runner tests a disposable source copy. It blocks provider DNS and
+socket calls and native curl HTTP, and restricts Chromium networking. The
+loopback UI and mocked browser routes remain available.
+
+## Check a package
+
+Use a separate environment with `requirements.lock.txt` in a clean Git
+checkout. Run `.\build.bat`, then `python tools/prepare_release.py --exe UnifiedApp.exe`.
+The ZIP and its checksum and build record appear under `build/release`.
+Check the source commit in `BUILD.json` and each entry in `SHA256SUMS.txt`.
+These records do not authenticate the publisher.
+
+For a local launch check, extract to a disposable folder without previous
+settings. Run `.\UnifiedApp.exe --offline-check`. This skips provider warmup and
+restricts the app's network calls to loopback. Use only blank settings.
+This diagnostic still writes local files and does not replace OS isolation.
 
 ## Drop-detection tier file
 
