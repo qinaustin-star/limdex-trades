@@ -2,10 +2,10 @@
 
 ## Permission
 
-The permission recorded on 2026-11-09 covers this personal project only.
-Keep these assets private. Obtain permission or replace them before
-redistributing the app, its source or screenshots. The project MIT
-license does not cover these images.
+The original permission recorded on 2026-11-09 covered a personal project.
+On 2026-12-14 the maintainer confirmed permission to use this artwork in
+Limdex. The project’s MIT license does not cover these images or grant
+permission to reuse them separately.
 
 ## Sources and transformations
 
