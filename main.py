@@ -9,6 +9,17 @@ import sys
 import threading
 import time
 
+# The watchdog restarts with different arguments. Keep the guard inherited.
+_OFFLINE_CHECK = __name__ == "__main__" and (
+    "--offline-check" in sys.argv or os.environ.get("LIMDEX_OFFLINE_CHECK") == "1")
+if _OFFLINE_CHECK:
+    os.environ["LIMDEX_OFFLINE_CHECK"] = "1"
+# A release test can also exercise normal warmup with the transport guard.
+_LOCAL_ONLY = _OFFLINE_CHECK or (__name__ == "__main__" and os.environ.get("LIMDEX_LOOPBACK_ONLY") == "1")
+if _LOCAL_ONLY:
+    from core import offline_check
+    offline_check.guard(lambda kind: print(f"Offline check blocked {kind}"))
+
 from webui.server import create_app
 
 
@@ -242,7 +253,9 @@ def _run_app():
     cfg = core_config.ensure_ready()
 
     port = 5000
-    app = create_app(warm_context=True)
+    app = create_app() if _OFFLINE_CHECK else create_app(warm_context=True)
+    if _LOCAL_ONLY:
+        offline_check.local_content(app)
     from werkzeug.serving import make_server
     try:
         server = make_server("127.0.0.1", port, app, threaded=True)
@@ -328,7 +341,12 @@ def _run_app():
 
         threading.Thread(target=_page_watchdog, daemon=True).start()
 
-        webview.start(_boot)
+        if _LOCAL_ONLY:
+            import tempfile
+            with tempfile.TemporaryDirectory(prefix="limdex-webview-", ignore_cleanup_errors=True) as profile:
+                webview.start(_boot, gui="edgechromium", private_mode=True, storage_path=profile)
+        else:
+            webview.start(_boot)
     except ImportError:
         print(f"pywebview not available - server running at http://127.0.0.1:{port}")
         while True:

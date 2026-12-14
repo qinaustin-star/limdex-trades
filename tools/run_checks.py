@@ -1,7 +1,6 @@
-"""Run the existing suite in a disposable copy; deny external Python HTTP/TCP."""
+"""Run the existing suite in a disposable copy; deny provider traffic."""
 from pathlib import Path
 import argparse
-import ipaddress
 import json
 import traceback
 from collections import Counter
@@ -19,7 +18,6 @@ parser.add_argument('--name',action='append',default=[],help='Specific unittest 
 args=parser.parse_args()
 if args.worker:
     sys.path.insert(0,str(ROOT))
-    import socket
     import unittest
     attempts=[]
     current_test="discovery"
@@ -31,30 +29,16 @@ if args.worker:
             if rel.as_posix()!='tools/run_checks.py':
                 frames.append(f'{rel.as_posix()}:{frame.lineno}:{frame.name}')
         attempts.append(current_test+' | '+kind+' | '+' > '.join(frames[-4:]))
-    original_connect=socket.socket.connect
-    original_connect_ex=socket.socket.connect_ex
-    def loopback(address):
-        if not isinstance(address,tuple): return True
-        try: return ipaddress.ip_address(address[0]).is_loopback
-        except ValueError: return address[0]=='localhost'
-    def guard(original):
-        def call(sock,address,*args,**kwargs):
-            if not loopback(address):
-                record('blocked external TCP')
-                raise OSError('External network disabled during isolated tests')
-            return original(sock,address,*args,**kwargs)
-        return call
-    socket.socket.connect=guard(original_connect)
-    socket.socket.connect_ex=guard(original_connect_ex)
-    # curl_cffi uses native networking and bypasses Python's socket layer.
-    try:
-        import curl_cffi.requests
-        def deny_native(*args,**kwargs):
-            record('blocked native HTTP')
-            raise OSError('Native HTTP disabled during isolated tests')
-        curl_cffi.requests.Session.request=deny_native
-        curl_cffi.requests.request=deny_native
-    except ImportError: pass
+    from core.offline_check import BROWSER_ARGS, guard
+    guard(record)
+    # Chromium normally makes its own connections outside Python. Page routes
+    # still satisfy mocked origins before the browser needs any DNS or proxy.
+    from playwright.sync_api import BrowserType
+    original_launch = BrowserType.launch
+    def offline_launch(browser, *args, **kwargs):
+        kwargs["args"] = [*(kwargs.get("args") or []), *BROWSER_ARGS]
+        return original_launch(browser, *args, **kwargs)
+    BrowserType.launch = offline_launch
     suite=(unittest.defaultTestLoader.loadTestsFromNames(args.name) if args.name else
            unittest.defaultTestLoader.discover('tests',pattern=args.pattern,top_level_dir='.'))
     class OfflineResult(unittest.TextTestResult):
@@ -63,6 +47,8 @@ if args.worker:
             current_test=test.id()
             super().startTest(test)
     result=unittest.TextTestRunner(verbosity=1,resultclass=OfflineResult).run(suite)
+    for skipped, reason in result.skipped:
+        print('Skipped:', skipped.id(), reason)
     print('External network attempts blocked:',len(attempts))
     if attempts: print('Blocked call sites:',json.dumps(dict(Counter(attempts)),sort_keys=True))
     sys.exit(0 if result.wasSuccessful() and not attempts else 1)
