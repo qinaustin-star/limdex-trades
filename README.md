@@ -12,11 +12,11 @@ Review both sides of a Roblox limiteds trade, exclude one owned copy and prepare
 
 ## Start on Windows x64
 
-Extract the complete ZIP to a new writable folder. Keep `UnifiedApp.exe` beside `_internal` and follow `README.txt`. Back up the old folder with the app closed before updating. Launching the app can contact providers. Leave account fields empty on first inspection.
+Extract the complete ZIP to a new writable folder. Private v0.1.2 already contains `Trade Bot Ecosystem\dist`. For a flat local ZIP, create that layout for optional integrations. Keep `UnifiedApp.exe` beside `_internal` and read the included instructions. Back up the old folder with the app closed before updating. Launching the app can contact providers. Leave account fields empty on first inspection.
 
 Open **Review** to compare proposals. In **Send**, select **Inventory** and exclude any copy you want to keep. **Prepare** looks up matches. **Start send** can send real trades. Check [recipient filters and provider limits](docs/setup.md#optional-recipient-filters) before enabling lookups.
 
-[Credential Sync](extension/README.md) is optional, starts off and comes from the source checkout. It can copy sessions into unencrypted settings. Catalog is separate.
+[Credential Sync](extension/README.md) is optional and starts off. Private v0.1.2 includes it under `extension`. Current Windows builds leave it in the source checkout. The old installer attempts registration across browsers and machine-wide locations. It can copy sessions into unencrypted settings. Catalog is separate.
 
 ## Build and test from source
 
@@ -29,10 +29,17 @@ python -m pip install -r requirements-dev.txt
 python -m pip check
 python -m playwright install chromium
 python tools/run_checks.py
+```
+
+Use a separate clean checkout and activated Python 3.12 environment for a release build.
+
+```powershell
+python -m pip install -r requirements.lock.txt
+python -m pip check
 .\build.bat
 python tools/prepare_release.py --exe UnifiedApp.exe
 ```
 
-Use a clean environment with `requirements.lock.txt` for a release build. Check the resulting `dist` before launching anything. Never package an installation with user data.
+Check the resulting `dist` before launching anything. Never package an installation with user data.
 
 [History](https://github.com/qinaustin-star/trade-bot-ecosystem/commits/main/) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE) · [Third-party terms](docs/attribution.md)
