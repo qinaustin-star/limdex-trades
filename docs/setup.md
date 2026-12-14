@@ -39,6 +39,22 @@ Bot's credential-sync extension is a separate optional extension in its
 It starts off. Open its popup, choose services, save preferences to grant site
 access, then use Sync now or explicitly enable automatic sync.
 
+## Preparing a send
+
+Open **Send** to check the staged queue against local owner and recipient
+records. **Users** marks these provisional matches **Cached**. Opening
+the tab spends no player lookup quota.
+
+Choose **Prepare** to check missing data and review matches before sending.
+Search by username, ID, trade, or item as results arrive. The numbers appear
+once the full list is in priority order. Preparation alone sends no trades.
+
+**Start send** authorizes live trades. You can confirm it while preparation
+is running or wait for review. Both paths use the same worker and matches.
+A fixed startup delay begins on approval and runs alongside any remaining
+preparation. **Auto** checks holds during matching and calculates the rolling
+24-hour wait from the final list and send limits. Use **Stop** to cancel.
+
 ## Optional recipient filters
 
 Open **Settings > Sender > Recipient filters** or use **Recipient filters**
@@ -50,7 +66,7 @@ Keep the limits blank unless you have permission for automated access.
 [Rolimon’s terms](https://www.rolimons.com/termsandprivacy) restrict
 automated access to the site and its APIs, including owner pages.
 
-**Prepare** checks Rolimon’s player info for matching owners.
+**Prepare** or a direct **Start send** checks Rolimon’s player info for matching owners.
 One anonymous request per uncached player returns
 inventory value (`value`) and total trade ads (`num_trade_ads`). These are
 Rolimon’s figures, which can lag the live inventory. A private inventory

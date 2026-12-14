@@ -52,6 +52,139 @@ class PreparedRunTests(_StableTmpTestCase):
         self.assertEqual(self.owners.call_count,lookups)
         self.assertFalse(self.bot.status()['awaiting_review'])
 
+    def test_fixed_delay_starts_at_approval_even_after_long_idle_and_review(self):
+        self.bot.cfg['delays']['start_time_delay_minutes'] = 2
+        clock = [30000.0]
+        with mock.patch('executor.trade_bot.time.monotonic', side_effect=lambda: clock[0]), \
+             mock.patch.object(self.bot, '_sleep_with_progress') as sleep:
+            self.bot.start(wait_for_review=True)
+            self.wait_ready()
+            clock[0] += 500
+            self.assertEqual(self.bot.status()['startup_remaining'], 0)
+            self.bot.resume_prepared()
+            self.bot._thread.join(3)
+        sleep.assert_called_once_with(120, 'Waiting before sending trades')
+        self.assertEqual(len(self.client.sent), 1)
+
+    def test_early_start_uses_matching_worker_and_only_remaining_delay(self):
+        from webui import server
+        self.bot.cfg['delays']['start_time_delay_minutes'] = 2
+        clock = [1000.0]
+        entered, release = threading.Event(), threading.Event()
+        def blocked(*args):
+            entered.set()
+            release.wait(3)
+            return OWNERS
+        self.owners.side_effect = blocked
+        with mock.patch('executor.trade_bot.time.monotonic', side_effect=lambda: clock[0]), \
+             mock.patch.object(self.bot, '_sleep_with_progress') as sleep, \
+             mock.patch.object(server, '_build_context', return_value={'bot': self.bot}):
+            http = server.create_app().test_client()
+            self.bot.start(wait_for_review=True)
+            worker = self.bot._thread
+            try:
+                self.assertTrue(entered.wait(2))
+                status = self.bot.status()
+                self.assertTrue(status['can_start'])
+                approval = {'preparation_id': status['preparation_id']}
+                def start(body):
+                    return http.post('/api/send/start', json=body).status_code
+                for bad in ({}, {'preparation_id': None}, {'preparation_id': 'old'},
+                            dict(approval, dry_run=True), dict(approval, max_trades_sent=5)):
+                    self.assertEqual(start(bad), 409)
+                clock[0] += 900
+                self.assertEqual(start(approval), 200)
+                clock[0] += 35
+                self.assertEqual(self.bot.status()['startup_remaining'], 85)
+                self.assertFalse(self.bot.status()['can_start'])
+                self.assertEqual(start(approval), 409)
+                self.assertEqual(self.client.sent, [])
+            finally:
+                release.set()
+                worker.join(3)
+            self.assertEqual(start(approval), 409)
+        self.assertIs(self.bot._thread, worker)
+        self.assertEqual(self.owners.call_count, 1)
+        sleep.assert_called_once_with(85, 'Waiting before sending trades')
+        self.assertEqual(len(self.client.sent), 1)
+
+    def test_auto_hold_lookup_overlaps_matching_and_cap_uses_final_count(self):
+        self.bot.cfg['delays'].update(start_time_delay_minutes='Auto', disable_startup_warnings=True)
+        started, matching = threading.Event(), threading.Event()
+        def estimate(_):
+            started.set()
+            self.assertTrue(matching.wait(2))
+            return 60
+        def owners(*args):
+            matching.set()
+            self.assertTrue(started.wait(2))
+            return OWNERS
+        self.owners.side_effect = owners
+        with mock.patch.object(self.bot, '_predict_hold_wait', side_effect=estimate), \
+             mock.patch.object(self.bot, '_calc_cap_wait', return_value=120) as cap, \
+             mock.patch.object(self.bot, '_sleep_with_progress') as sleep:
+            self.bot.start(wait_for_review=True)
+            self.wait_ready()
+            cap.assert_not_called()
+            self.bot.resume_prepared()
+            self.bot._thread.join(3)
+        self.assertEqual(cap.call_args.args[0], 1)
+        self.assertAlmostEqual(sum(call.args[0] for call in sleep.call_args_list), 120)
+        self.assertEqual(len(self.client.sent), 1)
+
+    def test_guard_failure_after_early_approval_clears_matches_without_notifying(self):
+        entered, release = threading.Event(), threading.Event()
+        def setup():
+            entered.set()
+            release.wait(3)
+        valid = [True]
+        self.bot.start(prepare=setup, wait_for_review=True, prepared_guard=lambda: valid[0])
+        try:
+            self.assertTrue(entered.wait(2))
+            self.bot.resume_prepared()
+            valid[0] = False
+        finally:
+            release.set()
+            self.bot._thread.join(3)
+        status = self.bot.status()
+        self.assertIn('Prepare again', status['last_error'])
+        self.assertFalse(status['users_preview_ready'])
+        self.assertEqual(status['partial_count'], 0)
+        self.assertEqual(self.client.sent, [])
+        self.webhook.assert_not_called()
+
+    def test_direct_delay_includes_provider_setup_and_stop_never_sends(self):
+        self.bot.cfg['delays']['start_time_delay_minutes'] = 1
+        clock = [456.0]
+        entered, fetching = threading.Event(), threading.Event()
+        def pricing():
+            entered.set()
+            self.assertTrue(fetching.wait(2))
+            clock[0] += 45
+        def inventory():
+            fetching.set()
+            self.assertTrue(entered.wait(2))
+        with mock.patch('executor.trade_bot.time.monotonic', side_effect=lambda: clock[0]), \
+             mock.patch.object(self.bot, 'fetch_own_inventory', side_effect=inventory), \
+             mock.patch.object(self.bot, '_sleep_with_progress', side_effect=lambda *args: self.bot.stop()) as sleep:
+            self.bot.start(prepare=pricing)
+            self.bot._thread.join(3)
+        sleep.assert_called_once_with(15, 'Waiting before sending trades')
+        self.assertEqual(self.client.sent, [])
+
+    def test_prepared_inputs_checked_again_after_startup_wait(self):
+        self.bot.cfg['delays']['start_time_delay_minutes'] = 1
+        valid = [True]
+        def changed(*args):
+            valid[0] = False
+        with mock.patch.object(self.bot, '_sleep_with_progress', side_effect=changed):
+            self.bot.start(wait_for_review=True, prepared_guard=lambda: valid[0])
+            self.wait_ready()
+            self.bot.resume_prepared()
+            self.bot._thread.join(3)
+        self.assertEqual(self.client.sent, [])
+        self.assertIn('Prepare again', self.bot.status()['last_error'])
+
     def test_preparation_reports_real_owner_and_matching_counts(self):
         observations=[]
         original=self.bot._set_preparation
@@ -108,6 +241,7 @@ class PreparedRunTests(_StableTmpTestCase):
         self.assertFalse(self.bot.status()['preparing'])
         self.assertIn('fixture setup failed',self.bot.status()['last_error'])
         self.assertEqual(self.client.sent,[])
+        self.webhook.assert_not_called()
 
     def test_stop_while_searching_does_not_later_send(self):
         entered=threading.Event();release=threading.Event()

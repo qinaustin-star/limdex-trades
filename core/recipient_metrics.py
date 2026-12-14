@@ -184,7 +184,7 @@ def _parse(response):
 class RecipientProfiles:
     """Share cached results and in-flight requests across all matching groups."""
 
-    def __init__(self, filters, stop_check):
+    def __init__(self, filters, stop_check, *, cache_only=False):
         validate(filters)
         self._bounds = []
         for i, key in enumerate(FIELDS):
@@ -198,6 +198,7 @@ class RecipientProfiles:
             low not in (None, 0) or high not in (None, MAX_INTEGER)
             for _, low, high in self._bounds)
         self._stopped = stop_check
+        self._cache_only = cache_only
         self._path = Path(state.store_path(CACHE_NAME))
         self._cache = _read_cache(self._path, time.time()) if self._needs_data else {}
         self._local = threading.local()
@@ -307,23 +308,30 @@ class RecipientProfiles:
             if uid in self._cache:
                 self._decisions[uid] = self._matches(self._cache[uid][1:])
                 return self._decisions[uid]
+            if self._cache_only:
+                return None
             if uid not in self._requests:
                 self._requests[uid] = self._pool.submit(self._resolve, uid)
             return self._requests[uid]
 
-    def select(self, user_ids, limit=None):
+    def select(self, user_ids, limit=None, *, on_match=None):
         """Take the first eligible IDs in input order, without over-fetching the cap."""
         pending = {}
         selected = set()
         seen = set()
         ids = iter(user_ids)
         exhausted = False
+        unresolved = 0
+        def accept(uid):
+            selected.add(uid)
+            if on_match:
+                on_match(uid)
         while True:
             self.check_running()
             # Reserve one slot for every outstanding request. A late response
             # never loses its place to a faster or cached user further down.
             while (not exhausted and len(pending) < WORKERS
-                   and (limit is None or len(selected) + len(pending) < limit)):
+                   and (limit is None or len(selected) + len(pending) + unresolved < limit)):
                 try:
                     uid = str(next(ids))
                 except StopIteration:
@@ -334,7 +342,11 @@ class RecipientProfiles:
                 seen.add(uid)
                 decision = self._decision(uid)
                 if decision is True:
-                    selected.add(uid)
+                    accept(uid)
+                elif decision is None:
+                    # An uncached earlier player might pass during preparation.
+                    # Reserve its place so the local preview never overfills.
+                    unresolved += 1
                 elif decision is not False:
                     pending[decision] = uid
             if not pending:
@@ -343,4 +355,4 @@ class RecipientProfiles:
             for task in done:
                 uid = pending.pop(task)
                 if task.result():
-                    selected.add(uid)
+                    accept(uid)

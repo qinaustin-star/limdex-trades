@@ -1191,10 +1191,16 @@ function show(n, restoreStepFocus=false){
   if(restoreStepFocus) $("steps").querySelector("[aria-current=step]")?.focus();
   if(n===2){ loadInventory().then(renderInv); syncQuickSettings(); }
   if(n!==3)globalThis.ReviewCells?.hideOverlays();
-  if(n!==4)globalThis.TradeQueue?.hideOverlays();
+  if(n!==4){globalThis.TradeQueue?.hideOverlays();clearCachedUsers();}
   if(n===3) renderReview();
   // adopt a running send when landing on step 4 (e.g. after a reload)
-  if(n===4){ loadGate(); refreshQueue(); syncQuickSettings(); if(!state.pollTimer) state.pollTimer = setInterval(pollSend, 1000); pollSend(); }
+  if(n===4){
+    loadGate();
+    if(!state.pollTimer) state.pollTimer = setInterval(pollSend, 1000);
+    Promise.all([refreshQueue(),syncQuickSettings(),pollSend()]).then(([ok])=>{
+      if(ok&&!lastSendSnapshot.users_preview_ready)scheduleCachedUsers();
+    });
+  }
 }
 
 /* ---- quick settings (edit right before generate/send; live config) ---- */
@@ -1203,9 +1209,12 @@ let recipientSavePromise = Promise.resolve(true), recipientSaveFailed = false;
 let recipientConfigReady = false, recipientEditVersion = 0;
 let recipientPendingSaves = 0;
 let sendStarting = false, sendRunning = false, sendPreparing = false, sendPrepared = false;
+function canStartEarly(){
+  return sendRunning&&sendPreparing&&lastSendSnapshot.can_start&&!!lastSendSnapshot.preparation_id;
+}
 function updateSendControls(){
   document.documentElement.dataset.sendState=sendPreparing?"preparing":sendPrepared?"prepared":sendRunning?"running":"idle";
-  $("startBtn").disabled=sendStarting||(sendRunning&&!sendPrepared);
+  $("startBtn").disabled=sendStarting||(sendRunning&&!sendPrepared&&!canStartEarly());
   $("prepareBtn").disabled=sendStarting||(sendRunning&&!sendPrepared);
   $("prepareBtn").textContent=sendPreparing?"Preparing…":sendPrepared?"Prepare again":"Prepare";
   const prepareMatchesButton=$("prepareMatchesBtn");
@@ -1223,6 +1232,7 @@ function lockRecipientControl(){
 
 }
 function saveRecipientCount(){
+  clearCachedUsers();
   const count=Number($("recipientTopCount").value);
   recipientEditVersion++;
   recipientPendingSaves++;
@@ -1240,6 +1250,7 @@ function saveRecipientCount(){
       return false;
     }finally{
       recipientPendingSaves--;
+      if(!recipientPendingSaves&&!recipientSaveFailed)scheduleCachedUsers();
     }
   });
   return recipientSavePromise;
@@ -2306,7 +2317,9 @@ async function backToReview(){
 async function refreshQueue(){
   try{
     const r=await fetch("/api/queue"); if(!r.ok) return false;
-    const data=await r.json(); state.queueRevision=data.revision||0; state.queue=data.queue||[];
+    const data=await r.json(),changed=state.queueRevision!==(data.revision||0);
+    state.queueRevision=data.revision||0; state.queue=data.queue||[];
+    if(changed&&usersPreviewCache?.cached)scheduleCachedUsers();
     state.pricing.queueContributions=data.contributions||data.queue||[]; renderQueue(); return true;
   }catch(e){return false;}
 }
@@ -2366,13 +2379,50 @@ function sendViewKeys(event){
   buttons[next].click();
 }
 let usersPreviewCache = null, usersPreviewRequest = 0, usersPreviewKey = null;
+let usersPreviewVersion=null, cachedUsersTimer, cachedUsersRequest;
+function clearCachedUsers(){
+  clearTimeout(cachedUsersTimer);
+  cachedUsersRequest?.abort();
+  if(!usersPreviewCache?.cached)return;
+  usersPreviewCache=null;usersPreviewKey=null;usersPreviewVersion=null;usersPreviewRequest++;
+  globalThis.MatchCards?.hide();
+  StableDOM.render($("usersView"),"");
+}
+function scheduleCachedUsers(){
+  clearCachedUsers();
+  if(sendRunning||sendStarting||!$("v4").classList.contains("active"))return;
+  if(usersPreviewCache){
+    usersPreviewCache=null;usersPreviewKey=null;usersPreviewVersion=null;usersPreviewRequest++;
+    globalThis.MatchCards?.hide();
+    StableDOM.render($("usersView"),"");
+  }
+  const revision=state.queueRevision;
+  if(sendView==="users"&&!$("usersView").innerHTML)pollSend();
+  if(!state.queue.length||!Number.isInteger(revision))return;
+  cachedUsersTimer=setTimeout(async()=>{
+    if(sendRunning||sendStarting||revision!==state.queueRevision)return;
+    const controller=cachedUsersRequest=new AbortController();
+    try{
+      const r=await fetch("/api/users/cached",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({revision}),signal:controller.signal});
+      if(!r.ok)return;
+      const data=await r.json();
+      if(controller.signal.aborted||sendRunning||sendStarting||revision!==state.queueRevision||
+         !data.cached||!data.preview?.length)return;
+      usersPreviewRequest++;
+      usersPreviewKey="cached-"+revision;
+      usersPreviewCache=data;
+      if(sendView==="users")renderUsersPreview(data);
+    }catch{ /* A cache miss leaves Prepare available. */ }
+  },120);
+}
 async function loadUsersPreview(force=false){
   if(usersPreviewCache && !force){ renderUsersPreview(usersPreviewCache); return; }
   const request = ++usersPreviewRequest;
-  setSendStatus("Loading users…", "");
+  if(!usersPreviewCache)setSendStatus("Loading users…", "");
   let j, noPreview;
   try {
-    const r = await fetch("/api/users/preview",{headers:{"X-Preview-Format":"compact"}});
+    const r = await fetch("/api/users/preview",{headers:{"X-Preview-Format":"compact","X-Match-List":"1"}});
     j = await r.json();
     noPreview = r.status === 400 && Array.isArray(j.preview) && !j.preview.length;
     if((!r.ok && !noPreview) || !Array.isArray(j.preview)) throw new Error(j.error || "");
@@ -2390,6 +2440,7 @@ async function loadUsersPreview(force=false){
   if(sendView !== "users"){ usersPreviewKey = null; return; }
   if(j.item_badges) state.itemBadgeMap=j.item_badges;
   if(noPreview){
+    usersPreviewCache=null;
     globalThis.MatchCards?.hide();
     setSendStatus("", "");
     if(sendPreparing&&globalThis.PreparationUI){PreparationUI.render($("usersView"),lastSendSnapshot);}
@@ -2415,7 +2466,11 @@ function renderSendSummary(s){
   const summary=/^Error\s*:/i.test(s.summary||'')?'':s.summary;
   let label=labels[phase],detail=summary&&summary!==label?summary:'',remaining='';
   if(phase==='prepared')detail='Ready for review';
-  else if(phase==='preparing')detail='';
+  else if(phase==='preparing'){
+    detail='';
+    const seconds=Math.ceil(count(s.startup_remaining));
+    if(seconds)remaining=Math.floor(seconds/60)+'m '+seconds%60+'s';
+  }
   else if(s.running&&/^Starting prepared run[.\u2026]*$/i.test(summary||'')){
     label='Starting';detail='';
   }else if(phase==='waiting'&&summary){
@@ -2491,16 +2546,19 @@ async function removeQueuedRecipe(index){
     const r=await fetch("/api/queue",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contributions:remaining,revision:state.queueRevision})});
     const data=await r.json();if(!r.ok) throw new Error(data.error||"Could not update queue");
     state.queueRevision=data.revision;state.queue=data.queue;state.pricing.queueContributions=data.contributions;renderQueue();
+    scheduleCachedUsers();
   }catch(e){toast("Queue changed or could not be updated. Refresh and try again.");await refreshQueue();}
 }
 async function startSend(previewOnly=false){
   if(globalThis.TradeQueue?.busy || globalThis.TradeQueue?.editor){
     setSendFeedback("Finish updating the queue before starting.","err");return;
   }
-  if(sendStarting||(sendRunning&&!sendPrepared))return;
+  const early=canStartEarly(), reviewed=sendPrepared;
+  if(sendStarting||(sendRunning&&!reviewed&&!early))return;
+  const preparationId=sendRunning?lastSendSnapshot.preparation_id:undefined;
   setSendFeedback("", "");
   if(!recipientConfigReady){await syncQuickSettings();if(!recipientConfigReady){setSendFeedback("Could not load recipient exclusions. Retry before starting.","err");return;}}
-  if(sendStarting||(sendRunning&&!sendPrepared))return;
+  if(sendStarting||(sendRunning&&!sendPrepared&&!canStartEarly()))return;
   sendStarting=true;
   updateSendControls();
   try{
@@ -2518,11 +2576,16 @@ async function startSend(previewOnly=false){
   const recap = n
     ? `${dry ? "DRY RUN — " : ""}Send ${n} queued trade${n===1?"":"s"}?\nOffered estimates by source:\n${queueOfferSummary(state.queue)}${dry ? "\nNo real offers will be sent." : ""}`
     : `Start the sender${dry ? " (dry run)" : ""}?\nThe staged queue looks empty - generate trades first unless you know a saved run is queued.`;
-  if(!sendPrepared&&!await askOk(recap, dry ? "Dry run" : "Start send")) return;
+  if(!reviewed&&!await askOk(recap, dry ? "Dry run" : "Start send")) return;
   const r = await fetch("/api/send/start",{method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({dry_run: dry})});
+    body:JSON.stringify({dry_run: dry,preparation_id:preparationId??undefined})});
   if(!r.ok){ setSendFeedback("Start failed: "+((await r.json()).error||"unknown error"), "err"); }
-  else { sendRunning=true;sendPrepared=false;sendPreparing=false;setSendView("cards",false); }
+  else {
+    clearCachedUsers();
+    sendRunning=true;sendPrepared=false;sendPreparing=!!early;
+    lastSendSnapshot.can_start=false;
+    if(!early)setSendView("cards",false);
+  }
   // poll regardless: a 409 "already running" still needs a live view (reload adoption)
   if(!state.pollTimer) state.pollTimer = setInterval(pollSend, 1000);
   await pollSend();
@@ -2548,6 +2611,7 @@ async function prepareSend(){
     const data=await response.json();
     if(!response.ok){setSendFeedback(data.error||"Could not prepare this run.","err");return;}
     sendRunning=true;sendPreparing=true;sendPrepared=false;
+    clearCachedUsers();usersPreviewVersion=null;
     usersPreviewCache=null;usersPreviewKey=null;usersPreviewRequest++;
     state.jobsSig=null;StableDOM.render($("cellsGrid"),"");StableDOM.render($("usersView"),"");
     globalThis.MatchCards?.hide();
@@ -2603,6 +2667,19 @@ async function jumpToLog(i){
 }
 let lastSendSnapshot={phase:'setup'};
 async function pollSend(){
+  if(state.pollFlight){
+    state.pollAgain=true;
+    return state.pollFlight;
+  }
+  state.pollFlight=(async()=>{
+    do{
+      state.pollAgain=false;
+      await refreshSendStatus();
+    }while(state.pollAgain);
+  })();
+  try{await state.pollFlight;}finally{state.pollFlight=null;}
+}
+async function refreshSendStatus(){
   let s;
   try{
     const r = await fetch("/api/send/status");
@@ -2616,20 +2693,39 @@ async function pollSend(){
   lastSendSnapshot=s;
   sendRunning=!!s.running;
   sendPreparing=!!s.preparing;sendPrepared=!!s.awaiting_review;
+  if(sendRunning){
+    clearCachedUsers();
+    const interval=sendPreparing?350:1000;
+    if(state.pollTimer&&state.pollInterval!==interval){
+      clearInterval(state.pollTimer);state.pollInterval=interval;
+      state.pollTimer=setInterval(()=>{if(!state.pollFlight)pollSend();},interval);
+    }
+  }
   if(sendRunning&&!wasRunning&&!sendPreparing&&!sendPrepared) setSendView("cards",false);
   if(sendPrepared&&!wasPrepared)setSendView("users",false);
   renderQueue();
   updateSendControls();
   if(!s.running){ const b=$("stopBtn"); if(b.textContent!=="Stop") b.textContent="Stop"; }
   renderSendSummary(s);
+  if(sendView!=="cards"&&(s.modal_pending||warnShown)){
+    try{renderWarning(await (await fetch("/api/send/jobs")).json());}catch{}
+  }
   if(sendView === "cards") await renderJobs();
   else if(sendView === "users"){
-    if(sendPreparing&&globalThis.PreparationUI){MatchCards.hide();PreparationUI.render($("usersView"),s);}
-    const key = JSON.stringify([s.started_at, s.running, s.users_preview_ready]);
-    if(key !== usersPreviewKey || !$("usersView").innerHTML){
-      usersPreviewKey = key;
-      usersPreviewCache = null;
-      await loadUsersPreview();
+    const key=s.started_at??"idle";
+    const version=JSON.stringify([key,s.running,s.users_preview_ready,s.preview_revision]);
+    if(!sendRunning&&usersPreviewCache?.cached){
+      if(!$("usersView").innerHTML)renderUsersPreview(usersPreviewCache);
+    }else if(sendPreparing&&!s.partial_count&&!s.users_preview_ready&&globalThis.PreparationUI){
+      usersPreviewCache=null;usersPreviewVersion=null;
+      MatchCards.hide();PreparationUI.render($("usersView"),s);
+    }else{
+      if(usersPreviewKey!==key||version!==usersPreviewVersion||!$("usersView").innerHTML){
+        if(usersPreviewKey!==key)usersPreviewCache=null;
+        usersPreviewKey=key;usersPreviewVersion=version;
+        await loadUsersPreview(true);
+      }
+      globalThis.MatchCards?.progress(s);
     }
   }
   else if(sendView === "log" && logPin === null){
@@ -2657,7 +2753,9 @@ async function pollSend(){
       if(nearBottom) box.scrollTop = box.scrollHeight;
     }
   }
-  if(!s.running && state.pollTimer){ clearInterval(state.pollTimer); state.pollTimer=null; if(sendView==="cards") renderJobs(); }
+  if(!s.running && state.pollTimer&&!state.pollAgain){
+    clearInterval(state.pollTimer);state.pollTimer=null;state.pollInterval=null;
+  }
 }
 const PHASE_TEXT = {setup:"Fetching inventory & resolving item names…",
                     searching:"Finding candidate owners…",
@@ -3427,6 +3525,7 @@ async function saveSettings(){
     $("settingsStatus").textContent = r.ok ? "Saved." : failure?.error || `Save failed (HTTP ${r.status}).`;
     if(r.ok){
       state.settingsCfg=root;
+      if(changes.filters)scheduleCachedUsers();
       PricingState.inputsFor(state.pricing,"routility_usd").usd_options={...root.pricing.basis_inputs.routility_usd.usd_options};
     }
     quickCfg = null; syncQuickSettings();

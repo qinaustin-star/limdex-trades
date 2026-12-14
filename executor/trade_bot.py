@@ -14,6 +14,7 @@ import re
 import threading
 import time
 import traceback
+from uuid import uuid4
 from copy import deepcopy
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, wait
@@ -53,7 +54,11 @@ class TradeBotService:
                                             and not recipient_metrics.enabled(f))
         self._profiles = None
 
-        self.script_start_time = time.time()
+        self._send_started_at = None
+        self.last_user_priority = None
+        self._partial_users = {}
+        self._preview_revision = 0
+        self._warm_owners = {}
         self.item_names_cache = self._load_names_cache()
         self.user_ccids = {}
         self.ccid_on_hold_blacklist = set()
@@ -302,6 +307,12 @@ class TradeBotService:
     def _start_delay_auto(self):
         return str(self.start_time_delay_minutes).strip().lower() == "auto"
 
+    def _startup_seconds_left(self):
+        minutes = self.start_time_delay_minutes
+        if self._send_started_at is None or not isinstance(minutes, (int, float)):
+            return 0.0
+        return max(0.0, minutes * 60 - (time.monotonic() - self._send_started_at))
+
     @staticmethod
     def _fmt_duration(sec):
         sec = int(sec)
@@ -310,14 +321,14 @@ class TradeBotService:
         return f"{sec // 60}m {sec % 60}s"
 
     def _sleep_with_progress(self, sec, label):
-        end = time.time() + sec
+        end = time.monotonic() + sec
         while True:
-            remaining = end - time.time()
+            remaining = end - time.monotonic()
             if remaining <= 0 or self._stop_event.is_set():
                 return
             self._set_phase("waiting",
                             f"{label} - {self._fmt_duration(remaining)} remaining")
-            self._stoppable_sleep(min(10.0, remaining))
+            self._stoppable_sleep(min(1.0, remaining))
 
     def _predict_hold_wait(self, offered_ids):
         """Auto mode hold wait, requirement-aware: an asset only blocks when
@@ -765,45 +776,52 @@ class TradeBotService:
         self.print(f"[owners] {self._item_name(item_id)} ({item_id}): "
                    f"{owners_len} owners ({source} cache, age {age}m)")
 
-    def _get_raw_item_owners(self, item_id):
+    def _cached_item_owners(self, item_id, *, quiet=False):
+        """Only read existing owner rows. None is a miss, [] is a valid hit."""
         current_time = time.time()
+        is_bundle = str(item_id) in {str(value) for value in getattr(self.client, "bundle_ids", set())}
         if item_id in self.owners_memory_cache:
-            cache_time, owners = self.owners_memory_cache[item_id]
-            if current_time - cache_time < 3600:
-                self._log_hit_once(item_id, len(owners), "memory", cache_time)
+            cache_time, owners, *kind = self.owners_memory_cache[item_id]
+            if 0 <= current_time - cache_time < 3600 and (not is_bundle or kind == ["bundle"]):
+                if not quiet:
+                    self._log_hit_once(item_id, len(owners), "memory", cache_time)
                 return owners
         cache_file = state.store_path(os.path.join("item caches", f"owners_cache_{item_id}.json"))
-        if os.path.exists(cache_file):
-            try:
-                with open(cache_file, "r") as fh:
-                    cache_data = json.load(fh)
-                    cache_time = cache_data.get("timestamp", 0)
-                    is_bundle = str(item_id) in {
-                        str(value) for value in getattr(self.client, "bundle_ids", set())
-                    }
-                    if (current_time - cache_time < 3600
-                            and (not is_bundle or cache_data.get("item_kind") == "bundle")):
-                        all_owners = cache_data.get("owners", [])
-                        self.owners_memory_cache[item_id] = (cache_time, all_owners)
-                        self._log_hit_once(item_id, len(all_owners), "disk", cache_time)
-                        return all_owners
-            except (json.JSONDecodeError, KeyError):
-                pass
+        try:
+            with open(cache_file, "r") as fh:
+                data = json.load(fh)
+            if not isinstance(data, dict) or not isinstance(data.get("owners"), list):
+                return None
+            cache_time, owners, kind = data.get("timestamp", 0), data["owners"], data.get("item_kind")
+            if 0 <= current_time - cache_time < 3600 and (not is_bundle or kind == "bundle"):
+                self.owners_memory_cache[item_id] = (cache_time, owners, kind)
+                if not quiet:
+                    self._log_hit_once(item_id, len(owners), "disk", cache_time)
+                return owners
+        except (OSError, ValueError, TypeError, RecursionError):
+            pass
+        return None
+
+    def _get_raw_item_owners(self, item_id):
+        cached = self._cached_item_owners(item_id)
+        if cached is not None:
+            return cached
+        current_time = time.time()
         self.print(f"[owners] {self._item_name(item_id)} ({item_id}): fetching fresh data...")
         try:
             owners = self._get_item_owners_api(item_id)
         except Exception as e:
             self.print(f"API fetch failed for item {item_id}: {e}")
             return []
-        self.owners_memory_cache[item_id] = (current_time, owners)
+        is_bundle = str(item_id) in {str(value) for value in getattr(self.client, "bundle_ids", set())}
+        kind = "bundle" if is_bundle else "asset"
+        self.owners_memory_cache[item_id] = (current_time, owners, kind)
+        cache_file = state.store_path(os.path.join("item caches", f"owners_cache_{item_id}.json"))
         try:
             os.makedirs(os.path.dirname(cache_file), exist_ok=True)
             with open(cache_file, "w") as fh:
-                is_bundle = str(item_id) in {
-                    str(value) for value in getattr(self.client, "bundle_ids", set())
-                }
                 json.dump({"timestamp": current_time, "owners": owners,
-                           "item_kind": "bundle" if is_bundle else "asset"}, fh, indent=2)
+                           "item_kind": kind}, fh, indent=2)
         except Exception as e:
             self.print(f"Failed to save disk cache for item {item_id}: {e}")
         return owners
@@ -867,6 +885,9 @@ class TradeBotService:
         self._recipient_exclusions_ready = False
         self._profiles = None
         filters = self.cfg.get("filters", {})
+        self.owned_min_days = filters.get("owned_since_min_days", 2)
+        self.owned_max_days = filters.get("owned_since_max_days", 900)
+        self.last_online_days = filters.get("last_online_max_days", 140)
         count = filters.get("exclude_top_value_count", 0)
         self._top_value_exclusion_count = count
         stop_check = stop_check or self._stop_event.is_set
@@ -908,7 +929,7 @@ class TradeBotService:
             self.print(self._status["last_error"])
             return False
 
-    def _prepare_recipients_and_inventory(self):
+    def _prepare_recipients_and_inventory(self, pricing=None):
         cancelled = threading.Event()
         stop_check = lambda: cancelled.is_set() or self._stop_event.is_set()
         def exclusions():
@@ -916,7 +937,8 @@ class TradeBotService:
             if not ok:
                 cancelled.set()
             return ok
-        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="recipient-setup") as pool:
+        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="recipient-setup") as pool:
+            prices = pool.submit(pricing) if pricing else None
             future = pool.submit(exclusions)
             try:
                 self.your_user_id = self.client.get_user_id()
@@ -931,6 +953,8 @@ class TradeBotService:
                     return False
                 self.fetch_own_inventory()
                 self.filter_blacklisted_ccids()
+                if prices:
+                    prices.result()
                 return future.result() and not stop_check()
             finally:
                 cancelled.set()
@@ -941,13 +965,25 @@ class TradeBotService:
         if max_days is None:
             max_days = self.owned_max_days
         all_owners = self._get_raw_item_owners(item_id)
-        filtered_for_config = [
+        filtered_for_config = self._filter_owners(item_id, all_owners, min_days, max_days)
+        return self._cap_owners(filtered_for_config, max_users, required_qty)
+
+    def _filter_owners(self, item_id, all_owners, min_days, max_days):
+        # A warm result is reusable only for this exact, still-fresh owner
+        # list and these exclusions. Profile decisions are always run-scoped.
+        bounds = (min_days, max_days, self.last_online_days, self._excluded_user_ids,
+                  self._top_value_exclusion_count, self._recipient_exclusions_ready)
+        cached = self._warm_owners.get(item_id)
+        if cached and cached[0] is all_owners and cached[1] == bounds:
+            return cached[2]
+        rows = [
             o for o in all_owners
             if o["last_online_days"] <= self.last_online_days
             and (min_days <= o["days_owned"] < max_days)
             and not self._owner_excluded(o["user_id"])
         ]
-        return self._cap_owners(filtered_for_config, max_users, required_qty)
+        self._warm_owners[item_id] = (all_owners, bounds, rows)
+        return rows
 
     @staticmethod
     def _cap_owners(owners, max_users, required_qty):
@@ -966,8 +1002,72 @@ class TradeBotService:
         return owners
 
     # ---------- candidates ----------
-    def find_candidates_for_trade_type(self, trade_type, gathered=None):
-        if gathered is not None:
+    def cached_preview(self, groups, filters):
+        """Warm owner filters without reserving a worker or authorizing recipients."""
+        excluded = TopValueExclusions().cached_ids(filters.get("exclude_top_value_count", 0))
+        if excluded is None:
+            return []
+        # Keep the preview's profile decisions, cancellation and ranked list
+        # separate. Only immutable owner inputs can be shared with a real run.
+        local = TradeBotService(None, {"filters": filters, "delays": {}, "trading_limits": {}},
+                                log_fn=lambda _: None)
+        local._excluded_user_ids = frozenset(excluded)
+        local._recipient_exclusions_ready = True
+        local._warm_owners = self._warm_owners.copy()
+        if recipient_metrics.enabled(filters):
+            local._profiles = recipient_metrics.RecipientProfiles(
+                filters, lambda: self._status["running"], cache_only=True)
+        gathered, results = {}, {}
+        for group in groups:
+            if self._status["running"]:
+                return []
+            required = {int(k): int(v) for k, v in group["require"].items()}
+            sig = tuple(required.items())
+            if sig not in results:
+                for asset in required:
+                    if asset in gathered:
+                        continue
+                    raw = self._cached_item_owners(asset, quiet=True)
+                    gathered[asset] = (local._filter_owners(asset, raw, local.owned_min_days,
+                                                            local.owned_max_days) if raw else [])
+                results[sig] = local.find_candidates_for_trade_type({"required_items": required}, gathered)
+            for uid, info in results[sig].items():
+                local._record_match(uid, info, [group["name"]])
+        if not self._status["running"]:
+            self._warm_owners = {i: local._warm_owners[i] for i in gathered if i in local._warm_owners}
+        return list(local._partial_users.values())
+
+    def _record_match(self, uid, info, names):
+        if not info["username"] or self._stop_event.is_set():
+            return
+        with self._cells_lock:
+            row = self._partial_users.setdefault(uid, {
+                "user_id": uid, "username": info["username"],
+                "oldest_days": info["days_owned"], "trade_types": []})
+            row["oldest_days"] = max(row["oldest_days"], info["days_owned"])
+            row["trade_types"].extend(names)
+            self._preview_revision += 1
+
+    def preview_snapshot(self):
+        with self._cells_lock:
+            final = getattr(self, "last_user_priority", None)
+            if final is not None:
+                return final, False
+            if self._stop_event.is_set() or not self._partial_users:
+                return None, False
+            return [dict(row, trade_types=row["trade_types"][:])
+                    for row in self._partial_users.values()], True
+
+    def invalidate_idle_preview(self):
+        """An old run's results cannot describe a newly edited queue."""
+        with self._cells_lock:
+            if not self._status["running"] and self.last_user_priority is not None:
+                self.last_user_priority = None
+                self._preview_revision += 1
+
+    def find_candidates_for_trade_type(self, trade_type, gathered=None, names=()):
+        profiles = getattr(self, "_profiles", None) if gathered is not None else None
+        if profiles:
             self._profiles.check_running()
         required_items = trade_type["required_items"]
         candidates_set = None
@@ -979,11 +1079,20 @@ class TradeBotService:
                                               max_users=100 if single_item else None)
             else:
                 owners = gathered[asset_id]
-                if single_item:
+                if single_item and profiles:
                     # Only ask about enough owners to fill the existing 100-user cap.
-                    allowed = self._profiles.select((o["user_id"] for o in owners), limit=100)
+                    first = {}
+                    def ids():
+                        for owner in owners:
+                            first.setdefault(str(owner["user_id"]), owner)
+                            yield owner["user_id"]
+                    def publish(uid):
+                        self._record_match(first[uid]["user_id"], first[uid], names)
+                    allowed = profiles.select(ids(), limit=100, on_match=publish if names else None)
                     owners = self._cap_owners(
                         (o for o in owners if str(o["user_id"]) in allowed), 100, qty)
+                elif single_item:
+                    owners = self._cap_owners(owners, 100, qty)
             user_groups = defaultdict(list)
             for o in owners:
                 user_groups[o["user_id"]].append({
@@ -1023,10 +1132,16 @@ class TradeBotService:
                     "uaids": all_uaids,
                     "days_owned": max_days_owned,
                 }
-        if gathered is not None and not single_item and final_candidates:
+        if profiles and not single_item and final_candidates:
             # Check quantities, common ownership and usable names before any I/O.
-            allowed = self._profiles.select(final_candidates)
+            keys = {str(uid): uid for uid in final_candidates}
+            def publish_group(uid):
+                self._record_match(keys[uid], final_candidates[keys[uid]], names)
+            allowed = profiles.select(final_candidates, on_match=publish_group if names else None)
             return {uid: row for uid, row in final_candidates.items() if str(uid) in allowed}
+        if names and not profiles:
+            for uid, info in final_candidates.items():
+                self._record_match(uid, info, names)
         return final_candidates
 
     def find_candidates(self, trade_types):
@@ -1056,14 +1171,16 @@ class TradeBotService:
                     unique_ids.append(asset_id)
         total = len(unique_ids)
         gathered, jobs = {}, {}
-        ready = defaultdict(dict)
-        if pool:
-            order = {asset_id: i for i, asset_id in enumerate(unique_ids)}
-            for tt in trade_types:
-                required = tt["required_items"]
-                if required:
-                    last = max(required, key=order.get)
-                    ready[last][tuple(required.items())] = tt
+        ready, aliases = defaultdict(dict), defaultdict(list)
+        order = {asset_id: i for i, asset_id in enumerate(unique_ids)}
+        for tt in trade_types:
+            required = tt["required_items"]
+            if required:
+                signature = tuple(required.items())
+                last = max(required, key=order.get)
+                ready[last][signature] = tt
+                if getattr(self, "_status", {}).get("running"):
+                    aliases[signature].append(tt["type"])
         self.print(f"[owners] Gathering owners for {total} unique item(s) "
                    f"across {len(trade_types)} trade group(s)...")
         stopped = False
@@ -1084,12 +1201,13 @@ class TradeBotService:
                 self.print(f"[owners] {self._item_name(asset_id)} "
                            f"({asset_id}): fetch failed ({e})")
                 owners = []
-            if pool:
-                gathered[asset_id] = owners
-                for signature, tt in ready[asset_id].items():
-                    # Hand off a read-only snapshot of just this group's owner lists.
-                    rows = {aid: gathered[aid] for aid in tt["required_items"]}
-                    jobs[signature] = pool.submit(self.find_candidates_for_trade_type, tt, rows)
+            gathered[asset_id] = owners
+            for signature, tt in ready[asset_id].items():
+                # Publish each group as soon as its last required item arrives.
+                rows = {aid: gathered[aid] for aid in tt["required_items"]}
+                args = (tt, rows, aliases[signature])
+                jobs[signature] = (pool.submit(self.find_candidates_for_trade_type, *args)
+                                   if pool else self.find_candidates_for_trade_type(*args))
             self._set_preparation("owners", i, total, asset_id)
         if not stopped:
             self._set_phase("searching", "Matching combinations...")
@@ -1100,9 +1218,9 @@ class TradeBotService:
         eligible = 0
         for index, trade_type in enumerate(trade_types):
             self._set_preparation("matching", index, len(trade_types))
+            job = jobs.get(tuple(trade_type["required_items"].items()))
             if pool:
                 self._profiles.check_running()
-                job = jobs.get(tuple(trade_type["required_items"].items()))
                 if job is None:
                     cands = {}
                 else:
@@ -1111,7 +1229,7 @@ class TradeBotService:
                         self._set_phase("searching", f"{self._profiles.checked} recipients checked")
                     cands = job.result()
             else:
-                cands = self.find_candidates_for_trade_type(trade_type)
+                cands = job or {}
             all_candidates[trade_type["type"]] = {
                 "trade_type": trade_type,
                 "candidates": cands,
@@ -1161,10 +1279,14 @@ class TradeBotService:
             self.print(f"  {i}. {data['username']} - {data['oldest_days']:.1f} days - "
                        f"Trade types: {', '.join(preview)}")
         self._write_users_txt(sorted_users)
-        self.last_user_priority = [
+        final = [
             {"user_id": uid, "username": d["username"],
              "oldest_days": d["oldest_days"], "trade_types": d["trade_types"]}
             for uid, d in sorted_users]
+        with self._cells_lock:
+            self.last_user_priority = final
+            self._partial_users.clear()
+            self._preview_revision += 1
         return sorted_users
 
     def _write_users_txt(self, sorted_users,
@@ -1480,7 +1602,9 @@ class TradeBotService:
             return False
 
     # ---------- run loop (parity of Main.run minus sharking/sheets) ----------
-    def run(self, max_trades_sent=None, dry_run=False):
+    def run(self, max_trades_sent=None, dry_run=False, *, setup_ready=False):
+        if not self._status.get("running") and not self._review_required:
+            self._send_started_at = time.monotonic()
         self.print("Starting trading bot...")
         # settings may have changed since __init__ - refresh the snapshots so
         # edits in the UI apply to the next run without restarting the app
@@ -1520,7 +1644,7 @@ class TradeBotService:
         self._live_msg_id = None
         self._live_creation_uncertain = False
         self._live_last = 0.0
-        if not self._prepare_recipients_and_inventory():
+        if not setup_ready and not self._prepare_recipients_and_inventory():
             self._set_phase("done", self._status.get("last_error") or "Setup stopped or incomplete")
             return
         if not self._review_required:
@@ -1572,10 +1696,21 @@ class TradeBotService:
             self.print(f"Ignoring {pruned} history entries for edited/deleted groups"
                        + (" until Start" if self._review_required else " (pruned)"))
 
-        # generate the candidate pool BEFORE the startup hold-wait so a Stop
-        # during the wait still leaves a fresh users.txt / Users view
+        # The hold estimate uses our own collectibles, independent of matching.
+        # Record its completion time so matching and review count toward the wait.
+        auto = self._start_delay_auto() and not dry_run
+        offered_ids = {aid for g in self.load_local_groups().values() for aid in g["offering_items"]}
+        def estimate():
+            return self._predict_hold_wait(offered_ids), time.monotonic()
         try:
-            all_candidates = self.find_candidates(trade_types)
+            with ThreadPoolExecutor(max_workers=1, thread_name_prefix="hold-check") as pool:
+                hold = pool.submit(estimate) if auto and offered_ids else None
+                all_candidates = self.find_candidates(trade_types)
+                if self._stop_event.is_set():
+                    self._set_phase("done", "Stopped")
+                    return
+                global_user_priority = self.get_global_user_priority(all_candidates)
+                hold_wait, hold_estimated_at = hold.result() if hold else (0.0, time.monotonic())
         except recipient_metrics.MetricsError as exc:
             self._recipient_exclusions_ready = False
             if self._stop_event.is_set():
@@ -1585,15 +1720,6 @@ class TradeBotService:
                 self.print(str(exc))
                 self._set_phase("done", str(exc))
             return
-        global_user_priority = self.get_global_user_priority(all_candidates)
-
-        # Auto startup (2b): hold estimate BEFORE the candidate search so the
-        # warning popup can appear seconds after Start was clicked.
-        auto = self._start_delay_auto() and not dry_run
-        offered_ids = set()
-        for g in self.load_local_groups().values():
-            offered_ids |= set(g["offering_items"].keys())
-        hold_wait = self._predict_hold_wait(offered_ids) if auto and offered_ids else 0.0
         if hold_wait is None:
             # Hold state UNKNOWN (fetch failed mid-pagination): proceeding may
             # burn the 24h budget on held-copy rejections, but refusing to run
@@ -1601,9 +1727,6 @@ class TradeBotService:
             self.print("[hold-wait] UNKNOWN - collectibles fetch failed; "
                        "proceeding without hold wait (held copies may fail)")
             hold_wait = 0.0
-        hold_estimated_at = time.monotonic()
-        if auto and hold_wait > self.WARN_THRESHOLD_MIN and not self._review_required:
-            self._open_modal("startup", hold_wait_min=hold_wait / 60.0)
         total_trades = sum(len(v) for v in self.sent_trades.values())
         hist_sent, hist_skipped = self._history_counts()
         self.print(f"History ledger: {hist_sent} sent + {hist_skipped} skipped = "
@@ -1634,16 +1757,13 @@ class TradeBotService:
                 if not self._await_prepared_review(total_candidates):
                     self._mark_remaining("stopped", "Stopped before sending")
                     return
-                # Review time counts toward an existing hold deadline. Do not
-                # repeat owner discovery, and do not bypass the normal waits.
-                hold_wait = max(0.0, hold_wait - (time.monotonic() - hold_estimated_at))
                 self.sent_trades = state.load_sent_trades()
                 if prune_history():
                     state.save_sent_trades(self.sent_trades)
                 hist_sent, _ = self._history_counts()
                 sent_base = hist_sent if self.max_trades_from_file else 0
-                if auto and hold_wait > self.WARN_THRESHOLD_MIN:
-                    self._open_modal("startup", hold_wait_min=hold_wait / 60.0)
+            with self._cells_lock:
+                self._status.update(preparing=False, awaiting_review=False)
             if self._stop_event.is_set():
                 self._mark_remaining("stopped", "Stopped before sending")
                 return
@@ -1654,6 +1774,9 @@ class TradeBotService:
 
             cap_wait = 0.0
             if auto:
+                hold_wait = max(0.0, hold_wait - (time.monotonic() - hold_estimated_at))
+                if hold_wait > self.WARN_THRESHOLD_MIN:
+                    self._open_modal("startup", hold_wait_min=hold_wait / 60.0)
                 # 24h-cap wait: computed now that cells (send order) are known
                 planned = self._planned_send_count()
                 c = cap()
@@ -1702,13 +1825,21 @@ class TradeBotService:
                                               "Waiting for 24h trade cap window")
             elif isinstance(self.start_time_delay_minutes, (int, float)) and \
                     self.start_time_delay_minutes > 0:
-                elapsed_minutes = (time.time() - self.script_start_time) / 60
-                remaining_delay = max(0, self.start_time_delay_minutes * 60 / 60 - elapsed_minutes)
+                remaining_delay = self._startup_seconds_left()
                 if remaining_delay > 0:
-                    self.print(f"Waiting {remaining_delay:.1f} more minutes before sending trades...")
-                    self._sleep_with_progress(remaining_delay * 60,
+                    self.print(f"Waiting {remaining_delay / 60:.1f} more minutes before sending trades...")
+                    self._sleep_with_progress(remaining_delay,
                                               "Waiting before sending trades")
 
+            if self._stop_event.is_set():
+                self._mark_remaining("stopped", "Stopped before sending")
+                self._set_phase("done", "Stopped")
+                return
+            if self._prepared_guard and not self._prepared_guard():
+                self._mark_remaining("stopped", "Inputs changed")
+                self._status["last_error"] = "Trades or run settings changed. Prepare again."
+                self._set_phase("done", self._status["last_error"])
+                return
             self.print(f"Owner gathering complete - {total_candidates} candidates queued. Beginning trade sends...")
             self._sync_hold_blacklist()
             for i, (user_id, user_data) in enumerate(global_user_priority, 1):
@@ -1889,18 +2020,21 @@ class TradeBotService:
             self.print("\nBot stopped by user.")
             self._mark_remaining("stopped", "Stopped")
             self._set_phase("done", "Stopped by user")
-            self.live_webhook("Bot Stopped", "Stopped manually.",
-                              0x99AAB5, force=True)
+            if not self._review_required:
+                self.live_webhook("Bot Stopped", "Stopped manually.",
+                                  0x99AAB5, force=True)
         except Exception as e:
+            self._status["last_error"] = str(e)
             self.print(f"Error in run loop: {e}")
             for ln in traceback.format_exc().rstrip().splitlines():
                 self.print(ln)
             self._mark_remaining("stopped", "Run error")
             self._set_phase("done", f"Error: {e}")
-            self.live_webhook(
-                "Critical Error",
-                f"Unexpected error in the main loop:\n```{str(e)}```",
-                0xED4245, force=True)
+            if not self._review_required:
+                self.live_webhook(
+                    "Critical Error",
+                    f"Unexpected error in the main loop:\n```{str(e)}```",
+                    0xED4245, force=True)
 
     # ---------- background-thread wrapper ----------
     def _await_prepared_review(self, count):
@@ -1909,15 +2043,22 @@ class TradeBotService:
             return False
         if self._prepared_guard and not self._prepared_guard():
             raise RuntimeError("Trades or run settings changed during preparation. Prepare again.")
-        with self._cells_lock:
-            self._phase = "prepared"
-            self._preparation = {"stage": "ready", "completed": count, "total": count}
-            self._summary = f"Ready for review · {count} matched recipients · no trades sent"
-            self._status.update(preparing=False, awaiting_review=True)
+        with self._start_lock:
+            if not self._review_event.is_set():
+                with self._cells_lock:
+                    self._phase = "prepared"
+                    self._preparation = {"stage": "ready", "completed": count, "total": count}
+                    self._summary = f"Ready for review · {count} matched recipients · no trades sent"
+                    self._status.update(preparing=False, awaiting_review=True)
         while not self._review_event.wait(0.1):
             if self._stop_event.is_set():
                 return False
-        return not self._stop_event.is_set()
+        if self._stop_event.is_set():
+            return False
+        if self._prepared_guard and not self._prepared_guard():
+            raise RuntimeError("Trades or run settings changed. Prepare again before starting.")
+        self._review_required = False
+        return True
 
     def clear_sent_history(self):
         """Clear idle/review history without racing Start or a history writer."""
@@ -1934,15 +2075,17 @@ class TradeBotService:
 
     def resume_prepared(self):
         with self._start_lock:
-            if (not self._status["running"] or not self._status.get("awaiting_review")
+            if (not self._status["running"] or not self._review_required or self._phase == "done"
+                    or not (self._status.get("awaiting_review") or self._status.get("preparing"))
                     or self._stop_event.is_set() or self._review_event.is_set()):
                 raise RuntimeError("No prepared run is ready to start")
             if self._prepared_guard and not self._prepared_guard():
                 raise RuntimeError("Trades or run settings changed. Prepare again before starting.")
             with self._cells_lock:
+                self._send_started_at = time.monotonic()
                 self._status["awaiting_review"] = False
-                self._summary = "Starting prepared run…"
-            self._review_required = False
+                if not self._status.get("preparing"):
+                    self._summary = "Starting prepared run…"
             self._review_event.set()
 
     def cancel_preparation(self):
@@ -1965,6 +2108,8 @@ class TradeBotService:
             self._review_event.clear()
             self._review_required = bool(wait_for_review)
             self._prepared_guard = prepared_guard
+            self._send_started_at = None if wait_for_review else time.monotonic()
+            self.start_time_delay_minutes = self.cfg["delays"].get("start_time_delay_minutes", 0)
             # let the client's stoppable sleeps bail out early on stop
             previous_stop_check = getattr(self.client, "stop_check", None)
             run_stop_check = self._stop_event.is_set
@@ -1974,10 +2119,13 @@ class TradeBotService:
                 self._cells = []
                 self._avatars = {}
                 self._report = []
+                self.last_user_priority = None
+                self._partial_users.clear()
+                self._preview_revision = 0
                 self._status.update({"running": True, "started_at": time.time(),
+                                     "preparation_id": uuid4().hex if wait_for_review else None,
                                      "trades_sent": 0, "last_error": None,
-                                     "preparing": bool(wait_for_review), "awaiting_review": False})
-            self.last_user_priority = None
+                                     "preparing": True, "awaiting_review": False})
             self._set_phase("setup", "Preparing run…")
             self._set_preparation("setup")
             self._recipient_exclusions_ready = False
@@ -1985,9 +2133,11 @@ class TradeBotService:
             def _worker():
                 try:
                     if prepare and not self._stop_event.is_set():
-                        prepare()
+                        if not self._prepare_recipients_and_inventory(prepare):
+                            self._set_phase("done", self._status.get("last_error") or "Setup stopped or incomplete")
+                            return
                     if not self._stop_event.is_set():
-                        self.run(max_trades_sent=max_trades_sent, dry_run=dry_run)
+                        self.run(max_trades_sent=max_trades_sent, dry_run=dry_run, setup_ready=bool(prepare))
                 except Exception as e:
                     # run() only guards the send loop; setup failures land here.
                     # last_error alone is invisible in the log panel - write the
@@ -1998,10 +2148,11 @@ class TradeBotService:
                         self.print(ln)
                     self._mark_remaining("stopped", "Run error")
                     self._set_phase("done", f"Error: {e}")
-                    self.live_webhook(
-                        "Critical Error",
-                        f"The trade bot run died unexpectedly:\n```{str(e)}```",
-                        0xED4245, force=True)
+                    if not self._review_required:
+                        self.live_webhook(
+                            "Critical Error",
+                            f"The trade bot run died unexpectedly:\n```{str(e)}```",
+                            0xED4245, force=True)
                 finally:
                     if self._stop_event.is_set():
                         self._set_phase("done", "Stopped")
@@ -2011,7 +2162,13 @@ class TradeBotService:
                         # then release only the callback owned by this run.
                         if getattr(self.client, "stop_check", None) is run_stop_check:
                             self.client.stop_check = previous_stop_check
-                        self._status.update(running=False, preparing=False, awaiting_review=False)
+                        with self._cells_lock:
+                            self._partial_users.clear()
+                            if self._status.get("last_error") or (
+                                    self._review_required and self._stop_event.is_set()):
+                                self.last_user_priority = None
+                            self._status.update(running=False, preparing=False,
+                                                awaiting_review=False, preparation_id=None)
                         self._review_required = False
                         self._prepared_guard = None
 
@@ -2036,6 +2193,13 @@ class TradeBotService:
         with self._cells_lock:
             out = dict(self._status, phase=self._phase, summary=self._summary,
                        preparation=dict(self._preparation),
+                       preview_revision=self._preview_revision,
+                       partial_count=len(self._partial_users),
+                       modal_pending=bool(self._modal and not self._modal.get("answer")),
+                       can_start=bool(self._status["running"] and self._review_required
+                                      and self._phase != "done" and self._send_started_at is None
+                                      and not self._stop_event.is_set()),
+                       startup_remaining=self._startup_seconds_left() if self._status["running"] else 0,
                        users_preview_ready=getattr(self, "last_user_priority", None) is not None)
         # the status poll (~1/s) used to re-read (and prune-rewrite)
         # trade_log.json every call - a 5s cache keeps the count fresh enough

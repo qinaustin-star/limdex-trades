@@ -168,6 +168,7 @@
         throw new Error(response.status===409?"The queue changed. Review the latest queue and try again.":data.error||"Could not save the queue.");
       }
       state.queueRevision=data.revision;state.queue=data.queue;state.pricing.queueContributions=data.contributions;
+      scheduleCachedUsers();
       return true;
     }catch(error){toast(String(error.message||error));return false;}
     finally{writing=false;render(true);}

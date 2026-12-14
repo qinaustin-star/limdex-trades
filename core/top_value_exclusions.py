@@ -59,6 +59,15 @@ class TopValueExclusions:
         except (OSError, ValueError, TypeError, KeyError):
             return None
 
+    def cached_ids(self, count):
+        """Return a fresh local prefix, or None when a network refresh would be needed."""
+        if not valid_count(count):
+            return None
+        if not count:
+            return ()
+        doc = self._cached(Path(state.store_path(CACHE_FILE)), count)
+        return doc["ranked_user_ids"][:count] if doc else None
+
     def load(self, count, *, stop_check=lambda: False, progress=None):
         if not valid_count(count):
             raise ExclusionsUnavailable("Choose a supported recipient exclusion count")

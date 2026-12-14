@@ -67,6 +67,76 @@ class PrepareUiTests(unittest.TestCase):
         expect(self.page.locator('#usersView')).to_contain_text('MatchedTrader')
         self.assertEqual(self.starts,0)
 
+    def test_enter_send_previews_cached_recipients_without_preparing_or_hydrating(self):
+        reads, avatars = [], []
+        def cached(route):
+            reads.append(route.request.post_data_json)
+            route.fulfill(json={'partial': True, 'cached': True, 'preview': [
+                {'user_id': 45, 'username': 'CachedTrader', 'oldest_days': 12, 'trade_types': ['A']}],
+                'trades_by_name': {'A': {'type': 'A', 'required': [{'name': 'Silver Crown'}]}}})
+        self.page.route('**/api/users/cached', cached)
+        self.page.route('**/api/users/avatars?*', lambda r: (avatars.append(1), r.fulfill(json={})))
+        self.page.evaluate('show(4)')
+        self.page.locator('#vtUsers').click()
+        expect(self.page.locator('.match-progress')).to_have_text('Cached')
+        self.page.locator('.match-toolbar input').fill('silver')
+        expect(self.page.locator('#usersView')).to_contain_text('CachedTrader')
+        expect(self.page.locator('#prepareBtn')).to_be_enabled()
+        expect(self.page.locator('#sendBack')).to_be_enabled()
+        expect(self.page.locator('#stopBtn')).to_be_disabled()
+        self.assertEqual(reads[-1], {'revision': 1})
+        self.assertEqual((self.prepares, self.starts, avatars), (0, 0, []))
+        self.page.evaluate('state.queue=[];state.queueRevision++;scheduleCachedUsers()')
+        expect(self.page.locator('#usersView')).not_to_contain_text('CachedTrader')
+
+    def test_progressive_search_survives_early_start_countdown_and_final_ranking(self):
+        approvals = []
+        status = dict(running=True, preparing=True, phase='searching', started_at=400,
+                      can_start=True, preparation_id='current', partial_count=1, preview_revision=1,
+                      users_preview_ready=False, preparation={'stage': 'owners', 'completed': 2, 'total': 5})
+        data = {'partial': True, 'preview': [
+            {'user_id': 1, 'username': 'TraderOne', 'oldest_days': 8, 'trade_types': ['A']}],
+            'trades_by_name': {'A': {'type': 'A', 'required': [{'name': 'Silver Crown'}]}}}
+        def approve(route):
+            approvals.append(route.request.post_data_json)
+            status.update(can_start=False, startup_remaining=85)
+            route.fulfill(json={'ok': True, 'prepared': True})
+        self.page.route('**/api/send/start', approve)
+        self.page.route('**/api/send/status', lambda r: r.fulfill(json=status))
+        self.page.route('**/api/users/preview', lambda r: r.fulfill(json=data))
+        self.page.evaluate("async()=>{setSendView('users',false);await pollSend()}")
+        expect(self.page.locator('.match-progress')).to_have_text('Owners 2/5')
+        search = self.page.locator('.match-toolbar input')
+        search.fill('crown traderone')
+        data['preview'].append({'user_id': 2, 'username': 'TraderTwo', 'oldest_days': 4, 'trade_types': ['A']})
+        status.update(partial_count=2, preview_revision=2)
+        self.page.evaluate('pollSend()')
+        expect(search).to_be_focused()
+        expect(search).to_have_value('crown traderone')
+        expect(self.page.locator('[data-user-count]')).to_have_text('1 / 2')
+        expect(self.page.locator('.loop-position')).to_have_text('…')
+        for width in (320, 375, 1280):
+            self.page.set_viewport_size({'width': width, 'height': 820})
+            for button in ('startBtn', 'stopBtn'):
+                expect(self.page.locator('#'+button)).to_be_visible()
+                expect(self.page.locator('#'+button)).to_be_enabled()
+            self.assertTrue(self.page.evaluate('document.documentElement.scrollWidth<=innerWidth'))
+        self.page.locator('#startBtn').click()
+        self.page.get_by_role('dialog').get_by_role('button', name='Start send', exact=True).click()
+        expect(self.page.locator('[data-status-time]')).to_have_text('1m 25s')
+        expect(self.page.locator('#startBtn')).to_be_disabled()
+        self.assertEqual(approvals, [{'dry_run': False, 'preparation_id': 'current'}])
+        data['partial'] = False
+        data['preview'].reverse()
+        status.update(phase='waiting', preparing=False, users_preview_ready=True, preview_revision=3,
+                      summary='Waiting before sending trades - 1m 20s remaining')
+        self.page.evaluate('pollSend()')
+        expect(search).to_have_value('crown traderone')
+        expect(self.page.locator('.match-progress')).to_be_hidden()
+        expect(self.page.locator('.loop-position')).to_have_text('#2')
+        expect(self.page.locator('[data-status-time]')).to_have_text('1m 20s')
+        expect(self.page.locator('#usersView')).to_be_visible()
+
     def test_preparation_stages_render_real_counts_and_escape_item_names(self):
         self.page.evaluate("""()=>{
           setSendView('users',false);MatchCards.hide();

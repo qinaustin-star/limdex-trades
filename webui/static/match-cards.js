@@ -6,10 +6,20 @@
   const toolbar=document.createElement('div');toolbar.className='match-toolbar';toolbar.hidden=true;
   toolbar.innerHTML='<input type="search" name="user-search" maxlength="200" autocomplete="off" placeholder="Search users, trades or items" aria-label="Search all prepared users, trade names, and items">'+
     '<span class="queued-count" data-user-count role="status" aria-live="polite"></span>'+
+    '<span class="match-progress" hidden></span>'+
     '<nav class="queue-paging" aria-label="User pages"><span class="sr-only" data-match-range role="status" aria-live="polite"></span><button type="button" data-match-prev aria-label="Previous users">&#8249;</button><button type="button" data-match-next aria-label="Next users">&#8250;</button></nav>';
   host.before(toolbar);
   const search=toolbar.querySelector('input'),count=toolbar.querySelector('[data-user-count]'),range=toolbar.querySelector('[data-match-range]'),prev=toolbar.querySelector('[data-match-prev]'),next=toolbar.querySelector('[data-match-next]');
   let key=null,start=0,pageSize=12,rows=[],fitFrame=0,measuredWidth=0;
+  let provisional=false;
+  const activity=toolbar.querySelector('.match-progress');
+  function progress(snapshot){
+    const stage=snapshot?.preparation||{};
+    const label=stage.stage==='owners'?'Owners':stage.stage==='profiles'?'Checking':'Matching';
+    const counts=stage.total&&stage.stage!=='profiles'?' '+stage.completed+'/'+stage.total:'';
+    activity.textContent=snapshot?.cached?'Cached':snapshot?.preparing?label+counts:'';
+    activity.hidden=!activity.textContent;
+  }
   const previousPages=[],heights=new Map(),avatars=new Map(),avatarAttempts=new Set();let avatarFlight=false;
   function matches(){
     const terms=search.value.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
@@ -41,8 +51,8 @@
     });
   }
   async function hydrateAvatars(users){
-    if(avatarFlight)return;
-    const missing=users.filter(({user})=>!user.avatar&&!avatars.has(String(user.user_id))&&!avatarAttempts.has(String(user.user_id))).map(({user})=>String(user.user_id));
+    if(provisional||avatarFlight)return;
+    const missing=users.filter(({user})=>!user.avatar&&!avatars.has(String(user.user_id))&&!avatarAttempts.has(String(user.user_id))).slice(0,12).map(({user})=>String(user.user_id));
     if(!missing.length)return;
     const run=key;missing.forEach(id=>avatarAttempts.add(id));avatarFlight=true;
     try{
@@ -61,7 +71,7 @@
     StableDOM.render(host,visible.map(({user,index,tradeNames})=>{
       const id=String(user.user_id??index),avatar=user.avatar||avatars.get(id),count=(user.trades||[]).length;
       return `<section class="progress-recipient match-recipient" data-match-id="${esc(id)}" data-render-key="matched-user-${esc(id)}" aria-label="User ${index+1}: ${esc(user.username)}">
-        <div class="progress-person"><span class="loop-position">#${esc(user.rank||index+1)}</span><div class="progress-avatar">${avatar?`<img src="${esc(img(avatar))}" alt="" width="30" height="30">`:''}</div><div class="progress-person-name"><b title="${esc(user.username)}">${esc(user.username)}</b><span>Oldest item ${Number.isFinite(Number(user.oldest_days))?Number(user.oldest_days).toFixed(1):'\u2014'} days</span></div><span class="progress-counts">${count} ${count===1?'match':'matches'}</span></div>
+        <div class="progress-person"><span class="loop-position">${provisional?'…':'#'+esc(user.rank||index+1)}</span><div class="progress-avatar">${avatar?`<img src="${esc(img(avatar))}" alt="" width="30" height="30">`:''}</div><div class="progress-person-name"><b title="${esc(user.username)}">${esc(user.username)}</b><span>Oldest item ${Number.isFinite(Number(user.oldest_days))?Number(user.oldest_days).toFixed(1):'\u2014'} days</span></div><span class="progress-counts">${count} ${count===1?'match':'matches'}</span></div>
         ${tradeNames.length?`<div class="user-trade-names" role="list" aria-label="Matched trades for ${esc(user.username)}">${tradeNames.map(({base,suffix},i)=>`<span class="user-trade-name" role="listitem" data-render-key="user-trade-name-${i}" title="${esc(base+suffix)}"><span class="trade-name-text">${esc(base)}</span>${suffix?`<span class="trade-name-source">${esc(suffix)}</span>`:''}</span>`).join('')}</div>`:''}</section>`;
     }).join('')||`<div class="progress-empty">${search.value.trim()?'No matching users':'No users found'}</div>`);
     setSendStatus('','');queueMicrotask(()=>hydrateAvatars(visible));fit();
@@ -70,7 +80,11 @@
   prev.onclick=()=>{start=previousPages.pop()??0;pane.scrollTop=0;paint();};
   next.onclick=()=>{previousPages.push(start);start+=pageSize;pane.scrollTop=0;paint();};
   const observer=new ResizeObserver(fit);observer.observe(pane);observer.observe(host);observer.observe(toolbar);
-  root.MatchCards={hideOverlays(){},hide(){toolbar.hidden=true;},render(data,runKey){
+  root.MatchCards={progress,hideOverlays(){},hide(){
+    cancelAnimationFrame(fitFrame);toolbar.hidden=true;rows=[];key=null;
+  },render(data,runKey){
+    provisional=!!data.partial;
+    progress(data.cached?data:lastSendSnapshot);
     if(key!==runKey){key=runKey;start=0;previousPages.length=0;avatars.clear();avatarAttempts.clear();search.value='';}
     heights.clear();
     if(data.item_badges)state.itemBadgeMap={...state.itemBadgeMap,...data.item_badges};

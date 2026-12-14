@@ -93,7 +93,7 @@
   .send-footer>.row{flex:1;display:flex;gap:6px;flex-wrap:nowrap;justify-content:flex-end}
   .send-footer>.row .btn{flex:1}
   :root:not([data-send-state=running]):not([data-send-state=preparing]) #stopBtn{display:none}
-  :root:is([data-send-state=running],[data-send-state=preparing]) :is(#sendBack,#prepareBtn,#startBtn){display:none}
+  :root:is([data-send-state=running],[data-send-state=preparing]) :is(#sendBack,#prepareBtn,#startBtn:disabled){display:none}
   .inventory-panel-body{padding:2px}
   .inventory-panel #sendStrip{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
   #inventoryPanel #sendStrip .card{border-radius:6px}

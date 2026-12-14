@@ -871,6 +871,8 @@ def create_app(*, warm_context=False):
             core_config.save_config(cfg)
             ctx["cfg"].clear()
             ctx["cfg"].update(cfg)
+            if body.get("filters") and isinstance(ctx["bot"], TradeBotService):
+                ctx["bot"].invalidate_idle_preview()
         if cred_changed:
             _build_context(force=True)
         return jsonify({"ok": True})
@@ -1614,15 +1616,60 @@ def create_app(*, warm_context=False):
         return jsonify({"ok": True, "path": path})
 
     # ---- users preview ----
+    def match_list(bot, users, groups, *, partial, cached=False):
+        """Only the fields used by the Users tab. No network reads on a poll."""
+        def items(side):
+            return [{"id": str(aid), "name": bot.item_names_cache.get(str(aid)) or bot._item_name(aid)}
+                    for aid in side]
+        names = {name for row in users for name in row["trade_types"]}
+        trades = {g["name"]: {"type": g["name"], "offer": items(g.get("offer", {})),
+                              "required": items(g.get("require", {}))}
+                  for g in groups if g["name"] in names}
+        if not partial:
+            users = [dict(row, rank=i, avatar=bot._avatars.get(str(row["user_id"])))
+                     for i, row in enumerate(users, 1)]
+        return jsonify(preview=users, partial=partial, cached=cached, trades_by_name=trades,
+                       preview_truncated=False)
+
+    @app.post("/api/users/cached")
+    def cached_users():
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or type(body.get("revision")) is not int:
+            return jsonify(error="Queue revision required"), 400
+        # Constructing a new client can refresh credentials. Only use the
+        # existing context, and never hold the send lock during matching.
+        with _lock:
+            bot = _ctx.get("bot")
+            if not bot or bot._status["running"]:
+                return jsonify(error="Preview unavailable"), 409
+            filters = deepcopy(bot.cfg["filters"])
+            snapshot = state.queue_snapshot()
+        if snapshot["revision"] != body["revision"]:
+            return jsonify(error="Queue changed"), 409
+        groups = _queue_to_groups(snapshot["queue"])
+        try:
+            users = bot.cached_preview(groups, filters)
+        except (ValueError, KeyError, OSError, TypeError):
+            users = []
+        if (bot is not _ctx.get("bot") or bot._status["running"] or filters != bot.cfg.get("filters")
+                or snapshot["revision"] != state.queue_snapshot()["revision"]):
+            return jsonify(error="Preview changed"), 409
+        return match_list(bot, users, groups, partial=True, cached=True)
+
     @app.get("/api/users/preview")
     def users_preview():
         compact = request.args.get("compact") == "1" or request.headers.get("X-Preview-Format") == "compact"
         ctx = _build_context()
         bot = ctx["bot"]
         with _lock:
-            priority = getattr(bot, "last_user_priority", None)
+            if isinstance(bot, TradeBotService):
+                priority, partial = bot.preview_snapshot()
+            else:
+                priority, partial = getattr(bot, "last_user_priority", None), False
             if priority is None:
                 return jsonify({"error": "no preview yet: load the wizard queue and run a generation", "preview": []}), 400
+            if partial or request.headers.get("X-Match-List") == "1":
+                return match_list(bot, priority, state.load_trade_groups(), partial=partial)
             if not priority:
                 return jsonify({"preview": [], "preview_truncated": False})
             users = deepcopy(priority)
@@ -1725,6 +1772,9 @@ def create_app(*, warm_context=False):
     def remember_staged_workspace():
         # Staging must be recoverable even if the window closes before the
         # browser's debounced setup save runs. Never persist a prepared worker.
+        bot = _ctx.get("bot")
+        if isinstance(bot, TradeBotService):
+            bot.invalidate_idle_preview()
         try:
             with workspace.lock:
                 saved = current_workspace() or workspace.normalize({'step': 4}, _setup_data)
@@ -1809,7 +1859,11 @@ def create_app(*, warm_context=False):
             # the running check lives INSIDE the lock: two rapid Starts
             # otherwise both pass and the loser eats an uncaught RuntimeError
             status = bot.status()
-            if status.get("awaiting_review"):
+            if "preparation_id" in body and not (
+                    status.get("running") and status.get("can_start")
+                    and status.get("preparation_id") and body["preparation_id"] == status["preparation_id"]):
+                return jsonify({"error": "Preparation ended or changed. Check the current run."}), 409
+            if status.get("awaiting_review") or "preparation_id" in body:
                 if body.get("dry_run") or body.get("max_trades_sent") is not None:
                     return jsonify({"error": "Prepared runs use the reviewed settings. Change the run cap in the UI, or stop before a dry run."}), 409
                 try:
