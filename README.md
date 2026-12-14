@@ -5,6 +5,8 @@
 
 Generate, review, prepare and send Roblox limited-item trade proposals from a Windows desktop app.
 
+[Download for Windows](https://github.com/qinaustin-star/trade-bot-ecosystem/releases/latest) · [Setup](docs/setup.md)
+
 ![Trade Bot Ecosystem](docs/screenshots/review.png)
 
 *Example data. [More screenshots](docs/screenshots.md).*
@@ -36,9 +38,9 @@ drop-detection tiers, sibling integrations and troubleshooting.
 
 ## Windows package
 
-Open [Build Windows package](https://github.com/qinaustin-star/trade-bot-ecosystem/actions/workflows/package.yml),
-select **Run workflow**, then download its artifact. Extract the ZIP and keep
-`UnifiedApp.exe` beside `_internal`. To build locally, run `.\build.bat`.
+Download the ZIP and checksums from [Releases](https://github.com/qinaustin-star/trade-bot-ecosystem/releases/latest).
+Extract everything and follow `README.txt`; keep `UnifiedApp.exe` beside
+`_internal`. To build locally, run `.\build.bat`.
 
 [Architecture](docs/architecture.md) · [Checks](https://github.com/qinaustin-star/trade-bot-ecosystem/actions)
 · [Commit history](https://github.com/qinaustin-star/trade-bot-ecosystem/commits/main/)
