@@ -171,6 +171,8 @@ class LayoutRepairsTests(unittest.TestCase):
         sizes=[]
         for width,height in ((1440,1162),(2560,1400)):
             self.page.set_viewport_size({"width":width,"height":height})
+            # Let the viewport resize and grid layout settle before measuring overflow.
+            self.page.evaluate('()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
             grid=self.page.locator('#downCards')
             art=grid.locator('.cimg').first.bounding_box()
             self.assertAlmostEqual(art['width'],art['height'],delta=1)
