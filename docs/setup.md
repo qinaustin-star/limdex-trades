@@ -41,39 +41,32 @@ access, then use Sync now or explicitly enable automatic sync.
 
 ## Optional recipient filters
 
-Open **Settings > Sender > Recipient filters** or choose **Recipient filters**
-in the Send step's **Run settings**. Import a UTF-8 CSV with this header and
-one row per user. These sample rows use fictional data.
+Open **Settings > Sender > Recipient filters** or use **Recipient filters**
+in the Send step’s **Run settings**. Enter whole numbers and choose **Save
+changes**. Both endpoints count. Zero is valid. Leave all four fields
+blank to skip profile lookups and cache reads.
 
-```csv
-user_id,inventory_value,trade_ads
-101,45000,12
-102,72000,
-103,,0
-```
+**Prepare** checks [Rolimon’s public player info](https://api.rolimons.com/players/v1/playerinfo/1)
+for matching owners. One anonymous request per uncached player returns
+inventory value (`value`) and total trade ads (`num_trade_ads`). These are
+Rolimon’s figures, which can lag the live inventory. A private inventory
+counts as an unknown value. **Allow missing data** skips unknown fields.
+Every known field must still pass its limits.
 
-- Supply positive, unique Roblox user IDs and at least one metric per row.
-  Use whole numbers without currency symbols or thousands separators. Blank
-  means unknown. Zero is a known value. Keep the same inventory valuation
-  and ad-count time period across all rows.
-- The app uses your figures as supplied. It does not fetch or refresh these
-  metrics. Use a fresh export when values change. Imports replace the entire
-  local file, up to 50,000 rows and 2 MiB.
-- Enter minimums or maximums and choose **Save changes**. Both endpoints
-  count. Leaving all four limits blank turns filtering off and skips CSV
-  reads during preparation.
-- By default an active limit excludes users with missing data for that
-  metric, including users missing from the file. **Allow missing data** lets
-  them through only if all their known metrics meet the active limits.
-  Preparation stops if the CSV is unreadable or an active metric has no
-  values anywhere in the file.
-- The app checks eligibility before capping owner lists and again before
-  sending. Existing exclusions still apply. Stop a run, including one
-  awaiting review, before changing the data or limits.
+The app checks ownership, quantities and any top-value exclusions first.
+For single-copy trades it stops at the first 100 eligible owners. It
+reuses each decision across the prepared run, including review and sending.
+Stop and prepare again to change the limits.
 
-**Import CSV** and **Clear data** act immediately. Clearing removes only the
-app's local copy at `data/recipient_metrics.csv`. It leaves the original CSV
-and saved limits intact. Keep these files private.
+- The first run may take longer for new players or restrictive filters.
+  The run log shows how many profiles were fetched and reused.
+- The app saves user IDs, timestamps and the two metrics in
+  `data/recipient_profiles_v1.json` for reuse for 30 minutes. Keep it
+  private. Close the app and remove this file to force fresh lookups.
+  Old CSV files are ignored.
+- On a service failure or rate limit, preparation stops before sending.
+  Try preparing again after the provider recovers. Missing-data settings
+  do not override service errors.
 
 ## Tests
 

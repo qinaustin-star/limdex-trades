@@ -15,7 +15,7 @@ Generate, review, prepare and send Roblox limited-item trade proposals from a Wi
 
 - **Generate** downgrade combinations and upgrade candidates with provider pricing and filters.
 - **Review** proposals, edit trades and stage a queue.
-- **Filter recipients** by inventory value and trade-ad count with an optional [local CSV](docs/setup.md) in the source version.
+- **Filter recipients** automatically by [Rolimon’s inventory value and trade-ad count](docs/setup.md#optional-recipient-filters) during preparation in the source version.
 - **Prepare** candidate owners and inspect matches before sending.
 - **Protect** individual owned copies, including rare serial numbers.
 - **Send** a prepared run, follow progress, stop it and restore unfinished work.

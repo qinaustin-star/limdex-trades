@@ -16,7 +16,7 @@ import time
 import traceback
 from copy import deepcopy
 from collections import defaultdict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime
 
 from core import recipient_metrics, state
@@ -51,7 +51,7 @@ class TradeBotService:
         self._excluded_user_ids = frozenset()
         self._recipient_exclusions_ready = (self._top_value_exclusion_count == 0
                                             and not recipient_metrics.enabled(f))
-        self._metric_excluded = None
+        self._profiles = None
 
         self.script_start_time = time.time()
         self.item_names_cache = self._load_names_cache()
@@ -850,19 +850,22 @@ class TradeBotService:
         self.print(f"API returned {len(owners)} valid owners for item {item_id}")
         return owners
 
-    def _recipient_excluded(self, user_id):
+    def _owner_excluded(self, user_id):
         count = getattr(self, "_top_value_exclusion_count",
                         self.cfg.get("filters", {}).get("exclude_top_value_count", 0))
-        metric_excluded = getattr(self, "_metric_excluded", None)
         return (not valid_count(count)
                 or not getattr(self, "_recipient_exclusions_ready", count == 0)
-                or str(user_id) in getattr(self, "_excluded_user_ids", ())
-                or (metric_excluded is not None and metric_excluded(user_id)))
+                or str(user_id) in getattr(self, "_excluded_user_ids", ()))
+
+    def _recipient_excluded(self, user_id):
+        profiles = getattr(self, "_profiles", None)
+        return (self._owner_excluded(user_id)
+                or (profiles is not None and profiles.excluded(user_id)))
 
     def _load_recipient_exclusions(self, *, stop_check=None):
         self._excluded_user_ids = frozenset()
         self._recipient_exclusions_ready = False
-        self._metric_excluded = None
+        self._profiles = None
         filters = self.cfg.get("filters", {})
         count = filters.get("exclude_top_value_count", 0)
         self._top_value_exclusion_count = count
@@ -872,9 +875,9 @@ class TradeBotService:
                 raise ValueError("Choose a supported recipient exclusion count")
             if stop_check():
                 return False
-            self._metric_excluded = recipient_metrics.load_exclusion_test(filters)
-            if self._metric_excluded is not None:
-                self.print("Recipient CSV limits active for this run.")
+            recipient_metrics.validate(filters)
+            if recipient_metrics.enabled(filters):
+                self._profiles = recipient_metrics.RecipientProfiles(filters, self._stop_event.is_set)
             if count:
                 self._set_phase("setup", "Loading recipient exclusions…")
                 self._set_preparation("exclusions")
@@ -942,9 +945,12 @@ class TradeBotService:
             o for o in all_owners
             if o["last_online_days"] <= self.last_online_days
             and (min_days <= o["days_owned"] < max_days)
-            and not self._recipient_excluded(o["user_id"])
+            and not self._owner_excluded(o["user_id"])
         ]
-        owners = filtered_for_config
+        return self._cap_owners(filtered_for_config, max_users, required_qty)
+
+    @staticmethod
+    def _cap_owners(owners, max_users, required_qty):
         if max_users is not None:
             user_items = defaultdict(list)
             eligible_users = set()
@@ -960,14 +966,24 @@ class TradeBotService:
         return owners
 
     # ---------- candidates ----------
-    def find_candidates_for_trade_type(self, trade_type):
+    def find_candidates_for_trade_type(self, trade_type, gathered=None):
+        if gathered is not None:
+            self._profiles.check_running()
         required_items = trade_type["required_items"]
         candidates_set = None
         all_filtered_users = {}
         single_item = len(required_items) == 1 and list(required_items.values())[0] == 1
         for asset_id, qty in required_items.items():
-            owners = (self.get_item_owners(asset_id, required_qty=qty, max_users=100)
-                      if single_item else self.get_item_owners(asset_id, required_qty=qty))
+            if gathered is None:
+                owners = self.get_item_owners(asset_id, required_qty=qty,
+                                              max_users=100 if single_item else None)
+            else:
+                owners = gathered[asset_id]
+                if single_item:
+                    # Only ask about enough owners to fill the existing 100-user cap.
+                    allowed = self._profiles.select((o["user_id"] for o in owners), limit=100)
+                    owners = self._cap_owners(
+                        (o for o in owners if str(o["user_id"]) in allowed), 100, qty)
             user_groups = defaultdict(list)
             for o in owners:
                 user_groups[o["user_id"]].append({
@@ -988,6 +1004,10 @@ class TradeBotService:
             all_filtered_users[asset_id] = filtered_users
             user_set = set(filtered_users.keys())
             candidates_set = user_set if candidates_set is None else candidates_set & user_set
+        if gathered is not None and not single_item and candidates_set:
+            # Quantity and intersection checks eliminate partial matches for free.
+            allowed = self._profiles.select(candidates_set)
+            candidates_set = {uid for uid in candidates_set if str(uid) in allowed}
         final_candidates = {}
         for user_id in candidates_set or set():
             username = None
@@ -1010,6 +1030,21 @@ class TradeBotService:
         return final_candidates
 
     def find_candidates(self, trade_types):
+        profiles = getattr(self, "_profiles", None)
+        if profiles is None:
+            return self._find_candidates(trade_types)
+        # Small intersections can share the player pool while we gather more
+        # items. No player lookups survive into review or sending.
+        with profiles, ThreadPoolExecutor(max_workers=recipient_metrics.WORKERS,
+                                          thread_name_prefix="matching") as pool:
+            result = self._find_candidates(trade_types, pool)
+        self.print(f"[recipients] {profiles.checked} checked, {profiles.fetched} fetched, "
+                   f"{profiles.checked - profiles.fetched} cached.")
+        if not profiles.saved:
+            self.print("[recipients] Could not save the local profile cache.")
+        return result
+
+    def _find_candidates(self, trade_types, pool=None):
         self._set_phase("searching")
         # Phase 1: warm every unique required item's owner cache exactly once.
         unique_ids = []
@@ -1020,10 +1055,21 @@ class TradeBotService:
                     seen.add(asset_id)
                     unique_ids.append(asset_id)
         total = len(unique_ids)
+        gathered, jobs = {}, {}
+        ready = defaultdict(dict)
+        if pool:
+            order = {asset_id: i for i, asset_id in enumerate(unique_ids)}
+            for tt in trade_types:
+                required = tt["required_items"]
+                if required:
+                    last = max(required, key=order.get)
+                    ready[last][tuple(required.items())] = tt
         self.print(f"[owners] Gathering owners for {total} unique item(s) "
                    f"across {len(trade_types)} trade group(s)...")
         stopped = False
         for i, asset_id in enumerate(unique_ids, 1):
+            if pool:
+                self._profiles.check_running()
             self._set_preparation("owners", i - 1, total, asset_id)
             self._set_phase("searching",
                             f"Gathering owners {i}/{total} items "
@@ -1033,21 +1079,39 @@ class TradeBotService:
                 stopped = True
                 break
             try:
-                self.get_item_owners(asset_id)
+                owners = self.get_item_owners(asset_id)
             except Exception as e:
                 self.print(f"[owners] {self._item_name(asset_id)} "
                            f"({asset_id}): fetch failed ({e})")
+                owners = []
+            if pool:
+                gathered[asset_id] = owners
+                for signature, tt in ready[asset_id].items():
+                    # Hand off a read-only snapshot of just this group's owner lists.
+                    rows = {aid: gathered[aid] for aid in tt["required_items"]}
+                    jobs[signature] = pool.submit(self.find_candidates_for_trade_type, tt, rows)
             self._set_preparation("owners", i, total, asset_id)
         if not stopped:
             self._set_phase("searching", "Matching combinations...")
             self.print("[owners] Owner gathering complete - matching combinations...")
 
-        # Phase 2: intersections run on the warm cache - no network.
+        # Preserve queue order even if the later groups finished first.
         all_candidates = {}
         eligible = 0
         for index, trade_type in enumerate(trade_types):
             self._set_preparation("matching", index, len(trade_types))
-            cands = self.find_candidates_for_trade_type(trade_type)
+            if pool:
+                self._profiles.check_running()
+                job = jobs.get(tuple(trade_type["required_items"].items()))
+                if job is None:
+                    cands = {}
+                else:
+                    while not wait([job], timeout=0.1).done:
+                        self._set_preparation("profiles", index, len(trade_types))
+                        self._set_phase("searching", f"{self._profiles.checked} recipients checked")
+                    cands = job.result()
+            else:
+                cands = self.find_candidates_for_trade_type(trade_type)
             all_candidates[trade_type["type"]] = {
                 "trade_type": trade_type,
                 "candidates": cands,
@@ -1510,7 +1574,17 @@ class TradeBotService:
 
         # generate the candidate pool BEFORE the startup hold-wait so a Stop
         # during the wait still leaves a fresh users.txt / Users view
-        all_candidates = self.find_candidates(trade_types)
+        try:
+            all_candidates = self.find_candidates(trade_types)
+        except recipient_metrics.MetricsError as exc:
+            self._recipient_exclusions_ready = False
+            if self._stop_event.is_set():
+                self._set_phase("done", "Stopped")
+            else:
+                self._status["last_error"] = str(exc)
+                self.print(str(exc))
+                self._set_phase("done", str(exc))
+            return
         global_user_priority = self.get_global_user_priority(all_candidates)
 
         # Auto startup (2b): hold estimate BEFORE the candidate search so the

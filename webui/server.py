@@ -875,30 +875,6 @@ def create_app(*, warm_context=False):
             _build_context(force=True)
         return jsonify({"ok": True})
 
-    @app.route("/api/recipient-metrics", methods=["GET", "POST", "DELETE"])
-    def manage_recipient_metrics():
-        with _lock:
-            try:
-                if request.method in ("GET", "HEAD"):
-                    try:
-                        rows = recipient_metrics.read()
-                    except FileNotFoundError:
-                        rows = {}
-                elif _build_context()["bot"].status().get("running"):
-                    return jsonify(error="Stop the current run before changing recipient data."), 409
-                elif request.method == "DELETE":
-                    recipient_metrics.path().unlink(missing_ok=True)
-                    rows = {}
-                else:
-                    if request.mimetype != "text/csv":
-                        return jsonify(error="Choose a UTF-8 CSV file."), 415
-                    rows = recipient_metrics.replace(request.stream.read(recipient_metrics.MAX_BYTES + 1))
-                return jsonify(recipient_metrics.summarize(rows))
-            except recipient_metrics.MetricsError as exc:
-                return jsonify(error=str(exc)), 400
-            except OSError:
-                return jsonify(error="Could not access local recipient data."), 500
-
     # ---- CCID exclusion gate ----
     @app.get("/api/gate")
     def gate_fetch():

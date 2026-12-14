@@ -1,27 +1,20 @@
-/* Sender settings. Import and clear act immediately. Limits use Save changes. */
+/* Recipient profile lookups run only during preparation with active limits. */
 function mountRecipientMetrics(sender, filters) {
   const panel = document.createElement("fieldset");
   panel.className = "recipient-metrics";
   panel.innerHTML = `
     <legend>Recipient filters</legend>
     <div class="metric-grid"></div>
-    <label class="metric-toggle">
-      <input type="checkbox" data-path="filters.include_unknown_recipients" data-kind="bool">
-      Allow missing data
-    </label>
-    <div class="metric-source">
-      <div class="metric-status" role="status">Checking CSV…</div>
-      <div class="metric-actions">
-        <button type="button" class="metric-help" aria-label="Recipient filter help" aria-expanded="false" aria-controls="metricGuide">?</button>
-        <input type="file" accept=".csv,text/csv" aria-label="Recipient CSV" hidden>
-        <button type="button" class="btn btn-ghost" data-import>Import CSV</button>
-        <button type="button" class="btn btn-ghost" data-clear>Clear data</button>
-      </div>
+    <div class="metric-options">
+      <label class="metric-toggle">
+        <input type="checkbox" data-path="filters.include_unknown_recipients" data-kind="bool">
+        Allow missing data
+      </label>
+      <button type="button" class="metric-help" aria-label="Recipient filter help" aria-expanded="false" aria-controls="metricGuide">?</button>
     </div>
     <div id="metricGuide" hidden>
-      <p>Both limits count. Leave a field blank for no limit. Allow missing data includes unlisted users and skips unknown values.</p>
-      <p>Import and clear apply immediately. The local CSV stays unchanged until you replace it. Use UTF-8, up to 2 MiB and 50,000 rows.</p>
-      <code>user_id,inventory_value,trade_ads<br>101,45000,12<br>102,72000,</code>
+      <p>Prepare checks Rolimon’s value and total trade ads automatically. Results are cached for 30 minutes.</p>
+      <p>Limits are inclusive. Blank means no limit. Allow missing data skips unknown fields while checking known values.</p>
     </div>`;
   const grid = panel.querySelector(".metric-grid");
   for (const [key, name] of [["inventory_value", "inventory value"], ["trade_ads", "trade ads"]]) {
@@ -42,57 +35,10 @@ function mountRecipientMetrics(sender, filters) {
   }
   panel.querySelector('input[type="checkbox"]').checked = filters.include_unknown_recipients === true;
   sender.append(panel);
-  const status = panel.querySelector(".metric-status");
-  const file = panel.querySelector('input[type="file"]');
-  const choose = panel.querySelector("[data-import]");
-  const clear = panel.querySelector("[data-clear]");
   const help = panel.querySelector(".metric-help");
   const guide = panel.querySelector("#metricGuide");
   help.onclick = () => {
     guide.hidden = !guide.hidden;
     help.setAttribute("aria-expanded", String(!guide.hidden));
   };
-  let present = true;
-  async function update(method, body) {
-    choose.disabled = clear.disabled = true;
-    try {
-      const response = await fetch("/api/recipient-metrics", {
-        method, body, headers: body ? {"Content-Type": "text/csv"} : {}, cache: "no-store"
-      });
-      const result = await response.json();
-      if (!response.ok) {
-        status.textContent = result.error || "Could not update recipient data.";
-        return;
-      }
-      present = result.count > 0;
-      status.textContent = present
-        ? `${result.count} users / ${result.inventory_value} values / ${result.trade_ads} ad counts`
-        : "No CSV loaded";
-    } catch {
-      status.textContent = "Recipient data unavailable. Try again.";
-    } finally {
-      choose.disabled = false;
-      clear.disabled = !present;
-    }
-  }
-  choose.onclick = () => file.click();
-  file.onchange = async () => {
-    const selected = file.files[0];
-    file.value = "";
-    if (!selected) return;
-    if (selected.size > 2 * 1024 * 1024) {
-      status.textContent = "Choose a CSV of at most 2 MiB.";
-      return;
-    }
-    if (present && !await askOk("Replace the local recipient data now?", "Replace")) return;
-    await update("POST", selected);
-  };
-  clear.onclick = async () => {
-    if (await askOk("Clear the local CSV now? Saved limits will still require data.", "Clear data")) {
-      await update("DELETE");
-    }
-  };
-  sender.addEventListener("toggle", () => {
-    if (sender.open && !choose.disabled) update("GET");
-  });
 }
