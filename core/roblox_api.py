@@ -70,7 +70,8 @@ class RobloxClient:
 
         self.rolimons_item_values = None  # merged assets+bundles from v3 itemdetails
         self.bundle_ids = set()  # ids that live under 'bundles' in the v3 payload (the flat merge loses this)
-        self.x_csrf_token = self.get_csrf_token()
+        # A fresh install has no authenticated session to initialize.
+        self.x_csrf_token = self.get_csrf_token() if roblox_cookie else None
         # 2a: executor hook - called with [ccid, ...] + parsed reason when a
         # trade fails because of on-hold/invalid instances (ours to park).
         self.park_cb = None

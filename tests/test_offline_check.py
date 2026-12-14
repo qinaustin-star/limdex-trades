@@ -21,3 +21,9 @@ class OfflineChecks(unittest.TestCase):
         for host in ("127.0.0.1", "::1", "localhost"):
             audit("socket.connect", (None, (host, 5000)))
         self.assertEqual(len(denied), 3)
+
+    def test_blank_first_launch_skips_session_initialization(self):
+        from core.roblox_api import RobloxClient
+        with patch.object(RobloxClient, "get_csrf_token") as lookup:
+            self.assertIsNone(RobloxClient("").x_csrf_token)
+        lookup.assert_not_called()
