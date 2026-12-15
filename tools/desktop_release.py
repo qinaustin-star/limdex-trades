@@ -3,10 +3,10 @@ import ast
 import json
 import os
 from pathlib import Path
-import platform
 import subprocess
 import sys
 
+from release_env import require_machine
 from release_files import ROOT, check_path, git, inventory, revision, sha256
 
 TRADE = (ROOT / "scripts/package_app.py").is_file()
@@ -44,28 +44,27 @@ def finish():
     STAMP.write_text(json.dumps({"source": source, "payload": payload}), encoding="utf-8")
 
 
-def validate_origins():
+def validate_origins(arch):
     """PyInstaller can pick up unrelated DLLs from PATH, even inside a venv."""
     work = BUILD / ("startup-work/UnifiedApp" if TRADE else "work/RolimonsApp")
     table, = ast.literal_eval((work / "COLLECT-00.toc").read_text(encoding="utf-8"))
     approved = (ROOT, Path(sys.prefix), Path(sys.base_prefix), Path(os.environ["SystemRoot"]) / "System32")
+    unused = ".x64.dll" if arch == "x86" else ".x86.dll"
     for name, source, kind in table:
         origin = Path(source).resolve()
         if not any(origin.is_relative_to(root.resolve()) for root in approved):
             raise RuntimeError(f"Unapproved {kind} source for {name}")
-        if any(x in name.lower() for x in ("opus.dll", "libopus-", ".jar", ".x86.dll")):
-            raise RuntimeError(f"Unneeded library in Windows x64 package: {name}")
+        if any(x in name.lower() for x in ("opus.dll", "libopus-", ".jar", unused)):
+            raise RuntimeError(f"Unneeded library in Windows {arch} package: {name}")
 
 
-def validate():
+def validate(arch):
     from PyInstaller.archive.readers import CArchiveReader
     from importlib import metadata
     from redistribution import verify_sources
 
-    if sys.version_info[:2] != (3, 12) or sys.platform != "win32" or platform.machine().lower() != "amd64":
-        raise RuntimeError("Windows x64 with Python 3.12 is required")
     source = revision()
-    validate_origins()
+    validate_origins(arch)
     stamp = json.loads(STAMP.read_text(encoding="utf-8")) if STAMP.is_file() else {}
     if source != stamp.get("source"):
         raise RuntimeError("Source revision changed or was unverified. Rebuild first.")
@@ -79,6 +78,8 @@ def validate():
     if expected != set(payload):
         raise RuntimeError("Staged build contents changed after installation")
     installed = inventory(package)
+    require_machine(package / EXE, arch)
+    require_machine(package / "_internal/python312.dll", arch)
     additional = {"resources/Values.txt"} if TRADE else set()
     if {p.name for p in package.iterdir()} - GENERATED - {EXE, "_internal"} - ({"resources"} if TRADE else set()):
         raise RuntimeError("Unexpected files in dist. Use a clean build without user data.")
@@ -115,7 +116,7 @@ def validate():
         raise RuntimeError("Upstream proxy_tools files must not be redistributed")
     verify_sources(package, expected, archive.toc, ("certifi", "tqdm" if TRADE else "pystray"))
     return expected, {
-        **source, "product": PRODUCT, "platform": "Windows x64", "executable": EXE,
+        **source, "product": PRODUCT, "platform": f"Windows {arch}", "executable": EXE,
         "pyinstaller": metadata.version("pyinstaller"), "lock_sha256": sha256(ROOT / "requirements.lock.txt"),
     }
 

@@ -5,6 +5,10 @@ permissions:
   contents: read
 jobs:
   package:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, x86]
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -18,12 +22,14 @@ jobs:
       - name: Create the verified Windows Python environment
         shell: pwsh
         run: |
-          python -I tools/release_env.py
+          python -I tools/release_env.py --arch ${{ matrix.arch }}
           if ($LASTEXITCODE -ne 0) { throw 'Python archive verification or setup failed' }
           "$PWD\.venv\Scripts" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Install pinned dependencies
+        shell: pwsh
         run: |
           python -m pip install -r requirements.lock.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed' }
           python -m pip check
       - name: Build application files
         shell: cmd
@@ -34,13 +40,13 @@ jobs:
           if (!(Test-Path -LiteralPath 'dist/UnifiedApp.exe')) { throw 'Executable missing' }
           if (!(Test-Path -LiteralPath 'dist/_internal' -PathType Container)) { throw 'Runtime missing' }
           if (Test-Path -LiteralPath 'dist/data') { throw 'Runtime user data must not be packaged' }
-          python tools/prepare_release.py --exe UnifiedApp.exe
+          python tools/prepare_release.py --exe UnifiedApp.exe --arch ${{ matrix.arch }}
           if ($LASTEXITCODE -ne 0) { throw 'Release preparation failed' }
       # Keep Windows packages behind the private review and recipient agreement process.
       - if: github.event.repository.private
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: trade-bot-ecosystem-windows-x64
+          name: trade-bot-ecosystem-windows-${{ matrix.arch }}
           path: |
             build/release/*.zip
             build/release/*.zip.sha256

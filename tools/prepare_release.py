@@ -5,20 +5,20 @@ import shutil
 from desktop_release import EXE, NAME, NOTICES, PRODUCT, TRADE, validate
 from release_env import runtime_metadata
 from release_files import ROOT, sha256, write_archive
-from redistribution import TERMS, dependency_notices, local_runtimes, reviewed_notices
+from redistribution import MANIFESTS, TERMS, dependency_notices, local_runtimes, reviewed_notices
 
 
-def prepare(executable):
+def prepare(executable, arch):
     package = ROOT / 'dist'
     if executable != EXE:
         raise RuntimeError(f"Expected {EXE}")
-    runtime = runtime_metadata()
-    members, provenance = validate()
+    runtime = runtime_metadata(arch)
+    members, provenance = validate(arch)
     provenance.update(runtime)
 
     local_only = local_runtimes(members)
-    provenance["terms_sha256"] = sha256(TERMS / "reviewed.json")
-    provenance["prerequisites"] = ["Windows x64", "Visual C++ v14 x64", "WebView2 Runtime"]
+    provenance["terms_sha256"] = sha256(TERMS / MANIFESTS[arch])
+    provenance["prerequisites"] = [f"Windows {arch}", f"Visual C++ v14 {arch}", "WebView2 Runtime"]
     sections = [
         "THIRD-PARTY NOTICES\n\n"
         "The project MIT license applies to original Limdex code. Dependencies keep their own terms.\n"
@@ -45,16 +45,16 @@ def prepare(executable):
             "you can replace _internal/pystray with an interface-compatible modified version.\n"
             "You may modify that library and reverse engineer the combined work to debug those changes.\n"
             "The curl_cffi binding and the native curl-impersonate library have separate notices.\n")
-    sections.extend(reviewed_notices(package, members))
+    sections.extend(reviewed_notices(package, members, arch=arch))
     sections.extend(dependency_notices(ROOT / "requirements.lock.txt"))
     (package / "THIRD_PARTY_NOTICES.txt").write_bytes("".join(sections).encode("utf-8"))
     shutil.copyfile(ROOT / 'LICENSE', package / 'LICENSE')
     shutil.copyfile(ROOT / 'docs/attribution.md', package / 'ATTRIBUTION.txt')
     instructions = (
-        f'{PRODUCT} for Windows x64\n\n'
-        'Requires Microsoft Visual C++ v14 x64 and the WebView2 Evergreen Runtime.\n'
+        f'{PRODUCT} for Windows {arch}\n\n'
+        f'Requires Microsoft Visual C++ v14 {arch} and the WebView2 Evergreen Runtime.\n'
         'Install any missing runtime from Microsoft before opening the app.\n'
-        'https://aka.ms/vc14/vc_redist.x64.exe\n'
+        f'https://aka.ms/vc14/vc_redist.{arch}.exe\n'
         'https://developer.microsoft.com/en-us/microsoft-edge/webview2/\n'
         'Before use or redistribution, read and agree to the CPython Windows conditions\n'
         'in THIRD_PARTY_NOTICES.txt for the embedded Microsoft components. Distributors\n'
@@ -86,11 +86,13 @@ def prepare(executable):
             'See THIRD_PARTY_NOTICES.txt for GPL and LGPL terms and replacement instructions.\n')
     instructions += '\nSee LICENSE, ATTRIBUTION.txt, and THIRD_PARTY_NOTICES.txt for component notices.\n'
     (package / 'README.txt').write_text(instructions, encoding='utf-8')
-    write_archive(package, members | NOTICES, ROOT / f"build/release/{NAME}-windows-x64.zip",
+    write_archive(package, members | NOTICES, ROOT / f"build/release/{NAME}-windows-{arch}.zip",
                   provenance, local_only=local_only)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--exe', required=True, choices=(EXE,))
-    prepare(parser.parse_args().exe)
+    parser.add_argument('--arch', choices=MANIFESTS, default='x64', help='Windows package architecture')
+    args = parser.parse_args()
+    prepare(args.exe, args.arch)

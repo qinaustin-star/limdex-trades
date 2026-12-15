@@ -5,3 +5,6 @@
 *.bat text eol=crlf
 # Preserve the exact third-party documents used for binary release checks.
 docs/third-party/*.txt -text -diff
+# Keep release metadata digests identical across Git line-ending settings.
+docs/third-party/reviewed*.json text eol=lf
+requirements.lock.txt text eol=lf

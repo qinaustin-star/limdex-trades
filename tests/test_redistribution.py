@@ -70,9 +70,38 @@ class RedistributionTests(unittest.TestCase):
 
     def test_unverified_interpreter_is_never_extracted(self):
         destination = self.root / "runtime"
-        with self.assertRaisesRegex(ValueError, "checksum mismatch"):
-            release_env.unpack(io.BytesIO(b"altered runtime"), destination)
-        self.assertFalse(destination.exists())
+        for arch in ("x86", "x64"):
+            with self.subTest(arch=arch), self.assertRaisesRegex(ValueError, "checksum mismatch"):
+                release_env.unpack(io.BytesIO(b"altered runtime"), destination, arch)
+            self.assertFalse(destination.exists())
+
+    def test_executable_must_match_the_selected_target(self):
+        header = b"MZ" + bytes(58) + (64).to_bytes(4, "little") + b"PE\0\0"
+        for arch, machine, other in (("x86", 0x014C, "x64"), ("x64", 0x8664, "x86")):
+            image = self.write("app.exe", header + machine.to_bytes(2, "little"))
+            release_env.require_machine(image, arch)
+            with self.assertRaisesRegex(RuntimeError, "Expected Windows"):
+                release_env.require_machine(image, other)
+        for malformed in (b"MZ", header[:-4], header + b"\x64\xaa"):
+            with self.assertRaises(RuntimeError):
+                release_env.require_machine(self.write("app.exe", malformed), "x86")
+
+    def test_reviewed_targets_include_matching_interop_and_all_runtime_loaders(self):
+        self.assertEqual(set(release_env.ARCHIVES), {"x86", "x64"})
+        self.assertEqual(set(terms.MANIFESTS), {"x86", "x64"})
+        self.assertNotEqual(release_env.ARCHIVES["x86"][1], release_env.ARCHIVES["x64"][1])
+        for arch, filename in terms.MANIFESTS.items():
+            with self.subTest(arch=arch):
+                manifest = json.loads((terms.TERMS / filename).read_bytes())
+                files = manifest["binaries"]
+                self.assertEqual({p for p in files if "WebBrowserInterop" in p},
+                                 {f"_internal/webview/lib/WebBrowserInterop.{arch}.dll"})
+                for folder in ("win-x86", "win-x64", "win-arm64"):
+                    self.assertIn(f"_internal/webview/lib/runtimes/{folder}/native/WebView2Loader.dll", files)
+                suffix = "win32" if arch == "x86" else "win_amd64"
+                self.assertIn(f"_internal/_cffi_backend.cp312-{suffix}.pyd", files)
+                for name, digest in manifest["notices"].items():
+                    self.assertEqual(hashlib.sha256((terms.TERMS / name).read_bytes()).hexdigest(), digest)
 
     def test_release_rejects_unreviewed_interpreter_and_license(self):
         with patch.object(release_env.sys, "version_info", (3, 12, 10)):
@@ -113,7 +142,7 @@ class RedistributionTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Changed third-party notice"):
             check({name})
         runtime_notice.write_bytes(b"fixture")
-        for members in (set(), {name, "_internal/curl_cffi/_wrapper.pyd"}):
+        for members in (set(), {name, "_internal/curl_cffi/_wrapper.pyd"}, {name, "_internal/PIL/extra.dll"}):
             with self.assertRaisesRegex(RuntimeError, "changed components"):
                 check(members)
         (self.root / "MPL-2.0.txt").write_bytes(b"edited")

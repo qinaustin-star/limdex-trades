@@ -56,16 +56,15 @@ def verify_sources(package, members, archive_modules, dependencies):
                 raise RuntimeError(f"Expected unmodified external library file: {p}")
 
 
-def reviewed_notices(package, members, directory=TERMS):
+MANIFESTS = {"x64": "reviewed.json", "x86": "reviewed-x86.json"}
+
+
+def reviewed_notices(package, members, directory=TERMS, *, arch="x64"):
     """Match independently sourced license texts to the exact components reviewed."""
-    manifest = json.loads((directory / "reviewed.json").read_text(encoding="utf-8"))
+    manifest = json.loads((directory / MANIFESTS[arch]).read_text(encoding="utf-8"))
     expected = manifest["binaries"] | manifest["javascript"]
-    actual = {p for p in members if p.lower().endswith((".dll", ".pyd")) and
-              (p.startswith(("_internal/webview/", "_internal/curl_cffi.libs/", "_internal/curl_cffi/")) or
-               "libcurl" in p.lower())}
-    # Include interpreter DLLs, standard-library extensions and the cffi backend.
-    actual.update(p for p in members if p.startswith("_internal/") and p.count("/") == 1
-                  and p.lower().endswith((".dll", ".pyd")) and p not in LOCAL_RUNTIMES)
+    # Include every native and managed dependency, even in nested wheel directories.
+    actual = {p for p in members if p.lower().endswith((".dll", ".pyd")) and p not in LOCAL_RUNTIMES}
     actual.update(p for p in members if p.startswith("_internal/webview/js/lib/"))
     if actual != set(expected):
         raise RuntimeError(f"Review the changed components: {sorted(actual ^ set(expected))}")

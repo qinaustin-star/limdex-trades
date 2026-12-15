@@ -12,8 +12,8 @@ to find the interpreter license. The source tree also includes
 `docs/third-party/Windows-Python-NOTICES.txt`.
 
 Use the ZIP produced by `tools/prepare_release.py`. Retain its licenses,
-notices and library files. Install the Visual C++ x64 and WebView2 runtimes
-separately from Microsoft. The WebView2 SDK files use the BSD 3-Clause license.
+notices and library files. Install WebView2 and the matching Visual C++
+runtime (x64 or x86) separately from Microsoft. The WebView2 SDK files use the BSD 3-Clause license.
 The frozen app uses Limdex’s own module property implementation. The upstream
 `proxy_tools` package is a source environment dependency and is excluded
 from the ZIP because its terms conflict.

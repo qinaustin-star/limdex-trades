@@ -2,7 +2,9 @@ Windows Python runtime and incorporated software
 
 The Windows application contains selected binaries and standard-library
 modules from Astral's python-build-standalone release 20261211 for CPython
-3.12.16, x86_64-pc-windows-msvc. Limdex packages these components with
+3.12.16. The platform in BUILD.json identifies the Windows target.
+Windows x64 uses x86_64-pc-windows-msvc and Windows x86 uses
+i686-pc-windows-msvc. Limdex packages these components with
 PyInstaller. The interpreter build uses the upstream Windows patches and
 library versions listed in the following sources.
 

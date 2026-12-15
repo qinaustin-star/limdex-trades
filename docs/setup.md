@@ -1,11 +1,11 @@
 # Setup
 
-For a packaged Windows installation, follow the [Windows instructions](../README.md#start-on-windows-x64).
+For a packaged Windows installation, follow the [Windows instructions](../README.md#start-on-windows).
 Install missing Microsoft runtimes before opening the executable. Extract the entire ZIP into one folder.
 
 ## Run from source
 
-Windows and Python 3.12 are the primary development target. Use a virtual
+These development steps use Windows x64 and 64-bit Python 3.12. Use a virtual
 environment. Native desktop behavior has not been validated on macOS/Linux.
 
 ```powershell
@@ -118,8 +118,8 @@ loopback UI and mocked browser routes remain available.
 ## Check a package
 
 Follow the [release build steps](../README.md#build-and-test-from-source) in
-a fresh checkout. Use `python -I tools/release_env.py` to create the verified
-environment, activate it and install `requirements.lock.txt`. Run `.\build.bat`, then `python tools/prepare_release.py --exe UnifiedApp.exe`.
+a fresh checkout for each target. Select x64 or x86 before creating the
+environment and use the same target when packaging.
 The ZIP and its checksum and build record appear under `build/release`.
 Check the source commit in `BUILD.json` and each entry in `SHA256SUMS.txt`.
 These records do not authenticate the publisher.
