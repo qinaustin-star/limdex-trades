@@ -18,6 +18,7 @@ function harness(options = {}) {
   const event = key => ({addListener(fn) {events[key] = fn;}});
   let context;
   const chrome = {
+    alarms: {create() {}, onAlarm: event('alarm')},
     action: {setBadgeText({text}) {badges.push(text);}, setBadgeBackgroundColor() {}, setTitle({title}) {titles.push(title);}},
     permissions: {contains: async () => grants},
     storage: {
@@ -60,7 +61,7 @@ function harness(options = {}) {
       },
     },
   };
-  context = vm.createContext({chrome, AbortController, setTimeout, clearTimeout,
+  context = vm.createContext({chrome, AbortSignal, AbortController, setTimeout, clearTimeout,
     console: {log: (...args) => logs.push(args.join(' '))},
     fetch: async (url, args) => {requests.push({url, args}); return {ok: true, json: async () => ({id: 1001})};},
     importScripts: name => vm.runInContext(fs.readFileSync(path.join(extension, name), 'utf8'), context),
@@ -72,6 +73,21 @@ function harness(options = {}) {
     enqueue: () => vm.runInContext("enqueue('manual')", context),
   };
 }
+
+test('the local connection signal never activates sync or sends browser data', async () => {
+  const h = harness();
+  await h.events.alarm({name: 'unrelated'});
+  assert.equal(h.requests.length, 0);
+  await h.events.alarm({name: 'limdex-presence'});
+  assert.equal(h.requests.length, 1);
+  const {url, args} = h.requests[0];
+  assert.equal(url, 'http://127.0.0.1:5100/api/extensions/presence/credentials');
+  assert.deepEqual(plain({...args, signal: undefined}), {
+    method: 'POST', body: 'limdex-presence-v1', credentials: 'omit',
+    redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer',
+  });
+  assert.equal(h.reads.length + h.messages.length + h.writes.length, 0);
+});
 
 test('new installs, startup, cookie events and manual requests read nothing before opt-in', async () => {
   const h = harness();

@@ -1,4 +1,5 @@
 // Only explicitly enabled services with granted site access may be collected.
+importScripts('presence.js');
 importScripts('sync_settings.js');
 const {services, normalize, selected} = CredentialSync;
 const HOST_NAME = 'unified_cred_sync';

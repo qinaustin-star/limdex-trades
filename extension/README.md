@@ -4,6 +4,17 @@ Optional session sync for the desktop apps. Every service starts **off**,
 including when upgrading from a version without preferences. The catalog-filter
 extension is separate.
 
+## Check the connection
+
+In Market, select the puzzle piece beside Settings. **Connected** means Chrome
+has reported this extension recently. It does not confirm host setup, site access
+or a successful sync. You can leave every service off.
+
+Version 1.2.0 uses Chrome’s alarms permission to send a fixed presence message
+to Market on this PC at `127.0.0.1:5100` at installation, Chrome startup and
+once a minute. The message contains no preferences, sessions or account data.
+You can use Trades with Market closed. Disable the extension to stop the signal.
+
 ## Set up
 
 1. Keep `extension` inside `Trade Bot Ecosystem`. For Market, place `Rolimons Ecosystem` beside `Trade Bot Ecosystem` in the same parent folder. Open each app you use once to create its settings, then close it. Use only your own account and a trusted PC. Source and packaged settings can both be updated when present.
