@@ -37,6 +37,22 @@ class SendLayoutTests(unittest.TestCase):
             if width>=1280:
                 self.assertEqual(self.page.locator('#cellsGrid').evaluate("el=>getComputedStyle(el).gridTemplateColumns.split(' ').length"),3)
 
+    def test_reduced_motion_resizes_preview_in_the_same_layout_pass(self):
+        self.recipes={'Match 1':{'path':'custom','payload':{'offer':{'101':4},'require':{'202':4},
+                                                          'offer_robux':100,'require_robux':25}}}
+        self.show_progress(self.progress(count=1,offers=1,active=0))
+        # Read both sizes within one frame so even a sub-millisecond transition is observable.
+        geometry=self.page.locator('.progress-offer').evaluate("""card=>{
+          const desktop=card.getBoundingClientRect().width;
+          card.style.width='274px';
+          const box=card.getBoundingClientRect();
+          const tiles=[...card.querySelectorAll('[data-loop-item]')].map(el=>el.getBoundingClientRect());
+          return {count:tiles.length,shrunk:box.width<desktop,overflow:card.scrollWidth-card.clientWidth,
+            fits:tiles.every((r,i)=>r.left>=box.left && r.right<=box.right && r.width>=24 && Math.abs(r.width-r.height)<1 &&
+              Math.abs(r.top-tiles[0].top)<1 && (!i || tiles[i-1].right<=r.left))};
+        }""")
+        self.assertEqual(geometry,{'count':8,'shrunk':True,'overflow':0,'fits':True})
+
     def test_send_has_three_views_and_inventory_is_separate(self):
         self.page.evaluate('show(4)')
         expect(self.page.locator('.send-toolbar button')).to_have_text(['Sending','Users','Inventory'])
