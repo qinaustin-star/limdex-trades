@@ -6,7 +6,7 @@ extension is separate.
 
 ## Set up
 
-1. Open each desktop app once to create its settings.
+1. Keep `extension` inside `Trade Bot Ecosystem`. For Market, place `Rolimons Ecosystem` beside `Trade Bot Ecosystem` in the same parent folder. Open each app you use once to create its settings, then close it. Use only your own account and a trusted PC. Source and packaged settings can both be updated when present.
 2. In `chrome://extensions`, enable Developer mode, choose **Load unpacked**,
    and select this `extension` folder.
 3. Copy its extension ID and run `install_host.bat` from the same folder.

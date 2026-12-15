@@ -31,7 +31,7 @@ Compare all 64 hexadecimal characters before extracting. Check that `commit` and
 
 ## Start on Windows
 
-Check **Settings → System → About → System type**. Choose **x64** on 64-bit Intel or AMD Windows. Choose **x86** for the 32-bit app. The x86 app has been tested on Windows 10 x64 through WOW64. Testing on a native 32-bit Windows installation is still pending.
+Check **Settings → System → About → System type**. Choose **x64** on 64-bit Intel or AMD Windows. Choose **x86** for the 32-bit app.
 
 The ZIP includes Python. Install [WebView2 Evergreen](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) and the Microsoft Visual C++ v14 runtime that matches the **app**, [x64](https://aka.ms/vc14/vc_redist.x64.exe) or [x86](https://aka.ms/vc14/vc_redist.x86.exe).
 
@@ -39,7 +39,9 @@ Use a fresh installation folder away from the source checkout and older settings
 
 Open **Review** to compare proposals. In **Send**, select **Inventory** and exclude any copy you want to keep. **Prepare** looks up matches. **Start send** can send real trades. Check [recipient filters and provider limits](docs/setup.md#optional-recipient-filters) before enabling lookups.
 
-[Credential Sync](extension/README.md) is optional and starts off. The archived v0.1.2 ZIP includes it under `extension`. Current Windows builds leave it in the source checkout. The old installer attempts registration across browsers and machine-wide locations. It can copy sessions into unencrypted settings. Catalog is separate.
+## Optional Chrome extension
+
+[Credential Sync](extension/README.md) is the cookie importer for Trades and Market. It lives in the `extension` folder of this source checkout. Choose which services to sync on your own PC. All services and automatic sync start off. Session data goes into unencrypted local files. Catalog works independently.
 
 ## Build and test from source
 
