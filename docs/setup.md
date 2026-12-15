@@ -117,8 +117,9 @@ loopback UI and mocked browser routes remain available.
 
 ## Check a package
 
-Use a separate environment with `requirements.lock.txt` in a clean Git
-checkout. Run `.\build.bat`, then `python tools/prepare_release.py --exe UnifiedApp.exe`.
+Follow the [release build steps](../README.md#build-and-test-from-source) in
+a fresh checkout. Use `python -I tools/release_env.py` to create the verified
+environment, activate it and install `requirements.lock.txt`. Run `.\build.bat`, then `python tools/prepare_release.py --exe UnifiedApp.exe`.
 The ZIP and its checksum and build record appear under `build/release`.
 Check the source commit in `BUILD.json` and each entry in `SHA256SUMS.txt`.
 These records do not authenticate the publisher.

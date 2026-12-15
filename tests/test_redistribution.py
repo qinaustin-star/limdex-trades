@@ -3,6 +3,7 @@ import base64
 from email.message import Message
 import hashlib
 from importlib.metadata import PackagePath
+import io
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,6 +13,7 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from tools import redistribution as terms
+from tools import release_env
 from tools.release_files import write_archive
 
 
@@ -66,6 +68,23 @@ class RedistributionTests(unittest.TestCase):
             self.assertNotIn(dll.encode(), archive.read("SHA256SUMS.txt"))
         self.assertTrue((self.package / dll).exists())
 
+    def test_unverified_interpreter_is_never_extracted(self):
+        destination = self.root / "runtime"
+        with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+            release_env.unpack(io.BytesIO(b"altered runtime"), destination)
+        self.assertFalse(destination.exists())
+
+    def test_release_rejects_unreviewed_interpreter_and_license(self):
+        with patch.object(release_env.sys, "version_info", (3, 12, 10)):
+            with self.assertRaisesRegex(RuntimeError, "release environment"):
+                release_env.runtime_metadata()
+        with (patch.object(release_env.sys, "version_info", (3, 12, 16)),
+              patch.object(release_env.sys, "base_prefix", str(self.root)),
+              patch.object(release_env.ssl, "OPENSSL_VERSION", "OpenSSL 3.5.10 1 Dec 2026")):
+            (self.root / "LICENSE.txt").write_bytes(b"changed")
+            with self.assertRaisesRegex(RuntimeError, "license"):
+                release_env.runtime_metadata()
+
     def test_unexpected_runtime_requires_review(self):
         for name in ("_internal/MSVCP140.dll", "_internal/other/vcruntime140.dll", "ucrtbase.dll"):
             with self.subTest(name=name), self.assertRaisesRegex(RuntimeError, "Unexpected Windows runtime"):
@@ -77,6 +96,7 @@ class RedistributionTests(unittest.TestCase):
         binary = self.write(name)
         docs = {"MPL-2.0.txt": digest, "WebView2-LICENSE.txt": digest, "WebView2-NOTICE.txt": digest}
         docs["pywebview-JavaScript-MIT.txt"] = digest
+        docs["Windows-Python-NOTICES.txt"] = digest
         for doc in docs:
             (self.root / doc).write_bytes(b"fixture")
         manifest = self.root / "reviewed.json"
@@ -85,7 +105,14 @@ class RedistributionTests(unittest.TestCase):
         def check(members):
             return terms.reviewed_notices(self.package, members, self.root)
 
-        self.assertEqual(len(check({name})), 4)
+        self.assertEqual(len(check({name})), 5)
+        with self.assertRaisesRegex(RuntimeError, "changed components"):
+            check({name, "_internal/libssl-3.dll"})
+        runtime_notice = self.root / "Windows-Python-NOTICES.txt"
+        runtime_notice.write_bytes(b"altered")
+        with self.assertRaisesRegex(RuntimeError, "Changed third-party notice"):
+            check({name})
+        runtime_notice.write_bytes(b"fixture")
         for members in (set(), {name, "_internal/curl_cffi/_wrapper.pyd"}):
             with self.assertRaisesRegex(RuntimeError, "changed components"):
                 check(members)

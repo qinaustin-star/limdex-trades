@@ -15,6 +15,12 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
+      - name: Create the verified Windows Python environment
+        shell: pwsh
+        run: |
+          python -I tools/release_env.py
+          if ($LASTEXITCODE -ne 0) { throw 'Python archive verification or setup failed' }
+          "$PWD\.venv\Scripts" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Install pinned dependencies
         run: |
           python -m pip install -r requirements.lock.txt

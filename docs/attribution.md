@@ -5,6 +5,10 @@ notices in `THIRD_PARTY_NOTICES.txt`. Read the CPython Windows conditions
 before use. Anyone distributing a build must obtain agreement to the required
 Microsoft protections from recipients and pass those conditions on.
 
+The release uses [Astral’s Windows build of Python 3.12.16](https://github.com/astral-sh/python-build-standalone/releases/tag/20261211).
+The Python license and [supplementary runtime notices](third-party/Windows-Python-NOTICES.txt)
+cover the bundled interpreter and its libraries, including OpenSSL 3.5.10.
+
 Use the ZIP produced by `tools/prepare_release.py`. Retain its licenses,
 notices and library files. Install the Visual C++ x64 and WebView2 runtimes
 separately from Microsoft. The WebView2 SDK files use the BSD 3-Clause license.

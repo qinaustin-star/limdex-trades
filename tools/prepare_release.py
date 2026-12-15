@@ -3,6 +3,7 @@ import argparse
 import shutil
 
 from desktop_release import EXE, NAME, NOTICES, PRODUCT, TRADE, validate
+from release_env import runtime_metadata
 from release_files import ROOT, sha256, write_archive
 from redistribution import TERMS, dependency_notices, local_runtimes, reviewed_notices
 
@@ -11,7 +12,9 @@ def prepare(executable):
     package = ROOT / 'dist'
     if executable != EXE:
         raise RuntimeError(f"Expected {EXE}")
+    runtime = runtime_metadata()
     members, provenance = validate()
+    provenance.update(runtime)
 
     local_only = local_runtimes(members)
     provenance["terms_sha256"] = sha256(TERMS / "reviewed.json")

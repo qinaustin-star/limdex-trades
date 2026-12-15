@@ -33,9 +33,11 @@ python -m playwright install chromium
 python tools/run_checks.py
 ```
 
-Use a separate clean checkout and activated Python 3.12 environment for a release build.
+Start a release build in a separate clean checkout. The first command downloads Astral’s Windows x64 build of Python 3.12.16 with OpenSSL 3.5.10. It verifies the pinned SHA-256 before unpacking into `build/release-python` and creating `.venv`. Use `--archive PATH` for a cached copy.
 
 ```powershell
+python -I tools/release_env.py
+.\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.lock.txt
 python -m pip check
 .\build.bat

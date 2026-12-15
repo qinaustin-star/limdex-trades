@@ -58,7 +58,7 @@ def write_archive(folder, members, output, build, *, local_only=frozenset()):
     manifest.write_text(json.dumps(build, indent=2) + "\n", encoding="utf-8")
     hashes = {name: sha256(folder / name) for name in sorted(expected - {"SHA256SUMS.txt"})}
     checksums = folder / "SHA256SUMS.txt"
-    checksums.write_text("".join(f"{digest}  {name}\n" for name, digest in hashes.items()), encoding="utf-8")
+    checksums.write_text("".join(f"{digest}  {name}\n" for name, digest in hashes.items()), encoding="utf-8", newline="\n")
     hashes[checksums.name] = sha256(checksums)
     output.parent.mkdir(exist_ok=True, parents=True)
     check_path(output.parent)
@@ -76,7 +76,7 @@ def write_archive(folder, members, output, build, *, local_only=frozenset()):
                     raise RuntimeError(f"Archive failed validation: {name}")
     digest = sha256(output)
     output.with_name(output.name + ".sha256").write_text(
-        f"{digest}  {output.name}\n", encoding="utf-8")
+        f"{digest}  {output.name}\n", encoding="utf-8", newline="\n")
     record = dict(build, archive=output.name, sha256=digest, files=len(expected), bytes=output.stat().st_size)
     output.with_name(output.name + ".build.json").write_text(
         json.dumps(record, indent=2) + "\n", encoding="utf-8")

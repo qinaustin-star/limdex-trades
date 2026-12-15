@@ -63,6 +63,9 @@ def reviewed_notices(package, members, directory=TERMS):
     actual = {p for p in members if p.lower().endswith((".dll", ".pyd")) and
               (p.startswith(("_internal/webview/", "_internal/curl_cffi.libs/", "_internal/curl_cffi/")) or
                "libcurl" in p.lower())}
+    # Include interpreter DLLs, standard-library extensions and the cffi backend.
+    actual.update(p for p in members if p.startswith("_internal/") and p.count("/") == 1
+                  and p.lower().endswith((".dll", ".pyd")) and p not in LOCAL_RUNTIMES)
     actual.update(p for p in members if p.startswith("_internal/webview/js/lib/"))
     if actual != set(expected):
         raise RuntimeError(f"Review the changed components: {sorted(actual ^ set(expected))}")
@@ -70,7 +73,7 @@ def reviewed_notices(package, members, directory=TERMS):
         if hashlib.sha256((package / name).read_bytes()).hexdigest() != digest:
             raise RuntimeError(f"Unreviewed component: {name}")
     required = {"WebView2-LICENSE.txt", "WebView2-NOTICE.txt", "MPL-2.0.txt",
-                "pywebview-JavaScript-MIT.txt"}
+                "pywebview-JavaScript-MIT.txt", "Windows-Python-NOTICES.txt"}
     if any("libcurl" in p.lower() for p in members):
         required.add("curl-impersonate-NOTICES.txt")
     if set(manifest["notices"]) != required:

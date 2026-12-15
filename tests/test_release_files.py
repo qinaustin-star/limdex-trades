@@ -24,13 +24,16 @@ class PayloadTests(unittest.TestCase):
         with zipfile.ZipFile(self.out) as archive:
             self.assertEqual(set(archive.namelist()), {"LICENSE", "BUILD.json", "SHA256SUMS.txt"})
             self.assertEqual(json.loads(archive.read("BUILD.json"))["commit"], self.source["commit"])
-            lines = archive.read("SHA256SUMS.txt").decode().splitlines()
+            checksums = archive.read("SHA256SUMS.txt")
+            self.assertNotIn(b"\r", checksums)
+            self.assertTrue(checksums.endswith(b"\n"))
+            lines = checksums.decode().splitlines()
             self.assertEqual(len(lines), 2)
             for line in lines:
                 digest, name = line.split("  ", 1)
                 self.assertEqual(hashlib.sha256(archive.read(name)).hexdigest(), digest)
         digest = hashlib.sha256(self.out.read_bytes()).hexdigest()
-        self.assertEqual(self.out.with_suffix(".zip.sha256").read_text().strip(), f"{digest}  test.zip")
+        self.assertEqual(self.out.with_suffix(".zip.sha256").read_bytes(), f"{digest}  test.zip\n".encode())
         self.assertEqual(json.loads(self.out.with_suffix(".zip.build.json").read_text())["sha256"], digest)
 
     def test_rejects_extra_files_even_inside_known_directories(self):
