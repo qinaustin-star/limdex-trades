@@ -6,8 +6,10 @@ before use. Anyone distributing a build must obtain agreement to the required
 Microsoft protections from recipients and pass those conditions on.
 
 The release uses [Astral’s Windows build of Python 3.12.16](https://github.com/astral-sh/python-build-standalone/releases/tag/20261211).
-The Python license and [supplementary runtime notices](third-party/Windows-Python-NOTICES.txt)
-cover the bundled interpreter and its libraries, including OpenSSL 3.5.10.
+Open `THIRD_PARTY_NOTICES.txt` in the ZIP. Search for `Windows Python runtime`
+to find the library terms, including OpenSSL 3.5.10. Search for `CPython`
+to find the interpreter license. The source tree also includes
+`docs/third-party/Windows-Python-NOTICES.txt`.
 
 Use the ZIP produced by `tools/prepare_release.py`. Retain its licenses,
 notices and library files. Install the Visual C++ x64 and WebView2 runtimes
@@ -24,7 +26,7 @@ Limdex uses the bundled RoUtility item and currency icons with permission.
 The Rolimon’s and RoUtility marks identify the selected data source.
 The project’s MIT license grants no rights to third-party icons, provider
 marks, catalog imagery or trade tags. The source repository documents
-the icons in [artwork notes](../webui/static/item-badges/README.md).
+the icons in `webui/static/item-badges/README.md`.
 
 No affiliation with or endorsement by
 Roblox, Rolimons, RoUtility, Adurite or Discord is implied.
