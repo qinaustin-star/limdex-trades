@@ -4,21 +4,36 @@ Review both sides of a Roblox limiteds trade, exclude one owned copy and prepare
 
 ![Inventory with serial 42 excluded](docs/screenshots/owned-copies.png)
 
-[More offline examples](docs/screenshots.md) · [Architecture](docs/architecture.md) · [Limdex projects](https://github.com/qinaustin-star/trading-ecosystem)
+[More offline examples](docs/screenshots.md) · [Architecture](docs/architecture.md) · [Limdex projects](https://github.com/qinaustin-star/limdex)
 
-## Verify a download
+## Verify the source and ZIP
 
-[Private releases](https://github.com/qinaustin-star/trade-bot-ecosystem/releases) require repository access. Check that the owner and repository match `qinaustin-star/trade-bot-ecosystem`. Compare the exact filename and tag, then run `Get-FileHash -Algorithm SHA256 .\trade-bot-ecosystem-windows-x64.zip` in PowerShell. Match the entire digest to the one published for that ZIP before extraction. Stop on a mismatch. A fork or a local build has its own provenance. A checksum alone does not authenticate the publisher.
+Windows packages are built from source. No direct Windows binary download is offered. With repository access, check the owner and project against `qinaustin-star/limdex-trades`. Start in an empty folder and save the commit ID.
+
+```powershell
+git clone https://github.com/qinaustin-star/limdex-trades.git "Trade Bot Ecosystem"
+Set-Location -LiteralPath "Trade Bot Ecosystem"
+git rev-parse HEAD
+```
+
+Follow the instructions below to [build the Windows package](#build-and-test-from-source). In PowerShell, run these commands from the checkout where you built the ZIP.
+
+```powershell
+(Get-FileHash -Algorithm SHA256 .\build\release\trade-bot-ecosystem-windows-x64.zip).Hash
+Get-Content -LiteralPath .\build\release\trade-bot-ecosystem-windows-x64.zip.sha256
+```
+
+Compare all 64 hexadecimal characters before extracting. Check that `commit` in the extracted `BUILD.json` matches the revision you built. Stop if either check fails. A matching hash alone cannot identify the publisher.
 
 ## Start on Windows x64
 
 Install any missing [Visual C++ v14 x64](https://aka.ms/vc14/vc_redist.x64.exe) and [WebView2 Evergreen](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) runtimes from Microsoft. The ZIP includes Python.
 
-Extract the complete ZIP to a new writable folder. Private v0.1.2 already contains `Trade Bot Ecosystem\dist`. For a flat local ZIP, create that layout for optional integrations. Keep `UnifiedApp.exe` beside `_internal` and read the included instructions. Back up the old folder with the app closed before updating. Launching the app can contact providers. Leave account fields empty on first inspection.
+Use a fresh installation folder away from the source checkout and older settings. Extract the entire ZIP into `Trade Bot Ecosystem\dist`. Keep `UnifiedApp.exe` beside `_internal`. Read `README.txt` and the Windows component terms in `THIRD_PARTY_NOTICES.txt` before use. Back up the old installation with the app closed before updating. Startup can contact providers. Leave account fields empty on first inspection.
 
 Open **Review** to compare proposals. In **Send**, select **Inventory** and exclude any copy you want to keep. **Prepare** looks up matches. **Start send** can send real trades. Check [recipient filters and provider limits](docs/setup.md#optional-recipient-filters) before enabling lookups.
 
-[Credential Sync](extension/README.md) is optional and starts off. Private v0.1.2 includes it under `extension`. Current Windows builds leave it in the source checkout. The old installer attempts registration across browsers and machine-wide locations. It can copy sessions into unencrypted settings. Catalog is separate.
+[Credential Sync](extension/README.md) is optional and starts off. The archived v0.1.2 ZIP includes it under `extension`. Current Windows builds leave it in the source checkout. The old installer attempts registration across browsers and machine-wide locations. It can copy sessions into unencrypted settings. Catalog is separate.
 
 ## Build and test from source
 
@@ -33,7 +48,7 @@ python -m playwright install chromium
 python tools/run_checks.py
 ```
 
-Start a release build in a separate clean checkout. The first command downloads Astral’s Windows x64 build of Python 3.12.16 with OpenSSL 3.5.10. It verifies the pinned SHA-256 before unpacking into `build/release-python` and creating `.venv`. Use `--archive PATH` for a cached copy.
+To build a ZIP, open PowerShell in a clean checkout without a `.venv` folder. If you ran the tests above, clone the project into a separate folder first and confirm the commit ID. The first command downloads Astral’s Windows x64 build of Python 3.12.16 with OpenSSL 3.5.10. It verifies the pinned SHA-256 before unpacking into `build/release-python` and creating `.venv`. Use `--archive PATH` for a cached copy.
 
 ```powershell
 python -I tools/release_env.py
@@ -46,4 +61,4 @@ python tools/prepare_release.py --exe UnifiedApp.exe
 
 Use only the ZIP in `build/release` for distribution. The local `dist` folder can contain extra Microsoft runtime files or user data. Keep the notices and separate library sources together. Read the [redistribution terms](docs/attribution.md) before sharing a build.
 
-[History](https://github.com/qinaustin-star/trade-bot-ecosystem/commits/main/) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE) · [Third-party terms](docs/attribution.md)
+[History](https://github.com/qinaustin-star/limdex-trades/commits/main/) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE) · [Third-party terms](docs/attribution.md)

@@ -36,7 +36,9 @@ jobs:
           if (Test-Path -LiteralPath 'dist/data') { throw 'Runtime user data must not be packaged' }
           python tools/prepare_release.py --exe UnifiedApp.exe
           if ($LASTEXITCODE -ne 0) { throw 'Release preparation failed' }
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      # Keep Windows packages behind the private review and recipient agreement process.
+      - if: github.event.repository.private
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: trade-bot-ecosystem-windows-x64
           path: |
@@ -44,4 +46,4 @@ jobs:
             build/release/*.zip.sha256
             build/release/*.zip.build.json
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 1

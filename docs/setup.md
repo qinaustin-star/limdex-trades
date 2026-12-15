@@ -34,9 +34,9 @@ replacing an installation. Do not upload that folder.
 For both desktop apps and native messaging, use these sibling directory names:
 
 ```powershell
-git clone https://github.com/qinaustin-star/rolimons-app.git "Rolimons Ecosystem"
-git clone https://github.com/qinaustin-star/trade-bot-ecosystem.git "Trade Bot Ecosystem"
-git clone https://github.com/qinaustin-star/rolimons-extension.git "Rolimons Extension"
+git clone https://github.com/qinaustin-star/limdex-market.git "Rolimons Ecosystem"
+git clone https://github.com/qinaustin-star/limdex-trades.git "Trade Bot Ecosystem"
+git clone https://github.com/qinaustin-star/limdex-catalog.git "Rolimons Extension"
 ```
 
 To install the catalog export host, follow the extension README. The Trade
