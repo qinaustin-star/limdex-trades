@@ -3,3 +3,5 @@
 *.jpg binary
 *.gif binary
 *.bat text eol=crlf
+# Preserve the exact third-party documents used for binary release checks.
+docs/third-party/*.txt -text -diff

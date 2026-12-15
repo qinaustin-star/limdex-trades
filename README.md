@@ -12,6 +12,8 @@ Review both sides of a Roblox limiteds trade, exclude one owned copy and prepare
 
 ## Start on Windows x64
 
+Install any missing [Visual C++ v14 x64](https://aka.ms/vc14/vc_redist.x64.exe) and [WebView2 Evergreen](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) runtimes from Microsoft. The ZIP includes Python.
+
 Extract the complete ZIP to a new writable folder. Private v0.1.2 already contains `Trade Bot Ecosystem\dist`. For a flat local ZIP, create that layout for optional integrations. Keep `UnifiedApp.exe` beside `_internal` and read the included instructions. Back up the old folder with the app closed before updating. Launching the app can contact providers. Leave account fields empty on first inspection.
 
 Open **Review** to compare proposals. In **Send**, select **Inventory** and exclude any copy you want to keep. **Prepare** looks up matches. **Start send** can send real trades. Check [recipient filters and provider limits](docs/setup.md#optional-recipient-filters) before enabling lookups.
@@ -40,6 +42,6 @@ python -m pip check
 python tools/prepare_release.py --exe UnifiedApp.exe
 ```
 
-Check the resulting `dist` before launching anything. Never package an installation with user data.
+Use only the ZIP in `build/release` for distribution. The local `dist` folder can contain extra Microsoft runtime files or user data. Keep the notices and separate library sources together. Read the [redistribution terms](docs/attribution.md) before sharing a build.
 
 [History](https://github.com/qinaustin-star/trade-bot-ecosystem/commits/main/) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE) · [Third-party terms](docs/attribution.md)

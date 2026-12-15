@@ -1,13 +1,10 @@
 """Add installation instructions and dependency notices to a staged desktop build."""
-from pathlib import Path
-from importlib import metadata
 import argparse
-import re
 import shutil
-import sys
 
 from desktop_release import EXE, NAME, NOTICES, PRODUCT, TRADE, validate
-from release_files import ROOT, write_archive
+from release_files import ROOT, sha256, write_archive
+from redistribution import TERMS, dependency_notices, local_runtimes, reviewed_notices
 
 
 def prepare(executable):
@@ -16,68 +13,49 @@ def prepare(executable):
         raise RuntimeError(f"Expected {EXE}")
     members, provenance = validate()
 
+    local_only = local_runtimes(members)
+    provenance["terms_sha256"] = sha256(TERMS / "reviewed.json")
+    provenance["prerequisites"] = ["Windows x64", "Visual C++ v14 x64", "WebView2 Runtime"]
     sections = [
-        'THIRD-PARTY NOTICES\n\n'
-        'The following packages are pinned in the build/runtime environment.\n'
-        'Their notices do not change the license of the application or other components.\n'
-        'Build-only packages are included for completeness.\n'
-        'Native libraries such as WebView2, Windows runtimes and any bundled curl components\n'
-        'retain their own terms. Check those terms separately before redistribution.\n'
-        'The included certifi sources are available under _internal/certifi.\n'
-        'The pinned proxy_tools metadata declares MIT but the source header states\n'
-        '"(c) 2013 by Armin Ronacher (adapted by Jonathan Tushman 2014)" and BSD.\n'
-        'Its missing license remains unresolved. The executable uses an original Limdex\n'
-        'module_property implementation instead of distributing that dependency.\n'
+        "THIRD-PARTY NOTICES\n\n"
+        "The project MIT license applies to original Limdex code. Dependencies keep their own terms.\n"
+        "This inventory includes build tools as well as shipped components. PyInstaller's\n"
+        "bootloader exception covers the embedded bootloader. The tool itself is not shipped.\n"
+        "The Microsoft.Web.WebView2 1.0.3856.49 SDK uses BSD 3-Clause terms. WebView2 Runtime\n"
+        "and the Visual C++ Redistributable are separate Windows prerequisites.\n"
+        "See CPython below for Additional Conditions for this Windows binary build.\n"
+        "The Python Windows build includes OpenSSL, licensed under Apache 2.0.\n"
+        "Pillow uses FreeType under the FreeType Project License. Portions of this software\n"
+        "are copyright The FreeType Project (https://freetype.org). All rights reserved.\n"
+        "This software is based in part on the work of the Independent JPEG Group.\n"
+        "certifi and its PEM certificate bundle are included in _internal/certifi.\n"
+        "The Mozilla Public License 2.0 and upstream notices follow. You may obtain,\n"
+        "modify and redistribute the covered files under their applicable terms.\n"
     ]
     if TRADE:
-        sections.append('See _internal/tqdm for the included tqdm sources.\n')
+        sections.append("The shipped tqdm sources in _internal/tqdm retain their MPL 2.0 and MIT terms.\n")
     else:
         sections.append(
-            'pystray is licensed under the GNU LGPL v3 or later. Its installed Python source\n'
-            'is in _internal/pystray and can be replaced with a compatible modified version.\n'
-            'Close Market before replacing files. Keep a backup of the original folder.\n'
-            'See the pystray entry below for COPYING and COPYING.LGPL.\n')
-    for line in (ROOT / 'requirements.lock.txt').read_text(encoding='utf-8').splitlines():
-        match = re.fullmatch(r'([A-Za-z0-9_.-]+)==([^\s]+)', line.strip())
-        if not line.strip() or line.strip().startswith("#"):
-            continue
-        if not match:
-            raise RuntimeError("Unpinned entry in release lockfile")
-        name, version = match.groups()
-        distribution = metadata.distribution(name)
-        if distribution.version != version:
-            raise RuntimeError(f'Installed version does not match the lockfile: {name}')
-        info = distribution.metadata
-        sections.append(f'\n{"=" * 72}\n{name} {version}\n')
-        sections.append(f"Version and available source files: https://pypi.org/project/{name}/{version}/#files\n")
-        for key in ('License-Expression', 'License', 'Home-page', 'Project-URL'):
-            for value in info.get_all(key, []):
-                sections.append(f'{key}: {value}\n')
-        for value in info.get_all('Classifier', []):
-            if value.startswith('License ::'):
-                sections.append(value + '\n')
-        for item in sorted(distribution.files or [], key=str):
-            lower = str(item).lower()
-            if not (any(word in item.name.lower() for word in ('license', 'licence')) or item.name.lower().startswith(('copying', 'notice'))
-                    or '/licenses/' in lower):
-                continue
-            source = Path(distribution.locate_file(item))
-            if not source.is_file():
-                continue
-            raw = source.read_bytes()
-            if b'\0' in raw:
-                continue
-            sections.append(f'\n--- {item} ---\n{raw.decode("utf-8-sig", errors="replace")}\n')
-
-    python_license = Path(sys.base_prefix) / 'LICENSE.txt'
-    if not python_license.is_file():
-        raise RuntimeError('CPython license was not found')
-    sections.append('\n' + '=' * 72 + '\nCPython\n' + python_license.read_text(encoding='utf-8'))
-    (package / 'THIRD_PARTY_NOTICES.txt').write_text(''.join(sections), encoding='utf-8')
+            "Market uses pystray under LGPL v3 or later. Copyright 2016-2022 Moses Palmér.\n"
+            "The AppIndicator backend also carries copyright 2022 Stephan Helma.\n"
+            "The full GPL v3 and LGPL v3 are in the pystray section below. With Market closed,\n"
+            "you can replace _internal/pystray with an interface-compatible modified version.\n"
+            "You may modify that library and reverse engineer the combined work to debug those changes.\n"
+            "The curl_cffi binding and the native curl-impersonate library have separate notices.\n")
+    sections.extend(reviewed_notices(package, members))
+    sections.extend(dependency_notices(ROOT / "requirements.lock.txt"))
+    (package / "THIRD_PARTY_NOTICES.txt").write_bytes("".join(sections).encode("utf-8"))
     shutil.copyfile(ROOT / 'LICENSE', package / 'LICENSE')
     shutil.copyfile(ROOT / 'docs/attribution.md', package / 'ATTRIBUTION.txt')
     instructions = (
         f'{PRODUCT} for Windows x64\n\n'
+        'Requires Microsoft Visual C++ v14 x64 and the WebView2 Evergreen Runtime.\n'
+        'Install any missing runtime from Microsoft before opening the app.\n'
+        'https://aka.ms/vc14/vc_redist.x64.exe\n'
+        'https://developer.microsoft.com/en-us/microsoft-edge/webview2/\n'
+        'Before use or redistribution, read and agree to the CPython Windows conditions\n'
+        'in THIRD_PARTY_NOTICES.txt for the embedded Microsoft components. Distributors\n'
+        'must require the same protections from recipients.\n'
         'Check the ZIP hash against the publisher before opening any file.\n'
         f'Extract the entire ZIP into a fresh writable folder, then open {executable}.\n'
         'Startup may contact providers. Use only your own account and leave optional helpers off.\n'
@@ -99,9 +77,14 @@ def prepare(executable):
             '\nBefore using drop detection, review resources/Values.txt. Create a data folder\n'
             'beside the executable and copy the tier file there as data/Values.txt.\n'
         )
+    if not TRADE:
+        instructions += (
+            '\nMarket uses the replaceable pystray library under LGPL v3 or later.\n'
+            'See THIRD_PARTY_NOTICES.txt for GPL and LGPL terms and replacement instructions.\n')
     instructions += '\nSee LICENSE, ATTRIBUTION.txt, and THIRD_PARTY_NOTICES.txt for component notices.\n'
     (package / 'README.txt').write_text(instructions, encoding='utf-8')
-    write_archive(package, members | NOTICES, ROOT / f"build/release/{NAME}-windows-x64.zip", provenance)
+    write_archive(package, members | NOTICES, ROOT / f"build/release/{NAME}-windows-x64.zip",
+                  provenance, local_only=local_only)
 
 
 if __name__ == '__main__':

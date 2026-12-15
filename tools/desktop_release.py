@@ -60,6 +60,7 @@ def validate_origins():
 def validate():
     from PyInstaller.archive.readers import CArchiveReader
     from importlib import metadata
+    from redistribution import verify_sources
 
     if sys.version_info[:2] != (3, 12) or sys.platform != "win32" or platform.machine().lower() != "amd64":
         raise RuntimeError("Windows x64 with Python 3.12 is required")
@@ -106,11 +107,13 @@ def validate():
     if TRADE and "core.catalog_prices" not in archive.toc:
         raise RuntimeError("Missing catalog reader")
     compat = archive.extract("proxy_tools")
-    if not compat or "Limdex's frozen-only" not in str(compat.co_consts[0]) or "Proxy" in compat.co_names:
+    own_source = (ROOT / "tools/frozen/proxy_tools.py").read_bytes()
+    if compat != compile(own_source, "proxy_tools.py", "exec", dont_inherit=True):
         raise RuntimeError("Unverified module property binding in executable")
-    for dependency in ("certifi", "tqdm" if TRADE else "pystray"):
-        if dependency in archive.toc or f"_internal/{dependency}/__init__.py" not in expected:
-            raise RuntimeError(f"Missing separate library source: {dependency}")
+    if any(key.startswith("proxy_tools.") for key in archive.toc) or any(
+            "proxy_tools" in name.lower() for name in expected):
+        raise RuntimeError("Upstream proxy_tools files must not be redistributed")
+    verify_sources(package, expected, archive.toc, ("certifi", "tqdm" if TRADE else "pystray"))
     return expected, {
         **source, "product": PRODUCT, "platform": "Windows x64", "executable": EXE,
         "pyinstaller": metadata.version("pyinstaller"), "lock_sha256": sha256(ROOT / "requirements.lock.txt"),

@@ -39,7 +39,7 @@ def inventory(folder):
     return result
 
 
-def write_archive(folder, members, output, build):
+def write_archive(folder, members, output, build, *, local_only=frozenset()):
     """Reject extra files and verify the final ZIP against its input hashes."""
     build = {**build, "python": platform.python_version()}
     expected = set(members) | {"BUILD.json", "SHA256SUMS.txt"}
@@ -50,6 +50,10 @@ def write_archive(folder, members, output, build):
         raise RuntimeError("Missing package files")
     if actual - expected:
         raise RuntimeError("Unexpected package files. Use a clean build directory.")
+    # Validate the entire install before excluding local build dependencies.
+    if not set(local_only) <= set(members):
+        raise RuntimeError("Local-only file missing from the validated build")
+    expected.difference_update(local_only)
     manifest = folder / "BUILD.json"
     manifest.write_text(json.dumps(build, indent=2) + "\n", encoding="utf-8")
     hashes = {name: sha256(folder / name) for name in sorted(expected - {"SHA256SUMS.txt"})}

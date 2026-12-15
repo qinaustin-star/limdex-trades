@@ -1,5 +1,10 @@
 # Setup
 
+For a packaged Windows installation, follow the [Windows instructions](../README.md#start-on-windows-x64).
+Install missing Microsoft runtimes before opening the executable. Extract the entire ZIP into one folder.
+
+## Run from source
+
 Windows and Python 3.12 are the primary development target. Use a virtual
 environment. Native desktop behavior has not been validated on macOS/Linux.
 
