@@ -17,6 +17,7 @@ parser.add_argument('--pattern',default='test*.py',help='Unittest discovery file
 parser.add_argument('--name',action='append',default=[],help='Specific unittest name; may repeat')
 args=parser.parse_args()
 if args.worker:
+    os.environ["LIMDEX_DISCORD_OFFLINE"] = "1"
     sys.path.insert(0,str(ROOT))
     import unittest
     attempts=[]

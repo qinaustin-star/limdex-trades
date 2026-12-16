@@ -20,7 +20,7 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime
 
-from core import recipient_metrics, state
+from core import discord_connect, recipient_metrics, state
 from core import rate_limits as rate
 from core.top_value_exclusions import TopValueExclusions, valid_count
 from core.naming import parse_trade_group
@@ -540,16 +540,17 @@ class TradeBotService:
         if purged:
             self.print(f"Cleaned up {purged} stale owner cache file(s).")
 
-    def send_discord_webhook(self, content):
-        if self.bot_token and self.bot_channel:
-            try:
-                from core import discord_bot
-                discord_bot.post(self.bot_token, self.bot_channel,
-                                 {"content": content})
-                return
-            except Exception as e:
-                self.print(f"Discord bot post failed: {e}")
+    def _notification_route(self):
+        return discord_connect.resolve("trades", self.bot_token, self.bot_channel)
 
+    def send_discord_webhook(self, content):
+        try:
+            token, channel = self._notification_route()
+            if token and channel:
+                from core import discord_bot
+                discord_bot.post(token, channel, {"content": content})
+        except Exception as e:
+            self.print(f"Discord post failed: {e}")
 
     def _live_payload(self):
         fields = []
@@ -572,8 +573,6 @@ class TradeBotService:
         if title is not None:
             self._live_title, self._live_desc, self._live_color = \
                 title, desc or "", color
-        if not (self.bot_token and self.bot_channel):
-            return
         if getattr(self, "_live_creation_uncertain", False):
             return
         now = time.time()
@@ -582,23 +581,26 @@ class TradeBotService:
         # throttle failed attempts too, else a dead URL retried every send
         self._live_last = now
         try:
-            payload = self._live_payload()
-            if self.bot_token and self.bot_channel:
-                from core import discord_bot
-                if self._live_msg_id is None:
-                    self._live_msg_id = discord_bot.create(
-                        self.bot_token, self.bot_channel, payload)
-                    if self._live_msg_id is None:
-                        raise RuntimeError("bot message create failed")
-                else:
-                    ok, status = discord_bot.patch(
-                        self.bot_token, self.bot_channel,
-                        self._live_msg_id, payload)
-                    if status == 404:
-                        self._live_msg_id = None
-                    elif not ok:
-                        self.print(f"Discord bot patch failed: HTTP {status}")
+            token, channel = self._notification_route()
+            if not (token and channel):
                 return
+            from core import discord_bot
+            # A message can only be edited by its original destination.
+            route = (hashlib.sha256(str(token).encode()).digest(), channel)
+            if getattr(self, "_live_route", route) != route:
+                self._live_msg_id = None
+            self._live_route = route
+            payload = self._live_payload()
+            if self._live_msg_id is None:
+                self._live_msg_id = discord_bot.create(token, channel, payload)
+                if self._live_msg_id is None:
+                    raise RuntimeError("Discord message create failed")
+            else:
+                ok, status = discord_bot.patch(token, channel, self._live_msg_id, payload)
+                if status == 404:
+                    self._live_msg_id = None
+                elif not ok:
+                    self.print(f"Discord patch failed: HTTP {status}")
 
         except Exception as e:
             if getattr(e, "outcome", None) == "unknown" and self._live_msg_id is None:
@@ -606,7 +608,7 @@ class TradeBotService:
             # message gone (deleted in Discord?) - recreate on next update
             if getattr(getattr(e, "response", None), "status_code", None) == 404:
                 self._live_msg_id = None
-            self.print(f"Discord bot message failed: {e}")
+            self.print(f"Discord message failed: {e}")
 
     # ---------- local groups -> trade types ----------
     def load_local_groups(self):
@@ -1362,10 +1364,11 @@ class TradeBotService:
 
     def _post_trade_card(self, target_user_id, target_username, offering_items,
                          offer_robux, required_items, req_robux, *, pricing=None):
-        """Rolimons-style card PNG for a sent trade; bot path only."""
-        if not (self.bot_token and self.bot_channel):
-            return
+        """Send the rendered trade card to the selected Discord channel."""
         try:
+            token, channel = self._notification_route()
+            if not (token and channel):
+                return
             from core import discord_bot, trade_card
             from core.item_badges import badges_for
             values = getattr(self.client, "rolimons_item_values", None) or {}
@@ -1421,15 +1424,13 @@ class TradeBotService:
                                        "components": inner}]}
             if self._stop_event.is_set():
                 return
-            ok, status, wait = discord_bot.post(self.bot_token, self.bot_channel,
-                                               payload, files)
+            ok, status, wait = discord_bot.post(token, channel, payload, files)
             if status == 429 and rate.number(wait) is not None:
                 self.print(f"Trade card notification cooling down for {wait:.1f}s")
                 self._stoppable_sleep(max(0.25, wait))
                 if self._stop_event.is_set():
                     return
-                ok, status, _ = discord_bot.post(self.bot_token, self.bot_channel,
-                                                payload, files)
+                ok, status, _ = discord_bot.post(token, channel, payload, files)
             if not ok:
                 self.print(f"trade card post failed: HTTP {status}")
         except Exception as e:

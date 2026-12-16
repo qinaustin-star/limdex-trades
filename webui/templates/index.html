@@ -667,6 +667,7 @@ tr.row-excluded td { opacity:.4; }
 <link rel="stylesheet" href="{{ url_for('static', filename='match-cards.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='trade-gains.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='startup.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='discord-notifications.css') }}">
 </head>
 <body>
 <div id="startupCover" role="status" aria-label="Loading"><div class="startup-mark"><img src="/static/ecosystem.svg" alt=""><span class="startup-spinner" aria-hidden="true"></span></div></div>
@@ -954,6 +955,7 @@ tr.row-excluded td { opacity:.4; }
 </div>
 
 <div id="toast" role="status" aria-live="polite"></div>
+<script src="{{ url_for('static', filename='discord-notifications.js') }}"></script>
 <script src="{{ url_for('static', filename='stable-dom.js') }}"></script>
 <script src="{{ url_for('static', filename='pricing-state.js') }}"></script>
 <script src="{{ url_for('static', filename='settings-layout.js') }}"></script>
@@ -3353,6 +3355,8 @@ function openSettings(section){
         return editor(p, setGet(p));
       }).join("")).join("")}</details>`
     ).join("");
+    const discord = $("settingsBody").querySelector('[data-path="discord.bot_token"]');
+    window.DiscordNotifications?.mount(discord?.closest("details"));
     const sender = $("settingsBody").querySelector('[data-path="filters.last_online_max_days"]').closest("details");
     mountRecipientMetrics(sender, cfg.filters || {});
     $("settingsStatus").textContent = "";
@@ -3365,7 +3369,7 @@ function openSettings(section){
     }else $("settingsOverlay").querySelector("summary,button,input")?.focus();
   }).catch(()=>{ toast("Could not load settings - config unreadable."); });
 }
-function closeSettings(){ $("settingsOverlay").classList.remove("open");$("settingsBody").innerHTML="";state.settingsCfg=null;state.settingsReturnFocus?.focus(); }
+function closeSettings(){ window.DiscordNotifications?.close(); $("settingsOverlay").classList.remove("open");$("settingsBody").innerHTML="";state.settingsCfg=null;state.settingsReturnFocus?.focus(); }
 // Every overlay dismisses the same way: Escape, backdrop click, or its own
 // close control. warnModal needs a real answer, so Escape means cancel there.
 const MODAL_CLOSERS = {settingsOverlay: closeSettings, saveOverlay: closeSaveModal,

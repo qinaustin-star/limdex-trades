@@ -688,6 +688,8 @@ def _origin_allowed(origin):
 
 def create_app(*, warm_context=False):
     app = Flask(__name__)
+    from webui import discord_connections
+    discord_connections.register(app)
     # Cap the request body. Same value the Rolimons app uses. The largest real
     # payload here is the trade-groups/save payload at a few tens of KB, and the
     # multi-megabyte owner caches are read from disk and never posted, so this

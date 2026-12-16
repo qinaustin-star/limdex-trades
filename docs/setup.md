@@ -103,6 +103,20 @@ Stop and prepare again to change the limits.
   lookup fails, preparation stops before sending. **Allow missing data**
   does not override a service error.
 
+## Discord notifications on Windows
+
+In **Settings**, open Discord and select **Connect Discord**. Pick a channel where you can manage webhooks and authorize the connection. Choose a private channel if alerts include trade or account details. Select **Send test alert** to post a single message.
+
+One channel can receive Ad Poster, Trade Alerts, Adurite Deals and Trades updates. Both apps use the same connection under your Windows account. For a separate destination, choose **Add channel**, approve it in Discord and change **Channel assignments**. Use **Manage** to give the channel a local name. Assignments take effect immediately. The scheduled Sender is separate.
+
+The first connection takes over from the advanced bot settings. **Disconnect** forgets that channel on this PC in both apps. Its assigned alerts stop until reassigned. Disconnecting does not reactivate the old bot. To revoke a webhook, remove it in the Discord server’s integration settings. Discord issues a new webhook on every authorization, even if you choose the same channel again.
+
+### For maintainers
+
+Register one Discord application for both apps. Add `http://127.0.0.1:51743/discord/callback` to its OAuth2 redirects. Set `LIMDEX_DISCORD_CLIENT_ID` to the public Application ID for local runs. For a distributed build, set `APPLICATION_ID` in `core/discord_oauth.py` in both projects before packaging. The connection button is unavailable without a valid ID. Keep secrets out of builds.
+
+The desktop app uses [Discord’s webhook flow](https://docs.discord.com/developers/topics/oauth2#webhooks) with S256 PKCE. It opens a temporary loopback listener for a single request and waits up to five minutes. Only one desktop app can start authorization at a time.
+
 ## Tests
 
 ```powershell

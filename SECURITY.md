@@ -4,6 +4,12 @@ Use the repository’s **Security** tab and **Report a vulnerability** if availa
 
 Include the affected version or commit, platform, observed impact and steps using synthetic data. Remove account names, file paths, tokens, private URLs and metadata from images. Never attach settings, session files, raw logs, real trades or recipient lists. If access may have leaked, stop affected services, revoke sessions and rotate the exposed secrets at their providers. Deleting a file leaves earlier copies intact.
 
+## Shared Discord notifications
+
+The [Discord connection](docs/setup.md#discord-notifications-on-windows) requests only `webhook.incoming`. The app discards the OAuth access and refresh tokens. Windows protects the shared webhook credentials with user-scoped DPAPI in `%LOCALAPPDATA%\Limdex\Discord\connections.dpapi`. Programs running as the same Windows user can use these credentials. Keep that folder private.
+
+Disconnecting stops future use by these apps on this computer. If a credential may be exposed, revoke the webhook in Discord. Existing legacy bot settings in app configuration files remain separate.
+
 ## Limdex Trades data boundaries
 
 Startup and preparation can contact Roblox, Rolimon’s and RoUtility for inventory, pricing, ownership and profile data. Optional notifications may send run details to Discord. Preparation can make requests even when no trade is sent. Approving **Start send** can initiate real trades.
