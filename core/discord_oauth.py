@@ -16,7 +16,7 @@ import requests
 from core import discord_connect, discord_vault
 
 # Public Discord developer application ID, shared by both desktop apps.
-APPLICATION_ID = ""
+APPLICATION_ID = "1582817862903660599"
 ADDRESS = ("127.0.0.1", 51743)
 CALLBACK = "/discord/callback"
 REDIRECT_URI = f"http://{ADDRESS[0]}:{ADDRESS[1]}{CALLBACK}"
