@@ -473,6 +473,13 @@ tr.row-excluded td { opacity:.4; }
     .sk-line.w60 { width:60%; } .sk-line.w80 { width:80%; }
     .state { text-align:center; padding:var(--space-8) var(--space-4); color:var(--muted); }
     .grid > .state { grid-column:1/-1; }
+    #downCards:has(.state) { align-content:center; }
+    table.inv:has(.state) { min-width:0; }
+    table.inv:has(.state) thead { display:none; }
+    table.inv:has(.state) td { border:0; }
+    @media(max-width:440px){
+      #settingsBody details:has(#set_app_user_id) .setrow { flex-direction:column; align-items:stretch; gap:4px; margin-bottom:10px; }
+    }
     .state .state-title { font-size:var(--fs-base); font-weight:var(--fw-semibold); color:var(--text); margin-bottom:var(--space-1); }
     .state .state-msg { font-size:var(--fs-sm); margin-bottom:var(--space-4); }
     .source-icon { width:16px; height:16px; object-fit:contain; vertical-align:-3px; margin-right:4px; }
@@ -695,7 +702,7 @@ tr.row-excluded td { opacity:.4; }
     <div class="grid workspace-scroll" id="downCards"></div>
     <div class="row view-footer" style="margin-top:14px">
       <button class="btn btn-ghost source-button" id="displayBasis" type="button" aria-label="Show values from Rolimons" onclick="rotateDisplayBasis()"><img class="source-icon" src="{{ url_for('static', filename='rolimons.svg') }}" alt=""><span>Rolimons Value</span></button>
-      <button class="btn btn-ghost" onclick="loadInventory({force:true}).then(renderCards)">Refresh</button>
+      <button class="btn btn-ghost" onclick="refreshInventory()">Refresh</button>
       <button class="btn btn-primary" onclick="show(2)" style="margin-left:auto">Next</button>
     </div>
     <div class="hint" id="comboNote"></div>
@@ -727,7 +734,7 @@ tr.row-excluded td { opacity:.4; }
 
     <div class="nav view-footer">
       <button class="btn btn-ghost" onclick="show(1)">Back</button>
-      <button class="btn btn-ghost" onclick="loadInventory({force:true}).then(renderInv)">Refresh</button>
+      <button class="btn btn-ghost" onclick="refreshInventory()">Refresh</button>
       <button class="btn btn-ghost" style="margin-left:auto" onclick="clearUpgrades()">Clear upgrades</button>
       <button class="btn btn-primary" id="upgradeBtn" onclick="runUpgrade()">Generate upgrades</button>
       <button class="btn btn-ghost" onclick="show(3)">Next</button>
@@ -1142,6 +1149,7 @@ document.addEventListener("click",e=>{
   for(const id of sendDisclosures){const menu=$(id);if(menu&&menu.open&&!menu.contains(e.target)) menu.open=false;}
 });
 let invError = false;
+let pendingFirstId = false;
 let pendingAsset = null;
 let comboTargets = {2:"",3:"",4:""}; // last GENERATED totals (inputs clear per item)
 let comboTargetsByItem = {}; // per-anchor last totals (right-click popup prefill)
@@ -1178,7 +1186,7 @@ function show(n, restoreStepFocus=false){
   $("v"+n).classList.add("active");
   renderSteps(n);
   if(restoreStepFocus) $("steps").querySelector("[aria-current=step]")?.focus();
-  if(n===2){ loadInventory().then(renderInv); syncQuickSettings(); }
+  if(n===2){ loadInventory().then(()=>{renderInv();renderCards();}); syncQuickSettings(); }
   if(n!==3)globalThis.ReviewCells?.hideOverlays();
   if(n!==4){globalThis.TradeQueue?.hideOverlays();clearCachedUsers();}
   if(n===3) renderReview();
@@ -1312,7 +1320,8 @@ async function pushCapCfg(){
 /* ---- instance fetch shared by inventory + send strip ---- */
 async function fetchInstances(quiet){
   const uid = state.userId;
-  if(!uid){ if(!quiet) toast("User id unknown yet - let the extension sync once (or set it in config), then try again."); return null; }
+  if(!uid){ if(!quiet) toast("Add your Roblox ID in Settings → Credentials."); return null; }
+  pendingFirstId=false;
   let r, data;
   try {
     r = await fetch(`/api/gate?user_id=${uid}`);
@@ -1375,7 +1384,7 @@ async function toggleHard(ccid, cardEl){
 async function loadGate(force=false, quiet=false){
   if(state.gate.length && !force){ renderGrid("sendStrip"); return; }
   // step 1/2 already fetched the same instances - reuse them instead of a
-  // second extension round-trip when landing on Send
+  // second lookup when landing on Send
   if(!force && state.inv.length){
     state.gate = state.inv;
     renderGrid("sendStrip");
@@ -1388,7 +1397,7 @@ async function loadGate(force=false, quiet=false){
 }
 function renderGrid(elId, list=state.gate){
   StableDOM.render($(elId), list.map(i=>cardHTML(i, `toggleHard('${i.ccid}',this)`)).join("")
-    || emptyState("No Tradable Instances", "Let the extension sync your inventory, then refresh."));
+    || emptyState("No tradable items", "Check your Roblox ID in Settings → Credentials, then refresh."));
   if(elId==="sendStrip")lockRecipientControl();
 }
 
@@ -1416,10 +1425,7 @@ async function loadInventory(opts){
   const {force=false, quiet=false} = opts || {};
   if(state.inv.length && !force) return;
   const uid = state.userId;
-  if(!uid){
-    if(!quiet) toast("User id unknown yet - let the extension sync once (or set it in config), then try again.");
-    return;
-  }
+  if(!uid)return;
   const skTimer = setTimeout(()=>showSkeletons($("downCards"), 6), 300);
   const list = await fetchInstances(quiet);
   clearTimeout(skTimer);
@@ -1454,11 +1460,21 @@ function downgradeCardBody(i){
     <div class="crow"><span>USD</span><b>${esc(displayUsd(i))}</b></div>
   </div>`;
 }
+async function refreshInventory(){
+  if(!state.userId){openSettings("inventory");return;}
+  await loadInventory({force:true});
+  renderCards();renderInv();
+}
+function inventoryPrompt(){
+  return emptyState("", "", state.userId
+    ? '<button class="btn" onclick="refreshInventory()">Refresh inventory</button>'
+    : '<button class="btn btn-primary inventory-setup" onclick="refreshInventory()">Add Roblox ID</button>');
+}
 function renderCards(){
   if(invError){
     StableDOM.render($("downCards"), emptyState("Couldn't load inventory",
-      "The extension didn't return your items. Make sure it's running and signed in, then retry.",
-      '<button class="btn" onclick="loadInventory({force:true}).then(renderCards)">Retry</button>'));
+      "Check your Roblox ID and connection.",
+      '<button class="btn" onclick="refreshInventory()">Retry</button>'));
     return;
   }
   const groups = itemGroups();
@@ -1479,7 +1495,7 @@ function renderCards(){
       </div>
       ${downgradeCardBody(first)}
     </div>`;
-  }).join("") || emptyState("Nothing to trade yet", "", '<button class="btn" onclick="loadInventory({force:true}).then(renderCards)">Refresh inventory</button>'));
+  }).join("") || inventoryPrompt());
 }
 function toggleSel(asset, el){
   const copies = state.inv.filter(c=>String(c.asset_id)===asset);
@@ -1548,7 +1564,7 @@ function renderInv(){
         aria-label="${esc(i.name)} override ${esc(BASIS_LABELS[state.upgradeBasis])}" inputmode="${state.upgradeBasis==="routility_usd"?"decimal":"numeric"}" ${i.upgrade_excluded?"disabled":""}${dup?' readonly':""} oninput="overrideSync(this)"></td>
       <td><button class="btn btn-warn xbtn" aria-label="${i.upgrade_excluded?'include this copy again in upgrades':'exclude this copy from upgrades'}"
         onclick="exclItem(${i.idx})">${i.upgrade_excluded?ICONS.rotate:ICONS.x}</button></td></tr>`;
-  }).join("") || `<tr><td colspan="6">${emptyState("No items", "", '<button class="btn btn-primary" onclick="loadInventory({force:true}).then(renderInv)">Refresh inventory</button>')}</td></tr>`);
+  }).join("") || `<tr><td colspan="6">${inventoryPrompt()}</td></tr>`);
 }
 function overrideSync(inputEl){
   const asset = inputEl.dataset.asset;
@@ -1749,7 +1765,7 @@ function maybeDropWarn(dd,generation,prefix="combo",scope=prefix){
 async function runUpgrade(fromLoad=false,basis=state.upgradeBasis){
   if(genBusy) return;
   const uid = state.userId;
-  if(!uid){ $("upgradeNote").textContent = "User id unknown - let the extension sync once, then try again."; return; }
+  if(!uid){ $("upgradeNote").textContent = "Add your Roblox ID in Settings → Credentials."; return; }
   const savedInputs=fromLoad?JSON.parse(JSON.stringify(PricingState.inputsFor(state.pricing,basis))):null;
   const scope=`upgrade:${basis}`;
   const runToken=PricingState.beginRun(state.pricing,scope);
@@ -3362,7 +3378,11 @@ function openSettings(section){
     $("settingsStatus").textContent = "";
     $("settingsOverlay").classList.add("open");
     state.settingsReturnFocus=document.activeElement;
-    if(section==="recipients"){
+    if(section==="inventory"){
+      const field=$("set_app_user_id");
+      field.closest("details").open=true;
+      field.focus();
+    }else if(section==="recipients"){
       sender.open=true;
       sender.querySelector('[data-kind="recipient-limit"]').focus();
       sender.querySelector(".recipient-metrics").scrollIntoView({block:"nearest"});
@@ -3478,6 +3498,11 @@ async function saveSettings(){
     else if(el.dataset.kind==="array") v = el.value.split("\n").map(s=>s.trim()).filter(Boolean).map(s=>/^-?\d+$/.test(s)?Number(s):s);
     else {
       const raw = el.value.trim();
+      if(el.dataset.path==="app.user_id" && raw!=="" && raw!==String(state.settingsCfg.app.user_id)
+          && (!/^[1-9][0-9]*$/.test(raw) || !Number.isSafeInteger(Number(raw)))){
+        badFields.push("Enter a numeric Roblox ID.");
+        return;
+      }
       if(el.dataset.kind==="recipient-limit"){
         if(raw!=="" && (!/^[0-9]+$/.test(raw) || !Number.isSafeInteger(Number(raw)))){
           badFields.push("Recipient limits must be non-negative whole numbers or blank.");
@@ -3516,6 +3541,16 @@ async function saveSettings(){
     $("settingsStatus").textContent = r.ok ? "Saved." : failure?.error || `Save failed (HTTP ${r.status}).`;
     if(r.ok){
       state.settingsCfg=root;
+      // First-run edits can be corrected until the first inventory request.
+      if((!state.userId || pendingFirstId) && Object.hasOwn(changes.app||{}, "user_id")){
+        state.userId=root.app.user_id;
+        pendingFirstId=!!state.userId;
+        $("upgradeNote").textContent="";
+        renderCards();renderInv();
+        if(state.settingsReturnFocus && !state.settingsReturnFocus.isConnected){
+          state.settingsReturnFocus=document.querySelector(".view.active .state button");
+        }
+      }
       if(changes.filters)scheduleCachedUsers();
       PricingState.inputsFor(state.pricing,"routility_usd").usd_options={...root.pricing.basis_inputs.routility_usd.usd_options};
     }

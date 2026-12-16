@@ -92,6 +92,69 @@ class StartupUITests(unittest.TestCase):
         self.fail=True;self.page.reload();self.page.wait_for_selector('[data-booting]',state='detached')
         self.assertTrue(self.page.get_by_role('button',name='Downgrade',exact=True).is_visible())
 
+    def test_add_roblox_id_after_startup_polling_finishes(self):
+        self.saved=None
+        cfg=self.client.get('/api/config').get_json()
+        cfg['app']['user_id']=None
+        reads=[];writes=[];lookups=[]
+        def config(route):
+            if route.request.method=='POST':
+                writes.append(route.request.post_data_json)
+                if len(writes)==1:
+                    route.fulfill(status=400,json={'error':'Fixture save failed'});return
+                cfg['app'].update(writes[-1]['app'])
+                route.fulfill(json={'ok':True});return
+            reads.append(route.request.url)
+            route.fulfill(json=cfg)
+        self.page.route('**/api/config*',config)
+        self.page.on('request',lambda r:lookups.append(r.url) if urlsplit(r.url).path=='/api/gate' else None)
+        self.page.clock.install()
+        self.open()
+        button=self.page.get_by_role('button',name='Add Roblox ID')
+        self.assertTrue(button.is_visible())
+        button.press('Enter')
+        field=self.page.get_by_label('Roblox ID',exact=True)
+        field.wait_for()
+        self.assertTrue(field.evaluate('el=>el===document.activeElement'))
+        self.page.keyboard.press('Escape')
+        self.assertTrue(button.evaluate('el=>el===document.activeElement'))
+        self.page.set_viewport_size({'width':390,'height':760})
+        self.page.get_by_role('button',name='Upgrade',exact=True).click()
+        self.assertTrue(button.evaluate('el=>el.getBoundingClientRect().right<=innerWidth'))
+        for _ in range(21):self.page.clock.fast_forward(1000)
+        count=len(reads)
+        self.page.clock.fast_forward(2000)
+        self.assertEqual(len(reads),count)
+        button.click()
+        field.fill('abc')
+        self.assertGreater(field.bounding_box()['width'],140)
+        save=self.page.get_by_role('button',name='Save changes',exact=True)
+        save.click()
+        self.assertEqual(writes,[])
+        field.fill('78')
+        save.click()
+        self.page.get_by_text('Fixture save failed',exact=True).wait_for()
+        self.assertIsNone(self.page.evaluate('state.userId'))
+        save.click()
+        self.page.get_by_text('Saved.',exact=True).wait_for()
+        self.assertEqual(self.page.evaluate('state.userId'),78)
+        field.fill('77')
+        save.click()
+        self.page.wait_for_function('state.userId===77')
+        self.assertEqual(writes[-1]['app']['user_id'],77)
+        self.page.locator('#settingsOverlay').get_by_role('button',name='Close',exact=True).click()
+        self.assertEqual(lookups,[])
+        self.page.get_by_role('button',name='Refresh',exact=True).click()
+        self.page.locator('#invBody [data-ccid]').first.wait_for()
+        self.page.get_by_role('button',name='Downgrade',exact=True).click()
+        self.page.locator('#downCards .card').first.wait_for()
+        self.assertEqual(lookups,['http://startup.test/api/gate?user_id=77'])
+        self.page.evaluate('openSettings("inventory")')
+        field.fill('79')
+        save.click()
+        self.page.get_by_text('Saved.',exact=True).wait_for()
+        self.assertEqual(self.page.evaluate('state.userId'),77)
+
     def test_live_queue_reload_does_not_offer_restore(self):
         self.queue={'queue':[ENTRY],'contributions':[ENTRY],'revision':9};self.active=True
         self.open()

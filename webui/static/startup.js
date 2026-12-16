@@ -96,10 +96,15 @@
       document.documentElement.removeAttribute('data-booting');ready=true;last=JSON.stringify(snapshot());
       if(state.userId)void inventory();
       else{
+        renderCards();renderInv();
         let attempts=0;
         const retry=setInterval(async()=>{
+          if(state.userId){clearInterval(retry);return;}
           if(++attempts>=20)clearInterval(retry);
-          try{const next=await request('/api/config');if(next.app?.user_id){clearInterval(retry);configure(next);void inventory();}}catch(e){}
+          try{
+            const next=await request('/api/config');
+            if(!state.userId&&next.app?.user_id){clearInterval(retry);configure(next);void inventory();}
+          }catch(e){}
         },1000);
       }
     }
