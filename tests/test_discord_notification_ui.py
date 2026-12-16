@@ -25,6 +25,7 @@ class DiscordSettingsTests(unittest.TestCase):
         self.errors = []
         self.posts = []
         self.offline = False
+        self.deny_route = False
         self.state = dict(available=True, configured=False, connected=False, pending=False,
                           destinations=[], default="", routes={}, message="")
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
@@ -66,7 +67,14 @@ class DiscordSettingsTests(unittest.TestCase):
             if action == "test":
                 return route.fulfill(status=403, json={"ok": False, "message": "No access."})
             if action == "route":
-                self.state["routes"][data["feature"]] = data["id"]
+                if self.deny_route:
+                    return route.fulfill(status=403, json={"ok": False, "message": "No access."})
+                if data["feature"] == "default":
+                    self.state["default"] = data["id"]
+                elif data["id"]:
+                    self.state["routes"][data["feature"]] = data["id"]
+                else:
+                    self.state["routes"].pop(data["feature"], None)
             if action == "label":
                 self.state["destinations"][0]["label"] = data["label"]
             if action == "disconnect":
@@ -92,7 +100,9 @@ class DiscordSettingsTests(unittest.TestCase):
         self.press("Connect Discord")
         expect(self.panel).to_contain_text("Finish connecting")
         self.connect()
-        expect(self.panel).to_contain_text("Default for Market and Trades")
+        expect(self.panel.locator(".discord-default")).to_have_text("Default")
+        expect(self.panel.locator(".discord-star")).to_have_attribute("aria-pressed", "true")
+        expect(self.panel.locator(".discord-routes")).to_have_count(0)
         self.assertEqual(self.posts, [("POST", name, {}) for name in ("start", "cancel", "start")])
         self.press("Send test alert")
         expect(self.panel).to_contain_text("No access.")
@@ -114,6 +124,69 @@ class DiscordSettingsTests(unittest.TestCase):
         self.press("Disconnect")
         expect(self.panel).to_contain_text("Connect Discord")
         self.assertEqual(self.posts[-1], ("POST", "disconnect", {"id": "101"}))
+
+    def test_default_star_moves_inherited_alerts_and_preserves_fixed_channels(self):
+        self.connect()
+        self.state["destinations"].append({"id": "202", "label": "#deals"})
+        self.reopen()
+        stars = self.panel.locator(".discord-star")
+        selected = self.panel.locator(".discord-route option:checked")
+        deals = self.panel.locator('select[data-feature="adurite"]')
+        expect(stars).to_have_text(["★", "☆"])
+        expect(stars.first).to_be_disabled()
+        expect(stars.last).to_have_accessible_name("Make #deals the default for Market and Trades")
+        expect(deals).to_be_visible()
+        expect(selected).to_have_text(["★ #alerts"] * 4)
+        self.assertFalse(self.posts)
+
+        # Pinning to the current default must survive changing the shared channel.
+        deals.select_option("101")
+        expect(deals).to_have_attribute("title", "#alerts")
+        expect(deals).to_be_focused()
+        stars.last.press("Enter")
+        expect(stars).to_have_text(["☆", "★"])
+        expect(stars.last).to_be_focused()
+        expect(self.panel.locator(".discord-destination").filter(has_text="Default")).to_contain_text("#deals")
+        expect(selected).to_have_text(["★ #deals", "★ #deals", "#alerts", "★ #deals"])
+        deals.select_option(value="")
+        expect(deals).to_have_attribute("title", "Default channel, #deals")
+        expect(selected).to_have_text(["★ #deals"] * 4)
+        self.panel.locator(".discord-routes summary").click()
+        stars.first.click()
+        expect(stars.first).to_have_attribute("aria-pressed", "true")
+        expect(deals).to_be_hidden()
+        self.assertEqual(self.posts, [
+            ("POST", "route", {"feature": "adurite", "id": "101"}),
+            ("POST", "route", {"feature": "default", "id": "202"}),
+            ("POST", "route", {"feature": "adurite", "id": ""}),
+            ("POST", "route", {"feature": "default", "id": "101"}),
+        ])
+
+    def test_failed_default_change_keeps_previous_channel_and_restores_focus(self):
+        self.connect()
+        self.state["destinations"].append({"id": "202", "label": "#deals"})
+        self.deny_route = True
+        self.reopen()
+        stars = self.panel.locator(".discord-star")
+        stars.last.click()
+        expect(self.panel.locator(".discord-notice")).to_have_text("No access.")
+        expect(stars).to_have_text(["★", "☆"])
+        expect(stars.last).to_be_focused()
+        expect(self.panel.locator(".discord-route option:checked")).to_have_text(["★ #alerts"] * 4)
+
+    def test_missing_default_keeps_disconnected_routes_off_and_duplicate_names_distinct(self):
+        self.connect()
+        self.state["destinations"].append({"id": "202", "label": "#alerts"})
+        self.state.update(default="", routes={"adurite": "", "trades": "202"})
+        self.page.set_viewport_size({"width": 320, "height": 555})
+        self.reopen()
+        expect(self.panel.locator(".discord-name")).to_have_text(["#alerts · 101", "#alerts · 202"])
+        expect(self.panel.locator(".discord-default")).to_have_count(0)
+        selected = self.panel.locator(".discord-route option:checked")
+        expect(selected).to_have_text(["Disconnected"] * 3 + ["#alerts · 202"])
+        self.panel.locator(".discord-star").first.click()
+        expect(selected).to_have_text(["★ #alerts · 101"] * 2 + ["Disconnected", "#alerts · 202"])
+        self.assertTrue(self.group.evaluate("el=>el.scrollWidth<=el.clientWidth+1"))
 
     def test_disconnected_route_is_not_labeled_as_default(self):
         self.connect()
