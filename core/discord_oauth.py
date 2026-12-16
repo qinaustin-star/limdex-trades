@@ -52,9 +52,12 @@ def exchange(app_id, code, verifier):
         return False
     body = response.json()
     hook = body.get("webhook") if isinstance(body, dict) else None
+    # The returned scope describes the OAuth access token, which we discard.
+    # Discord can omit webhook.incoming there even when issuing a webhook.
+    # Validate the incoming webhook from the PKCE exchange itself. add()
+    # validates channel ID, webhook ID and token before protected storage.
     if (not isinstance(hook, dict) or hook.get("type") != 1
-            or hook.get("application_id") != app_id
-            or body.get("scope") != "webhook.incoming"):
+            or hook.get("application_id") != app_id):
         return False
     discord_vault.add(hook.get("channel_id"), hook.get("id"), hook.get("token"))
     return True

@@ -131,6 +131,17 @@ class ConsentTests(unittest.TestCase):
             self.assertFalse(self.flow.status()[0])
         self.save.assert_not_called()
 
+    def test_issued_hook_is_the_grant_even_if_access_token_scope_is_empty(self):
+        body = reply().json()
+        body["scope"] = ""
+        self.post.return_value = Mock(status_code=200, json=lambda: body)
+        self.assertEqual(self.flow.finish(self.pending())[0], 200)
+        self.save.assert_called_once_with("47", "23", FAKE_TOKEN)
+        self.save.reset_mock()
+        body["webhook"]["application_id"] = "unrelated"
+        self.assertEqual(self.flow.finish(self.pending())[0], 502)
+        self.save.assert_not_called()
+
     def test_busy_port_never_opens_browser(self):
         with patch.object(oauth, "_Loopback", side_effect=OSError):
             self.assertEqual(self.flow.start()[0], 409)
