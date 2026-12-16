@@ -15,6 +15,10 @@ def prepare(executable, arch):
     runtime = runtime_metadata(arch)
     members, provenance = validate(arch)
     provenance.update(runtime)
+    import ast
+    module = ast.parse((ROOT / "core/updates.py").read_text(encoding="utf-8"))
+    provenance["version"], = (ast.literal_eval(node.value) for node in module.body
+                              if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "VERSION")
 
     local_only = local_runtimes(members)
     provenance["terms_sha256"] = sha256(TERMS / MANIFESTS[arch])

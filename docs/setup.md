@@ -3,6 +3,16 @@
 For a packaged Windows installation, follow the [Windows instructions](../README.md#start-on-windows).
 Install missing Microsoft runtimes before opening the executable. Extract the entire ZIP into one folder.
 
+## Windows updates
+
+The packaged app checks its public GitHub release at launch and every 12 hours. It sends no settings or account information. The arrow appears only for a newer stable release with a valid signature. A missing release or failed check leaves the app running. Development runs skip automatic checks.
+
+1. Back up your data. On Windows x64, put Git and Python 3.12 on PATH. Use a writable local folder and the [build prerequisites](../README.md#build-and-test-from-source).
+2. Select the arrow and read the release notes. **Build update** checks the signed commit against its Git tag and builds the same architecture in a separate folder. This downloads source, Python and dependencies from GitHub and PyPI. Keep the app open until the build finishes.
+3. Save your work and stop active tasks. **Restart and update** verifies the files again, replaces the app and keeps the prior program files in a neighboring `Limdex-recovery-…` folder. Keep your separate data backup until you have confirmed your settings.
+
+If replacement fails, check the recovery folder before reopening. To roll back, quit the app and use the old program files together with their matching data backup. A fresh manual build also works if automatic checks are unavailable.
+
 ## Run from source
 
 These development steps use Windows x64 and 64-bit Python 3.12. Use a virtual

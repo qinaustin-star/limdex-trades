@@ -180,12 +180,31 @@ def _native_loop(window, hit):
         run()
 
 
+def _update_busy():
+    from webui import server
+    with server._ctx_lock:
+        bot = server._ctx.get("bot")
+        return bool(bot and bot.status().get("running"))
+
+
 class WindowApi:
     """Bridge for the custom title bar (the window is frameless)."""
 
     def __init__(self):
         self._window = None
         self._maximized = False
+
+    def get_update(self):
+        return self._updater.status()
+
+    def check_update(self):
+        return self._updater.check()
+
+    def start_update(self):
+        return self._updater.start()
+
+    def restart_update(self):
+        return self._updater.restart()
 
     def minimize(self):
         self._window.minimize()
@@ -273,6 +292,11 @@ def _run_app():
                                        frameless=True, easy_drag=False, min_size=(960, 600),
                                        shadow=False, background_color="#1a1a1c", js_api=api)
         api._window = window
+        from core.updates import Updater
+        api._updater = Updater(_update_busy, window, port,
+                               enabled=bool(getattr(sys, "frozen", False)) and not _LOCAL_ONLY)
+        window.events.closed += api._updater.close
+        api._updater.open()
         window.events.shown += lambda: _round_corners(window)
         window.events.maximized += lambda: _round_corners(window)
         window.events.restored += lambda: _round_corners(window)

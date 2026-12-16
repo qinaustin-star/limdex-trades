@@ -15,7 +15,7 @@ if (!(Test-Path -LiteralPath $stagedExe -PathType Leaf) -or
 $lock = [IO.File]::Open((Join-Path $build 'install.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
 $scratch = Join-Path $build ('install-' + [guid]::NewGuid().ToString('N'))
 try {
-    if (Get-Process -Name UnifiedApp -ErrorAction SilentlyContinue) {
+    if ((Test-Path -LiteralPath $exe) -and (Get-Process -Name UnifiedApp -ErrorAction SilentlyContinue)) {
         throw "Limdex Trades is open. Close it and run install-build.ps1 to install the staged build."
     }
 
@@ -26,7 +26,7 @@ try {
     Copy-Item -LiteralPath $stagedRuntime -Destination $preparedRuntime -Recurse
     $null = New-Item -ItemType Directory -Path $install -Force
 
-    if (Get-Process -Name UnifiedApp -ErrorAction SilentlyContinue) {
+    if ((Test-Path -LiteralPath $exe) -and (Get-Process -Name UnifiedApp -ErrorAction SilentlyContinue)) {
         throw "Limdex Trades opened during installation. Close it and run install-build.ps1 again."
     }
 

@@ -39,6 +39,12 @@ Use a fresh installation folder away from the source checkout and older settings
 
 Open **Review** to compare proposals. In **Send**, select **Inventory** and exclude any copy you want to keep. **Prepare** looks up matches. **Start send** can send real trades. Check [recipient filters and provider limits](docs/setup.md#optional-recipient-filters) before enabling lookups.
 
+## Windows updates
+
+When a newer signed release is available, select the download arrow to see [what changed](CHANGELOG.md). Choose **Build update**, then **Restart and update** when your work is saved and tasks are stopped. **Settings → Check for updates** checks manually.
+
+The app builds locally with Git and Python 3.12 on Windows x64. [Update requirements and recovery](docs/setup.md#windows-updates)
+
 ## Optional Chrome extension
 
 [Credential Sync](extension/README.md) is the cookie importer for Trades and Market. It lives in the `extension` folder of this source checkout. Choose which services to sync on your own PC. All services and automatic sync start off. Session data goes into unencrypted local files. Catalog works independently.

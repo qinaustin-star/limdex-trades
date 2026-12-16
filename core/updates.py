@@ -1,0 +1,328 @@
+"""Update packaged Windows apps from signed, published Limdex source releases."""
+import base64
+import ctypes
+from dataclasses import dataclass
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+from urllib import error, request
+from urllib.parse import urlsplit
+import zipfile
+
+VERSION = "0.2.0"
+REPOSITORY = "limdex-trades"
+EXECUTABLE = "UnifiedApp.exe"
+ARCHIVE = "trade-bot-ecosystem"
+PUBLIC_KEY = bytes.fromhex(
+    "4e36bbe3a5c94eb4d43dbcae6d99247360ae26870addd6ed9e27851c06e91b0b"
+    "a148e15e60f48d9384bba01cfb06901477978c33817dfc567344e61a7b7611a5"
+)
+TAG = re.compile(r"v(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})", re.ASCII)
+MAX_RESPONSE = 256 * 1024
+
+
+class UpdateError(Exception):
+    """Safe status text suitable for the update dialog."""
+
+
+@dataclass(frozen=True)
+class Release:
+    version: str
+    commit: str
+    notes: str
+
+
+def _verify(message, signature, public_key=PUBLIC_KEY):
+    """BCrypt P-256 verifies raw X,Y public keys and raw R,S signatures."""
+    if len(signature) != 64 or len(public_key) != 64 or sys.platform != "win32":
+        return False
+    bcrypt = ctypes.WinDLL("bcrypt")
+    alg, key = ctypes.c_void_p(), ctypes.c_void_p()
+    if bcrypt.BCryptOpenAlgorithmProvider(ctypes.byref(alg), "ECDSA_P256", None, 0):
+        return False
+    try:
+        blob = b"ECS1" + struct.pack("<I", 32) + public_key
+        if bcrypt.BCryptImportKeyPair(alg, None, "ECCPUBLICBLOB", ctypes.byref(key),
+                                      blob, len(blob), 0):
+            return False
+        digest = hashlib.sha256(message).digest()
+        return bcrypt.BCryptVerifySignature(key, None, digest, len(digest),
+                                            signature, len(signature), 0) == 0
+    finally:
+        if key.value:
+            bcrypt.BCryptDestroyKey(key)
+        bcrypt.BCryptCloseAlgorithmProvider(alg, 0)
+
+
+def parse_release(data):
+    if not isinstance(data, dict) or data.get("draft") is not False or data.get("prerelease") is not False:
+        raise UpdateError("No stable release information is available.")
+    tag = data.get("tag_name")
+    match = TAG.fullmatch(tag) if isinstance(tag, str) else None
+    if not match:
+        raise UpdateError("The release version is invalid.")
+    if tuple(map(int, match.groups())) <= tuple(map(int, VERSION.split("."))):
+        return None
+    body = data.get("body")
+    notes, _, rest = body.replace("\r\n", "\n").partition("\n\n") if isinstance(body, str) else ("", "", "")
+    marker = re.fullmatch(r"<!-- limdex-update-v1 ([0-9a-f]{40}) ([A-Za-z0-9+/]{86}==) -->",
+                          rest.partition("\n")[0])
+    if not marker or not notes.strip() or len(notes) > 1200:
+        raise UpdateError("This release has no valid update signature.")
+    commit, encoded = marker.groups()
+    message = f"limdex-update-v1\n{REPOSITORY}\n{tag}\n{commit}\n{notes}".encode()
+    if not _verify(message, base64.b64decode(encoded, validate=True)):
+        raise UpdateError("The release signature could not be verified.")
+    return Release(tag[1:], commit, notes)
+
+
+class _NoRedirect(request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def latest():
+    url = f"https://api.github.com/repos/qinaustin-star/{REPOSITORY}/releases/latest"
+    req = request.Request(url, headers={"User-Agent": "Limdex-Updates", "Accept": "application/vnd.github+json"})
+    try:
+        with request.build_opener(_NoRedirect).open(req, timeout=12) as response:
+            raw = response.read(MAX_RESPONSE + 1)
+            if response.status != 200 or len(raw) > MAX_RESPONSE:
+                raise UpdateError("Unexpected response from GitHub.")
+    except error.HTTPError as exc:
+        exc.close()
+        if exc.code == 404:
+            raise UpdateError("No public release is available yet.") from None
+        raise UpdateError("GitHub is unavailable. Try again later.") from None
+    return parse_release(json.loads(raw))
+
+
+def _environment():
+    env = {k: v for k, v in os.environ.items()
+           if not k.upper().startswith(("GIT_", "GITHUB_", "GH_", "GCM_", "PYTHON", "_PYI_", "PIP_", "VIRTUAL_ENV"))}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0",
+               GIT_ALLOW_PROTOCOL="https", GIT_NO_REPLACE_OBJECTS="1", GCM_INTERACTIVE="Never",
+               PIP_DISABLE_PIP_VERSION_CHECK="1", PIP_CONFIG_FILE=os.devnull,
+               PYINSTALLER_RESET_ENVIRONMENT="1", NoDefaultCurrentDirectoryInExePath="1")
+    # Never look up tools relative to the application or the downloaded files.
+    env["PATH"] = os.pathsep.join(p for p in os.get_exec_path(env) if os.path.isabs(p))
+    return env
+
+
+def _run(args, folder, env, timeout=600):
+    # The child must load system libraries, not the running PyInstaller bundle.
+    reset = getattr(sys, "frozen", False) and sys.platform == "win32"
+    if reset:
+        ctypes.windll.kernel32.SetDllDirectoryW(None)
+    try:
+        process = subprocess.Popen(args, cwd=folder, env=env, stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    finally:
+        if reset:
+            ctypes.windll.kernel32.SetDllDirectoryW(sys._MEIPASS)
+    try:
+        output, _ = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+        raise UpdateError("The update timed out. Try again later.") from None
+    if process.returncode:
+        raise UpdateError("The source build failed. Check your connection, disk space and build tools.")
+    return output.strip()
+
+
+def build_release(release, folder, arch):
+    """Build the exact signed tag with the same target-specific steps as Downloads."""
+    env = _environment()
+    git, python = (shutil.which(tool, path=env["PATH"]) for tool in ("git.exe", "python.exe"))
+    if not git or not python or "windowsapps" in Path(python).parent.name.lower():
+        raise UpdateError("Install Git and Python 3.12, then restart the app.")
+    if _run([python, "-I", "-c", "import sys; print(sys.version_info[:2])"], folder, env) != b"(3, 12)":
+        raise UpdateError("Use Python 3.12 on PATH, then restart the app.")
+    url = f"https://github.com/qinaustin-star/{REPOSITORY}.git"
+    _run([git, "init", "-q", "--template=", "."], folder, env)
+    _run([git, "-c", "http.followRedirects=false", "fetch", "--depth=1", "--no-tags",
+          url, "refs/tags/v" + release.version], folder, env, 120)
+    if _run([git, "rev-parse", "--verify", "FETCH_HEAD^{commit}"], folder, env) != release.commit.encode():
+        raise UpdateError("The downloaded source does not match the signed release.")
+    _run([git, "checkout", "-q", "--detach", release.commit], folder, env)
+    _run([python, "-I", "tools/release_env.py", "--arch", arch], folder, env)
+    scripts = folder / ".venv/Scripts"
+    env["PATH"] = str(scripts) + os.pathsep + env["PATH"]
+    python = str(scripts / "python.exe")
+    if REPOSITORY == "limdex-market" and arch == "x86":
+        _run([python, "-I", "tools/build_curl_x86.py"], folder, env)
+    _run([python, "-m", "pip", "install", "-r", "requirements.lock.txt"], folder, env)
+    _run([python, "-m", "pip", "check"], folder, env)
+    _run([str(Path(env["SYSTEMROOT"]) / "System32/cmd.exe"), "/d", "/c", r".\build.bat"], folder, env)
+    _run([python, "tools/prepare_release.py", "--exe", EXECUTABLE, "--arch", arch], folder, env)
+    return folder / "build/release" / f"{ARCHIVE}-windows-{arch}.zip"
+
+
+def _hash(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def stage_package(package, release, arch, stage):
+    record = json.loads(package.with_name(package.name + ".build.json").read_bytes())
+    if _hash(package) != record["sha256"] or record["archive"] != package.name:
+        raise UpdateError("Package checksum failed.")
+    with zipfile.ZipFile(package) as archive:
+        seen = set()
+        for item in archive.infolist():
+            name = item.filename
+            parts = name.split("/")
+            if (name != item.orig_filename or name.casefold() in seen or any(p in ("", ".", "..") or p.endswith((".", " "))
+                                               or Path(p).is_reserved() for p in parts)
+                    or any(c in name for c in '\\:<>|?*"') or item.is_dir()):
+                raise UpdateError("Unexpected archive path.")
+            seen.add(name.casefold())
+        meta = json.loads(archive.read("BUILD.json"))
+        if any(info.get("commit") != release.commit or info.get("executable") != EXECUTABLE or
+               info.get("platform") != "Windows " + arch or info.get("version") != release.version
+               for info in (record, meta)):
+            raise UpdateError("The build does not match this application.")
+        archive.extractall(stage)
+    return _hash(stage / "SHA256SUMS.txt")
+
+
+def prepare(root, release):
+    arch = "x64" if struct.calcsize("P") == 8 else "x86"
+    with tempfile.TemporaryDirectory(prefix="ldx-", ignore_cleanup_errors=True) as work:
+        package = build_release(release, Path(work), arch)
+        stage = Path(tempfile.mkdtemp(prefix=".limdex-update-", dir=root.parent))
+        try:
+            return stage, stage_package(package, release, arch, stage)
+        except Exception:
+            shutil.rmtree(stage, ignore_errors=True)
+            raise
+
+
+class Updater:
+    """Expose status and three parameterless actions to the local desktop UI."""
+
+    def __init__(self, busy, window, port, *, enabled):
+        self._lock = threading.RLock()
+        self._stop = threading.Event()
+        self._window = window
+        self._busy = busy
+        self._origin = f"http://127.0.0.1:{port}"
+        self._root = Path(sys.executable).parent
+        self._release = self._staged = None
+        self._state, self._error = "idle", ""
+        self._handoff = False
+        self._enabled = enabled
+
+    def open(self):
+        if self._enabled:
+            self.check()
+            threading.Thread(target=self._periodic, daemon=True).start()
+
+    def _periodic(self):
+        while not self._stop.wait(12 * 60 * 60):
+            self.check()
+
+    def close(self):
+        self._stop.set()
+        with self._lock:
+            if self._staged and not self._handoff:
+                shutil.rmtree(self._staged[0], ignore_errors=True)
+                self._staged = None
+
+    def status(self):
+        with self._lock:
+            release = self._release
+            return dict(state=self._state, current=VERSION, error=self._error,
+                        version=release.version if release else "", notes=release.notes if release else "")
+
+    def _local(self):
+        if not self._enabled or self._stop.is_set():
+            return False
+        try:
+            url = urlsplit(self._window.get_current_url())
+            return f"{url.scheme}://{url.netloc}" == self._origin and url.path in ("", "/")
+        except Exception:
+            return False
+
+    def check(self):
+        with self._lock:
+            if self._enabled and not self._stop.is_set() and self._state not in ("checking", "building", "ready"):
+                self._state, self._error = "checking", ""
+                threading.Thread(target=self._discover, daemon=True).start()
+            return self.status()
+
+    def _discover(self):
+        try:
+            release = latest()
+            message = ""
+        except Exception as exc:
+            release = None
+            message = str(exc) if isinstance(exc, UpdateError) else "Could not check GitHub. Try again later."
+        with self._lock:
+            self._release, self._error = release, message
+            self._state = "error" if message else "available" if release else "current"
+
+    def start(self):
+        if self._local():
+            with self._lock:
+                if self._release and self._state in ("available", "error"):
+                    self._state, self._error = "building", ""
+                    threading.Thread(target=self._build, daemon=True).start()
+        return self.status()
+
+    def _build(self):
+        try:
+            stage = prepare(self._root, self._release)
+        except Exception as exc:
+            with self._lock:
+                self._state = "error"
+                self._error = str(exc) if isinstance(exc, UpdateError) else "Update failed. Your installation is unchanged."
+            return
+        with self._lock:
+            if self._stop.is_set():
+                shutil.rmtree(stage[0], ignore_errors=True)
+                return
+            self._state, self._staged = "ready", stage
+
+    def restart(self):
+        from core.update_swap import launch_swap
+        if not self._local():
+            return self.status()
+        with self._lock:
+            if self._state != "ready" or self._handoff or not self._staged:
+                return self.status()
+            try:
+                if self._busy():
+                    self._error = "Stop active tasks before restarting."
+                    return self.status()
+                stage, digest = self._staged
+                worker = launch_swap(self._root, stage, EXECUTABLE, digest, os.getpid())
+                # A job may have started while the helper checked the staged files.
+                if self._busy():
+                    worker.terminate()
+                    worker.wait()
+                    self._error = "Stop active tasks before restarting."
+                    return self.status()
+            except Exception:
+                self._error = "Could not start the installer. Reopen the app and try again."
+                return self.status()
+            self._handoff, self._error = True, ""
+        try:
+            self._window.destroy()
+        except Exception:
+            worker.terminate()
+            worker.wait()
+            with self._lock:
+                self._handoff = False
+                self._error = "The app could not close. Save your work and retry."
+        return self.status()
