@@ -176,7 +176,7 @@ def lookup(channel_id, feature=None):
         return (item["id"], item["token"]) if item else None
 
 
-def add(channel_id, webhook_id, webhook_token):
+def add(channel_id, webhook_id, webhook_token, *, select_for_trades=False):
     _check_hook(channel_id, webhook_id, webhook_token)
     with _store(edit=True) as data:
         channels = data["channels"]
@@ -185,6 +185,10 @@ def add(channel_id, webhook_id, webhook_token):
             data["default"] = channel_id
         label = channels.get(channel_id, {}).get("label", "")
         channels[channel_id] = {"id": webhook_id, "token": webhook_token, "label": label}
+        # A channel chosen in Trades becomes its destination in this same write.
+        # The first connection already inherits the new shared default.
+        if select_for_trades and _assigned(data, "trades") != channel_id:
+            data["routes"]["trades"] = channel_id
 
 
 def set_label(channel_id, label):

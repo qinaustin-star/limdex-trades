@@ -107,7 +107,7 @@ Stop and prepare again to change the limits.
 
 In **Settings**, open Discord and select **Connect Discord**. Pick a channel where you can manage webhooks and authorize the connection. Choose a private channel if alerts include trade or account details. Select **Send test alert** to post a single message.
 
-One channel can receive Ad Poster, Trade Alerts, Adurite Deals and Trades updates. Both apps use the same connection under your Windows account. For a separate destination, choose **Add channel**, approve it in Discord and change **Channel assignments**. Use **Manage** to give the channel a local name. Assignments take effect immediately. The scheduled Sender is separate.
+Trades sends all updates to one channel. The starred option follows the shared default in Market. Pick another saved channel or choose **Connect another channel…** to send Trades updates there instead. The change takes effect immediately and leaves Market’s alert assignments alone. Use **Manage** to rename the channel in both apps.
 
 The first connection takes over from the advanced bot settings. **Disconnect** forgets that channel on this PC in both apps. Its assigned alerts stop until reassigned. Disconnecting does not reactivate the old bot. To revoke a webhook, remove it in the Discord server’s integration settings. Discord issues a new webhook on every authorization, even if you choose the same channel again.
 

@@ -1,8 +1,6 @@
-/* Settings shared by Market and Trades. Only destination IDs and labels reach this view. */
+/* Trades sends all notifications to one of the shared Discord channels. */
 window.DiscordNotifications = (() => {
   "use strict";
-  const features = {poster:"Ad Poster", trade_alerts:"Trade Alerts",
-                    adurite:"Adurite Deals", trades:"Limdex Trades"};
 
   function element(tag, className, text){
     const node = document.createElement(tag);
@@ -67,10 +65,7 @@ window.DiscordNotifications = (() => {
       saving = false;
       const refreshed = await refresh(result.error || (action==="start" ? "" : result.message), !!result.error);
       if(refreshed && action==="route" && group.open){
-        const target = data.feature==="default"
-          ? [...body.querySelectorAll(".discord-star")].find(el=>el.dataset.channel===data.id)
-          : [...body.querySelectorAll("select")].find(el=>el.dataset.feature===data.feature);
-        target?.focus({preventScroll:true});
+        body.querySelector("select")?.focus({preventScroll:true});
       }
     }
     async function refresh(message="", error=false){
@@ -92,24 +87,40 @@ window.DiscordNotifications = (() => {
         notice(message || "Could not check Discord settings.", true);
       }
     }
-    function channelRow(channel, isDefault, displayName){
+    function channelRow(state){
       const row = element("div", "discord-row");
-      row.setAttribute("role", "group");
-      row.setAttribute("aria-label", displayName);
-      const name = element("strong", "discord-name", displayName);
-      name.title = "Channel " + channel.id;
-      const meta = element("div", "discord-meta discord-destination");
-      const star = button(isDefault ? "★" : "☆", ()=>{
-        if(!isDefault) save("route", {feature:"default", id:channel.id});
-      }, "discord-star");
-      star.dataset.channel = channel.id;
-      star.title = isDefault ? displayName + " is the default for Market and Trades"
-                             : "Make " + displayName + " the default for Market and Trades";
-      star.setAttribute("aria-label", star.title);
-      star.setAttribute("aria-pressed", String(isDefault));
-      if(isDefault) star.setAttribute("aria-disabled", "true");
-      meta.append(star, name);
-      if(isDefault) meta.append(element("span", "discord-default", "Default"));
+      const select = element("select", "discord-meta discord-channel");
+      select.setAttribute("aria-label", "Trades alert channel");
+      select.dataset.feature = "trades";
+      const channels = state.destinations;
+      const label = channel=>channels.some(other=>other.id!==channel.id && other.label===channel.label)
+        ? channel.label + " · " + channel.id : channel.label;
+      const shared = channels.find(item=>item.id===state.default);
+      const pinned = state.routes?.trades;
+      // An empty route is explicitly disconnected. Only a missing route follows the default.
+      const channel = pinned===undefined ? shared : channels.find(item=>item.id===pinned);
+      if(!channel){
+        const off = new Option("Disconnected", "off");
+        off.disabled = true;
+        select.add(off);
+      }
+      if(shared){
+        select.add(new Option("★ " + label(shared) + " · Default", ""));
+      }
+      for(const item of channels){
+        // Keep an existing pin visible even when the shared default later moves onto it.
+        if(item!==shared || pinned===item.id) select.add(new Option(label(item), item.id));
+      }
+      if(state.available) select.add(new Option("Connect another channel…", "connect"));
+      select.value = channel ? (pinned ?? "") : "off";
+      select.title = select.selectedOptions[0].text;
+      select.addEventListener("change", ()=>{
+        if(select.value==="connect") save("start");
+        else save("route", {feature:"trades", id:select.value});
+      });
+      row.append(select);
+      if(!channel) return row;
+
       const test = button("Send test alert", ()=>save("test", {id:channel.id}));
       const manage = button("Manage", ()=>{
         const input = element("input");
@@ -117,10 +128,10 @@ window.DiscordNotifications = (() => {
         input.value = channel.label;
         input.maxLength = 48;
         input.setAttribute("aria-label", "Local channel label");
-        const restore = ()=>{ row.replaceChildren(meta, test, manage); manage.focus(); };
+        const restore = ()=>{ row.replaceChildren(select, test, manage); manage.focus(); };
         const rename = ()=>save("label", {id:channel.id, label:input.value.trim()});
         const remove = button("Disconnect", ()=>{
-          row.replaceChildren(element("span", "discord-meta", "Disconnect " + displayName + " from both apps?"),
+          row.replaceChildren(element("span", "discord-meta", "Disconnect " + label(channel) + " from both apps?"),
                               button("Cancel", restore), button("Disconnect", ()=>save("disconnect", {id:channel.id}), "btn-danger"));
           row.querySelector("button").focus();
         }, "btn-ghost");
@@ -131,70 +142,27 @@ window.DiscordNotifications = (() => {
         row.replaceChildren(input, button("Save label", rename, "btn-primary"), button("Cancel", restore), remove);
         input.select();
       }, "btn-ghost");
-      row.append(meta, test, manage);
+      row.append(test, manage);
       return row;
     }
 
-    function assignments(state, names, expanded){
-      const details = element("details", "discord-routes");
-      const routes = state.routes || {};
-      const shared = names.get(state.default);
-      details.open = expanded || !shared || Object.values(routes).includes("");
-      details.append(element("summary", "", "Channel assignments"));
-      for(const [feature, title] of Object.entries(features)){
-        const label = element("label", "discord-route", title);
-        const select = element("select");
-        const id = routes[feature];
-        const disconnected = id===undefined ? !shared : !names.has(id);
-        if(disconnected){
-          const off = new Option("Disconnected", "off");
-          off.disabled = true;
-          select.add(off);
-        }
-        if(shared){
-          // Inheritance and pinning to today's default are distinct choices.
-          const inherit = new Option("★ " + shared, "");
-          inherit.setAttribute("aria-label", "Default channel, " + shared);
-          select.add(inherit);
-        }
-        for(const [channelId, name] of names) select.add(new Option(name, channelId));
-        select.value = disconnected ? "off" : (id || "");
-        select.title = disconnected ? "Disconnected" : id ? names.get(id) : "Default channel, " + shared;
-        select.dataset.feature = feature;
-        select.addEventListener("change", ()=>save("route", {feature, id:select.value}));
-        label.append(select);
-        details.append(label);
-      }
-      return details;
-    }
-
     function render(state){
-      const expanded = body.querySelector(".discord-routes")?.open ?? true;
-      body.replaceChildren();
       const connected = state.destinations.length>0;
       legacyHint.hidden = !(state.configured || connected);
-      const names = new Map();
-      for(const channel of state.destinations){
-        const duplicate = state.destinations.some(other=>other.id!==channel.id && other.label===channel.label);
-        const name = duplicate ? channel.label + " · " + channel.id : channel.label;
-        names.set(channel.id, name);
-        body.append(channelRow(channel, channel.id===state.default, name));
+      if(connected && !state.pending){
+        body.replaceChildren(channelRow(state));
+        return;
       }
       const bar = element("div", "discord-row");
       if(state.pending){
         bar.append(element("span", "discord-meta", state.message || "Finish connecting in your browser."),
                    button("Cancel", ()=>save("cancel"), "discord-pending"));
       }else if(state.available){
-        if(!connected) bar.append(element("span", "discord-meta", "Use one alert channel for Market and Trades."));
-        bar.append(button(connected ? "Add channel" : "Connect Discord", ()=>save("start"), connected ? "" : "btn-primary"));
+        bar.append(button("Connect Discord", ()=>save("start"), "btn-primary"));
       }else{
         bar.append(element("span", "discord-meta", "Discord setup is unavailable in this build."));
       }
-      if(state.pending) body.querySelectorAll("button").forEach(btn=>btn.disabled=true);
-      body.append(bar);
-      if(connected && !state.pending && (names.size>1 || !names.has(state.default) || Object.keys(state.routes || {}).length)){
-        body.append(assignments(state, names, expanded));
-      }
+      body.replaceChildren(bar);
     }
 
     group.addEventListener("toggle", ()=>{

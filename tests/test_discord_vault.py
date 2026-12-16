@@ -62,6 +62,22 @@ class VaultTests(unittest.TestCase):
         vault.set_label("11", "")
         self.assertEqual(vault.snapshot()["destinations"][0]["label"], "Channel 11")
 
+    def test_authorizing_in_trades_selects_one_destination_without_moving_market(self):
+        vault.add("11", "22", FAKE, select_for_trades=True)
+        self.assertEqual(vault.snapshot()["routes"], {})
+        vault.add("33", "44", FAKE + "-deals")
+        vault.set_route("adurite", "33")
+        vault.add("55", "66", FAKE + "-trades", select_for_trades=True)
+        self.assertEqual(vault.snapshot()["default"], "11")
+        self.assertEqual(vault.snapshot()["routes"], {"adurite": "33", "trades": "55"})
+        self.assertEqual(vault.notification_target("trades"), ("55", "66"))
+        self.assertEqual(vault.notification_target("trade_alerts"), ("11", "22"))
+        vault.remove("55")
+        self.assertEqual(vault.notification_target("trades"), ("", ""))
+        vault.add("77", "88", FAKE + "-reconnect", select_for_trades=True)
+        self.assertEqual(vault.notification_target("trades"), ("77", "88"))
+        self.assertEqual(vault.notification_target("adurite"), ("33", "44"))
+
     def test_delivery_rechecks_current_route_and_handles_disconnection(self):
         self.assertIsNone(vault.notification_target("poster"))
         vault.add("11", "22", FAKE)

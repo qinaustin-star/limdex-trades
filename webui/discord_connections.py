@@ -97,7 +97,9 @@ def register(app):
             if action == "label":
                 discord_vault.set_label(channel, data["label"])
                 return _reply(200, "Channel label saved.")
-            discord_vault.set_route(data["feature"], channel)
+            if data["feature"] != "trades":
+                return _reply(400, "Choose a Trades channel.")
+            discord_vault.set_route("trades", channel)
             return _reply(200, "Channel assignment saved.")
         except ValueError:
             return _reply(400, "Check the channel, assignment or label.")

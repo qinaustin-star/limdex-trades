@@ -59,7 +59,8 @@ def exchange(app_id, code, verifier):
     if (not isinstance(hook, dict) or hook.get("type") != 1
             or hook.get("application_id") != app_id):
         return False
-    discord_vault.add(hook.get("channel_id"), hook.get("id"), hook.get("token"))
+    discord_vault.add(hook.get("channel_id"), hook.get("id"), hook.get("token"),
+                      select_for_trades=True)
     return True
 
 

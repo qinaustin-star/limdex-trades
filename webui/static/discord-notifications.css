@@ -1,4 +1,4 @@
-/* Shared Discord notification controls. */
+/* Trades Discord notification controls. */
 #settingsOverlay .discord-settings details{
   border:0;border-radius:0;border-top:1px solid var(--settings-line);padding:9px 0 0;margin:10px 0 0
 }
@@ -11,36 +11,19 @@
 #settingsOverlay .discord-settings details[open]>summary::after{transform:rotate(180deg)}
 #settingsOverlay .discord-settings details[open]>summary{margin-bottom:8px}
 .discord-controls{display:grid;min-width:0;gap:8px}
-#settingsOverlay details.discord-routes{margin:0}
 .discord-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;min-width:0}
 .discord-row .btn{font-size:13px;padding:7px 12px}
 .discord-row .btn:not(.btn-ghost,.btn-primary,.btn-danger){color:var(--text);background:var(--panel);border:1px solid var(--control-line)}
 .discord-row .btn:not(.btn-ghost,.btn-primary,.btn-danger):hover:not(:disabled){border-color:var(--accent)}
-.discord-route+.discord-route{margin-top:7px}
 .discord-meta,.discord-row input{flex:1 1 190px;min-width:0;overflow-wrap:anywhere}
-.discord-destination{display:flex;gap:6px;align-items:center}
-.discord-name{font-weight:600;min-width:0}
-.discord-default{font-size:12px;font-weight:600;color:var(--accent);margin-left:3px}
-#settingsOverlay .discord-row .discord-star{
-  display:grid;place-items:center;flex:0 0 32px;height:32px;padding:0;border:0;margin-left:-5px;
-  background:transparent;color:var(--muted);font:20px/1 "Segoe UI Symbol",sans-serif
-}
-#settingsOverlay .discord-row .discord-star[aria-pressed=true]{color:var(--accent);cursor:default}
-#settingsOverlay .discord-row .discord-star[aria-pressed=false]:hover{background:var(--selected);color:var(--accent)}
+.discord-channel{appearance:auto;cursor:pointer;color:var(--text);border:1px solid var(--border);font:inherit;text-overflow:ellipsis}
 #settingsOverlay .discord-connect :is(select,button,input):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .discord-notice{color:var(--muted);font-size:12px;overflow-wrap:anywhere;margin-top:8px}
 .discord-notice:empty{display:none}
 .discord-notice.error{color:var(--fail)}
-.discord-route{
-  display:grid;grid-template-columns:minmax(max-content,1fr) minmax(0,320px);align-items:center;gap:8px;
-  font-size:12px;color:var(--muted)
-}
-.discord-route select{appearance:auto;cursor:pointer;min-width:0;width:100%;color:var(--text);border:1px solid var(--border);font:inherit;text-overflow:ellipsis}
 @media(max-width:620px){
   #settingsOverlay .discord-legacy :is(.setrow,.field){display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
   #settingsOverlay .discord-legacy :is(.setrow,.field)>label{flex-basis:100%;min-width:0}
   #settingsOverlay .discord-legacy .row,#settingsOverlay .discord-legacy input{min-width:0}
-  .discord-route{grid-template-columns:86px minmax(0,1fr)}
-  #settingsOverlay .discord-route select{padding-inline:6px}
   .discord-meta,.discord-row input{flex-basis:100%}
 }
