@@ -109,7 +109,7 @@ class UpdateTests(unittest.TestCase):
             self.window.destroy.assert_called_once()
 
     def test_bad_tag_stops_before_checkout(self):
-        with patch.object(u.shutil, "which", return_value="python.exe"), \
+        with patch.object(u, "_tool", return_value="python.exe"), \
                 patch.object(u, "_run", side_effect=[b"(3, 12)", b"", b"", b"b"*40]) as run:
             with self.assertRaisesRegex(u.UpdateError, "signed release"):
                 u.build_release(self.release, self.tempdir, "x64")
@@ -150,3 +150,39 @@ class UpdateTests(unittest.TestCase):
                 source.write_bytes(b"changed")
                 with self.assertRaisesRegex(u.UpdateError, "checksum"):
                     u.stage_package(source, self.release, "x64", target)
+
+    def test_failed_second_activity_check_cancels_handoff(self):
+        worker = Mock()
+        worker.poll.return_value = None
+        self.busy.side_effect = [False, RuntimeError()]
+        with patch.object(u, "prepare", return_value=(self.tempdir, "a"*64)):
+            self.app._build()
+        with patch("core.update_swap.launch_swap", return_value=worker):
+            self.assertIn("installer", self.app.restart()["error"])
+        worker.terminate.assert_called_once()
+        worker.wait.assert_called_once()
+        self.window.destroy.assert_not_called()
+
+    def test_tool_lookup_only_uses_explicit_directories(self):
+        tool = self.tempdir / "git.exe"
+        tool.touch()
+        self.assertIsNone(u._tool("git.exe", {"PATH": "."}))
+        self.assertEqual(u._tool("git.exe", {"PATH": str(self.tempdir)}), str(tool))
+
+    def test_cancel_skips_subsequent_steps(self):
+        u._build_context.stop = self.app._stop
+        try:
+            self.app.close()
+            with patch.object(u.subprocess, "Popen") as launch, self.assertRaises(u.UpdateError):
+                u._run([], self.tempdir, {})
+            launch.assert_not_called()
+        finally:
+            del u._build_context.stop
+
+    @unittest.skipUnless(u.sys.platform == "win32", "Windows build process")
+    def test_native_tool_completes_or_times_out(self):
+        args = [u.sys.executable, "-I", "-c"]
+        env = u._environment()
+        self.assertEqual(u._run(args + ["print('done')"], self.tempdir, env), b"done")
+        with self.assertRaisesRegex(u.UpdateError, "timed out"):
+            u._run(args + ["import time; time.sleep(20)"], self.tempdir, env, timeout=0.1)

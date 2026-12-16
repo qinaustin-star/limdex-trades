@@ -10,6 +10,7 @@
   const api = () => window.pywebview?.api;
   let snapshot = {state: 'idle'};
   let generation = 0;
+  let restartError = '';
   let timer, reading = false, command = false;
 
   function text(element, value) {
@@ -17,6 +18,7 @@
   }
 
   function render(result) {
+    if (result.state !== 'ready' || result.version !== snapshot.version) restartError = '';
     snapshot = result;
     const {state, current, version: next, error} = result;
     const pending = Boolean(next) && ['available', 'building', 'ready', 'error'].includes(state);
@@ -38,9 +40,13 @@
     version.hidden = !version.textContent;
     text(notes, pending ? result.notes || '' : '');
     notes.hidden = !notes.textContent;
-    text(message, error || (state === 'building' ? 'You can keep working.' :
-      ready ? 'Save your work before restarting.' : ''));
-    message.classList.toggle('update-error', Boolean(error));
+    const hint = {
+      available: 'Requires Git and Python 3.12.',
+      building: 'You can keep working.',
+      ready: 'Save your work before restarting.'
+    }[state];
+    text(message, restartError || error || hint || '');
+    message.classList.toggle('update-error', Boolean(restartError || error));
     const canBuild = pending && ['available', 'error'].includes(state);
     const canRetry = state === 'error' && !pending;
     if (action === document.activeElement && (busy || command)) dismiss.focus();
@@ -80,11 +86,18 @@
     clearTimeout(timer);
     const before = snapshot;
     const restart = method === 'restart_update';
+    restartError = '';
     render({...before, error: '', state: restart ? 'ready' :
       method === 'start_update' ? 'building' : 'checking'});
     let result;
     try {
-      if (restart) await window.Workspace?.flush();
+      if (restart) {
+        restartError = await window.Workspace.saveForUpdate();
+        if (restartError) {
+          result = before;
+          return;
+        }
+      }
       result = await api()[method]();
     } catch {
       // Keep bridge exceptions, paths and tracebacks out of the UI.

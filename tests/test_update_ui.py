@@ -81,6 +81,7 @@ class UpdateUiTests(unittest.TestCase):
         self.bridge()
         self.arrow.click()
         expect(self.dialog).to_have_accessible_name("Update available")
+        expect(self.dialog).to_contain_text("Requires Git and Python 3.12.")
         expect(self.dialog).to_contain_text("0.2.0 → 0.2.1")
         expect(self.dialog).to_contain_text("<img src=x onerror=alert(1)>")
         expect(self.dialog.locator("img")).to_have_count(0)
@@ -147,3 +148,41 @@ class UpdateUiTests(unittest.TestCase):
         self.page.keyboard.press("Escape")
         self.page.get_by_role("button", name="Minimize", exact=True).click()
         self.assertEqual(self.page.evaluate("commands"), ["minimize"])
+
+    def ready_to_restart(self):
+        self.bridge()
+        expect(self.arrow).to_be_visible()
+        self.page.evaluate("release.state='ready'; dispatchEvent(new Event('focus'))")
+        expect(self.arrow).to_have_accessible_name("Update ready")
+        self.arrow.click()
+        expect(self.action).to_have_text("Restart and update")
+
+    def test_restart_requires_a_successful_save_and_quiet_generation(self):
+        self.ready_to_restart()
+        self.page.evaluate("genBusy=true")
+        self.action.click()
+        expect(self.dialog).to_contain_text("Wait for generation to finish")
+        self.assertEqual(self.page.evaluate("commands"), [])
+        self.page.evaluate("genBusy=false")
+        self.fail = True
+        self.action.click()
+        expect(self.dialog).to_contain_text("Couldn’t save your workspace")
+        expect(self.action).to_be_enabled()
+        self.page.evaluate("dispatchEvent(new Event('focus'))")
+        expect(self.dialog).to_contain_text("Couldn’t save your workspace")
+        self.assertEqual(self.page.evaluate("commands"), [])
+        self.fail = False
+        self.action.click()
+        expect(self.dialog).to_contain_text("Stop active tasks before restarting.")
+        self.assertEqual(self.page.evaluate("commands"), ["restart"])
+        self.assertEqual(len(self.posts), 1)
+
+    def test_save_rejects_a_concurrent_workspace_change(self):
+        self.ready_to_restart()
+        def change_during_save(route):
+            self.page.evaluate("state.upgradeBasis='fixture-change'")
+            route.fulfill(json={"ok": True})
+        self.page.route("**/api/workspace", change_during_save, times=1)
+        self.action.click()
+        expect(self.dialog).to_contain_text("workspace changed while saving")
+        self.assertEqual(self.page.evaluate("commands"), [])

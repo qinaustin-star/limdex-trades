@@ -12,6 +12,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import threading
 from urllib import error, request
 from urllib.parse import urlsplit
@@ -113,11 +114,57 @@ def _environment():
                PIP_DISABLE_PIP_VERSION_CHECK="1", PIP_CONFIG_FILE=os.devnull,
                PYINSTALLER_RESET_ENVIRONMENT="1", NoDefaultCurrentDirectoryInExePath="1")
     # Never look up tools relative to the application or the downloaded files.
-    env["PATH"] = os.pathsep.join(p for p in os.get_exec_path(env) if os.path.isabs(p))
+    blocked = {Path.cwd().resolve()}
+    if getattr(sys, "frozen", False):
+        blocked.update((Path(sys.executable).parent.resolve(), Path(sys._MEIPASS).resolve()))
+    folders = (Path(item.strip('"')) for item in os.get_exec_path(env))
+    env["PATH"] = os.pathsep.join(str(p) for p in folders if p.is_absolute()
+                                  and p.drive.endswith(":") and p.resolve() not in blocked)
     return env
 
 
+def _tool(name, env):
+    return next((str(p) for folder in os.get_exec_path(env)
+                 if (p := Path(folder) / name).is_absolute() and p.is_file()), None)
+
+
+# One build per application. Binding cancellation to this thread keeps the
+# subprocess environment free of internal state and isolates concurrent tests.
+_build_context = threading.local()
+
+
+def _cancelled():
+    event = getattr(_build_context, "stop", None)
+    return event is not None and event.is_set()
+
+
+def _communicate(process, timeout):
+    """Kill the whole Windows toolchain on shutdown or timeout."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateJobObjectW.restype = ctypes.c_void_p
+    job = ctypes.c_void_p(kernel.CreateJobObjectW(None, None))
+    try:
+        if not job or not kernel.AssignProcessToJobObject(job, ctypes.c_void_p(int(process._handle))):
+            process.kill()
+            process.communicate()
+            raise UpdateError("Windows could not isolate this build. Use a manual build.")
+        deadline = time.monotonic() + timeout
+        while not _cancelled() and time.monotonic() < deadline:
+            try:
+                return process.communicate(timeout=0.5)[0]
+            except subprocess.TimeoutExpired:
+                continue
+        kernel.TerminateJobObject(job, 1)
+        process.communicate()
+        raise UpdateError("Update cancelled." if _cancelled() else "The update timed out. Try again later.")
+    finally:
+        if job:
+            kernel.CloseHandle(job)
+
+
 def _run(args, folder, env, timeout=600):
+    if _cancelled():
+        raise UpdateError("Update cancelled.")
     # The child must load system libraries, not the running PyInstaller bundle.
     reset = getattr(sys, "frozen", False) and sys.platform == "win32"
     if reset:
@@ -129,12 +176,7 @@ def _run(args, folder, env, timeout=600):
     finally:
         if reset:
             ctypes.windll.kernel32.SetDllDirectoryW(sys._MEIPASS)
-    try:
-        output, _ = process.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait()
-        raise UpdateError("The update timed out. Try again later.") from None
+    output = _communicate(process, timeout)
     if process.returncode:
         raise UpdateError("The source build failed. Check your connection, disk space and build tools.")
     return output.strip()
@@ -143,7 +185,7 @@ def _run(args, folder, env, timeout=600):
 def build_release(release, folder, arch):
     """Build the exact signed tag with the same target-specific steps as Downloads."""
     env = _environment()
-    git, python = (shutil.which(tool, path=env["PATH"]) for tool in ("git.exe", "python.exe"))
+    git, python = (_tool(tool, env) for tool in ("git.exe", "python.exe"))
     if not git or not python or "windowsapps" in Path(python).parent.name.lower():
         raise UpdateError("Install Git and Python 3.12, then restart the app.")
     if _run([python, "-I", "-c", "import sys; print(sys.version_info[:2])"], folder, env) != b"(3, 12)":
@@ -277,10 +319,12 @@ class Updater:
             with self._lock:
                 if self._release and self._state in ("available", "error"):
                     self._state, self._error = "building", ""
-                    threading.Thread(target=self._build, daemon=True).start()
+                    # Let cancellation close child processes and clean temporary files before exit.
+                    threading.Thread(target=self._build, daemon=False).start()
         return self.status()
 
     def _build(self):
+        _build_context.stop = self._stop
         try:
             stage = prepare(self._root, self._release)
         except Exception as exc:
@@ -288,6 +332,8 @@ class Updater:
                 self._state = "error"
                 self._error = str(exc) if isinstance(exc, UpdateError) else "Update failed. Your installation is unchanged."
             return
+        finally:
+            del _build_context.stop
         with self._lock:
             if self._stop.is_set():
                 shutil.rmtree(stage[0], ignore_errors=True)
@@ -301,6 +347,7 @@ class Updater:
         with self._lock:
             if self._state != "ready" or self._handoff or not self._staged:
                 return self.status()
+            worker = None
             try:
                 if self._busy():
                     self._error = "Stop active tasks before restarting."
@@ -314,6 +361,9 @@ class Updater:
                     self._error = "Stop active tasks before restarting."
                     return self.status()
             except Exception:
+                if worker is not None and worker.poll() is None:
+                    worker.terminate()
+                    worker.wait()
                 self._error = "Could not start the installer. Reopen the app and try again."
                 return self.status()
             self._handoff, self._error = True, ""

@@ -16,21 +16,35 @@
       upgrade_basis:state.upgradeBasis,results:state.pricing.resultContributions,
       step:Number(document.querySelector('.view.active')?.id.slice(1)||1),send_view:sendView};
   }
-  function flush(){
+  function flush(force=false){
     clearTimeout(timer);
     if(!ready||!supported||preserve||genBusy)return pending;
     const value=JSON.stringify(snapshot());
-    if(value===last)return pending;
+    if(!force&&value===last)return pending;
     last=value;
     pending=pending.catch(()=>{}).then(()=>request('/api/workspace','POST',JSON.parse(value)))
       .catch(()=>{if(last===value)last='';});
     return pending;
   }
-  function changed(){
+  async function saveForUpdate(){
+    if(genBusy)return 'Wait for generation to finish before restarting.';
+    if(!ready||!supported)return 'The workspace is unavailable. Save your work before restarting.';
+    if(preserve)return 'Restore or start a workspace before restarting.';
+    // Normal autosave tolerates write failures. Restart requires a fresh acknowledgement.
+    const value=JSON.stringify(snapshot());
+    const write=flush(true);
+    const saved=await write;
+    if(saved?.ok!==true)return 'Couldn’t save your workspace. Try again.';
+    if(genBusy||write!==pending||value!==JSON.stringify(snapshot()))
+      return 'The workspace changed while saving. Try again.';
+    return '';
+  }
+  function changed(event){
+    if(event?.target?.closest?.('#updateArrow,#updateDialog,#updateCheck'))return;
     if(!ready||!supported)return;
     preserve=false;clearTimeout(timer);timer=setTimeout(flush,400);
   }
-  globalThis.Workspace={changed,flush};
+  globalThis.Workspace={changed,flush,saveForUpdate};
   function adoptQueue(queue){
     state.queue=queue?.queue||[];
     state.queueRevision=queue?.revision||0;
