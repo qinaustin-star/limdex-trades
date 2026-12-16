@@ -2,7 +2,8 @@
 (() => {
   'use strict';
   const byId = id => document.getElementById(id);
-  const arrow = byId('updateArrow'), check = byId('updateCheck');
+  const slot = byId('updateSlot'), check = byId('updateCheck');
+  const arrow = slot.content.querySelector('button');
   const dialog = byId('updateDialog'), title = byId('updateTitle');
   const version = byId('updateVersion'), notes = byId('updateNotes');
   const message = byId('updateMessage'), action = byId('updateAction');
@@ -30,8 +31,9 @@
       ready: 'Update ready', error: pending ? 'Update failed' : 'Couldn’t check for updates'
     }[state] || 'Updates';
 
+    if (pending && !arrow.isConnected) slot.after(arrow);
+    if (!pending && arrow.isConnected) arrow.remove();
     arrow.hidden = !pending;
-    arrow.title = heading;
     arrow.setAttribute('aria-label', heading);
     check.hidden = state === 'idle';
     text(check, pending ? 'View update' : 'Check for updates');
