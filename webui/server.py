@@ -2110,7 +2110,9 @@ def create_app(*, warm_context=False):
         resp.headers.setdefault("Cache-Control", "no-store")
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["X-Frame-Options"] = "DENY"
-        resp.headers["Content-Security-Policy"] = "frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+        # Later-registered hooks run first. Keep the offline webview's stricter policy.
+        policy = resp.headers.get("Content-Security-Policy", "form-action 'self'")
+        resp.headers["Content-Security-Policy"] = policy + "; frame-ancestors 'none'; base-uri 'self'"
         resp.headers["Referrer-Policy"] = "no-referrer"
         return resp
 

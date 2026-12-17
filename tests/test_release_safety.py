@@ -116,6 +116,17 @@ class LocalBrowserSafety(unittest.TestCase):
         self.assertEqual(headers.get("X-Frame-Options"), "DENY")
         self.assertIn("frame-ancestors 'none'", headers.get("Content-Security-Policy", ""))
 
+    def test_offline_mode_preserves_all_loopback_restrictions(self):
+        from core.offline_check import local_content
+        app = server.create_app()
+        app.add_url_rule("/fixture", "fixture", lambda: "ok")
+        local_content(app)
+        policy = app.test_client().get("/fixture").headers["Content-Security-Policy"]
+        directives = {entry.strip() for entry in policy.split(";")}
+        for rule in ("connect-src 'self'", "frame-src 'none'", "form-action 'self'",
+                     "object-src 'none'", "frame-ancestors 'none'", "base-uri 'self'"):
+            self.assertIn(rule, directives)
+
     def test_release_matches_changelog_and_is_newer_than_previous_build(self):
         self.assertGreater(tuple(map(int, updates.VERSION.split("."))), (0, 2, 0))
         notes = (Path(__file__).parents[1] / "CHANGELOG.md").read_text(encoding="utf-8")
