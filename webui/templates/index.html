@@ -139,7 +139,11 @@
     #customModal .slot.empty:hover .pp, #customModal .slot.empty:focus-visible .pp { opacity:1; }
     #customModal .slot-art > img { width:100%; height:100%; object-fit:contain; }
     #customModal .slot-art .badge-overlay { display:flex; align-items:flex-start; flex-wrap:wrap; gap:3px; max-width:calc(100% - 8px); }
-    #customModal .slot-art .badge-overlay.with-hold { max-width:calc(100% - 48px); }
+    /* Reserve the count's natural width. On tight tiles wrap the flags below it. */
+    #customModal .slot-art:has(> .with-hold) { box-sizing:border-box; padding:4px; flex-flow:row-reverse wrap; align-items:flex-start; align-content:flex-start; justify-content:flex-start; gap:3px; }
+    #customModal .slot-art:has(> .with-hold) > img { position:absolute; inset:0; }
+    #customModal .slot-art > .badge-overlay.with-hold { position:static; flex:1 1 39px; max-width:100%; }
+    #customModal .slot-art:has(> .with-hold) > .cbadge.hold { position:static; order:-1; flex:none; white-space:nowrap; }
     #customModal .slot-art .item-badge { flex:0 0 18px; width:18px; height:18px; }
     #customModal .slot-art .item-badge img { display:block; width:100%; height:100%; object-fit:contain; }
     #customModal .slot-remove {position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.65);color:white;font-size:40px;opacity:0;pointer-events:none}

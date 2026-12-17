@@ -154,7 +154,7 @@ console.log(customSlotHTML('1','offer',0));
                                 "#customModal .slot-art .item-badge img")].every(i=>i.complete && i.naturalWidth)""")
                             page.evaluate("""() => document.querySelector("#customModal .modal")
                                 .getAnimations().forEach(a=>a.finish())""")
-                            for slot_width in (width, 320, 561, 900, 901, 960, 1140):
+                            for slot_width in (width, 320, 375, 561, 900, 901, 960, 1090, 1140):
                                 page.set_viewport_size({"width": slot_width, "height": 600})
                                 problems = page.locator("#customModal").evaluate("""modal => {
                                   const errors=[], box=e=>e.getBoundingClientRect();
@@ -164,15 +164,23 @@ console.log(customSlotHTML('1','offer',0));
                                     if(mode) modal.setAttribute(mode,"1");
                                     for(const id of ["cOfferSlots","cReqSlots"]){
                                       const art=document.querySelector("#"+id+" .slot-art"), tile=box(art);
-                                      const badges=[...art.querySelectorAll(".item-badge img")].map(box);
+                                      const badges=[...art.querySelectorAll(".item-badge img")];
                                       const hold=art.querySelector(".cbadge.hold");
                                       if(badges.length!==4) errors.push([mode,id,"missing"]);
-                                      badges.forEach((a,i)=>{
+                                      const original=hold?.firstChild.data;
+                                      for(const count of hold ? [1,10,100,1000,10000] : [0]){
+                                        if(hold) hold.firstChild.data=count+"x";
+                                        const current=badges.map(box);
+                                        if(hold && (box(hold).right>tile.right||box(hold).left<tile.left))
+                                          errors.push([mode,id,count,"clipped count"]);
+                                        current.forEach((a,i)=>{
                                         if(a.width!==18||a.height!==18||a.left<tile.left||a.top<tile.top||
                                            a.right>tile.right||a.bottom>tile.bottom) errors.push([mode,id,i,"size or clipping",a]);
-                                        if(badges.slice(i+1).some(b=>!apart(a,b))||hold&&!apart(a,box(hold)))
-                                          errors.push([mode,id,i,"overlap"]);
-                                      });
+                                        if(current.slice(i+1).some(b=>!apart(a,b))||hold&&!apart(a,box(hold)))
+                                          errors.push([mode,id,i,count,"overlap"]);
+                                        });
+                                      }
+                                      if(hold) hold.firstChild.data=original;
                                     }
                                     if(mode) modal.removeAttribute(mode);
                                   }
