@@ -41,6 +41,8 @@ Use a fresh installation folder away from the source checkout and older settings
 
 Open **Review** to compare proposals. Focus a card and press **Enter** to edit or **Ctrl+D** to open an editable copy. Change an item or Robux amount before choosing **Add trade**. In **Send**, select **Inventory** and exclude any copy you want to keep. **Prepare** looks up matches. **Start send** can send real trades. Check [recipient filters and provider limits](docs/setup.md#optional-recipient-filters) before enabling lookups.
 
+[Data from RoUtility](https://routility.io/) includes item prices, badges, acronyms and the value rankings used by the optional recipient filter.
+
 [Troubleshoot startup, remove local data or reinstall](docs/setup.md#recovery-and-removal)
 
 ## Windows updates

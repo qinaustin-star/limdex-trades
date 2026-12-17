@@ -1,11 +1,11 @@
 {
-  "capture_date": "2026-12-14",
+  "capture_date": "2026-12-17",
   "mode": "offline synthetic data",
   "sha256": {
-    "all-copies.png": "e64ccf3f9cf50b38457326002c38652df0b8af1f61c2973c15575c047c2b199d",
-    "owned-copies.png": "f3061fd530d2943956b8fe3c9695b17a2518cd561f6b68ab3cdf31d39b69be04",
-    "prepared-matches.png": "404c394a0eedee0bcb884ab2daf7cb5f0b5bf909d9aa6fc06ae15a5abc859453",
-    "filtered-matches.png": "bec9ce9e49eb9e73ce154516a223270beebc4a98ac92a39b1e8e316bbcfa81d8",
-    "review.png": "c42c34567b0d45e6d416d9b93c5a58cb7bcdec0d95b952b826ca8ddf3c4f1ac9"
+    "all-copies.png": "187ac341dc45b9c523ab4f61d8a8abb9fe1ea34aa5d211d77fc7621acf6819be",
+    "owned-copies.png": "b082dadd1c9505d47a7d1980744f734f29576b7dd7bf71c454b8d4ca6058febb",
+    "prepared-matches.png": "d02f01941380a0281bb2cc548b5b28a140afcc45b1ae6ca2b2be24faf433d3cd",
+    "filtered-matches.png": "5b78d94692dde6893a350431fef7609544e479760390773e496b081db925fea7",
+    "review.png": "55a786fc01dcb44d87c18d036b2c01e9d2fe54c71cc5e0508a90b3619a9cedc6"
   }
 }

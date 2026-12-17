@@ -2,6 +2,7 @@
 
 ## 0.2.1
 
+- Credit RoUtility alongside item data and rankings, and identify Limdex Trades when reading its public API.
 - Press Ctrl+D on a focused Review card to prepare an editable duplicate. Change an item or Robux amount before adding it.
 - Keep existing settings and cleared credentials intact when starting beside an older source installation.
 - Stop safely if settings are unreadable and explain how to recover when startup fails.

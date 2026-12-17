@@ -17,7 +17,7 @@ class PricingUiCorrections(unittest.TestCase):
         driver = PREAMBLE + "\nconst assert=require('node:assert/strict');\n"
         driver += "const PricingState=require(%s);\n" % json.dumps(str(ROOT / "webui/static/pricing-state.js"))
         driver += "const PRICING_BASES=['rolimons_value','routility_value','routility_usd'];\n"
-        driver += "const BASIS_LABELS={rolimons_value:'Rolimons Value',routility_value:'Routility Value',routility_usd:'USD'};\n"
+        driver += "const BASIS_LABELS={rolimons_value:'Rolimons Value',routility_value:'RoUtility Value',routility_usd:'USD'};\n"
         driver += "state.pricing=PricingState.create();state.comboBasis='rolimons_value';state.upgradeBasis='rolimons_value';\n"
         driver += "$('comboBasis').disabled=false;$('upgradeBasis').disabled=false;\n"
         driver += "function restoreTargetFocus(){}\n"
@@ -168,7 +168,7 @@ fetch=async(url,options)=>{fetchCalls.push([url,JSON.parse(options.body)]);calls
   ?{ok:false,json:async()=>({error:'fixture offline'})}
   :{ok:true,json:async()=>({results:[],generation:{}})};};
 (async()=>{await runCombo();assert.equal(calls,3);assert.equal(genBusy,false);
-assert.match($('comboNote').textContent,/Routility Value failed: fixture offline/);
+assert.match($('comboNote').textContent,/RoUtility Value failed: fixture offline/);
 assert.doesNotMatch($('comboNote').textContent,/0 combos/);
 assert.equal($('targetModal').classList.contains('open'),true);
 })().catch(e=>{console.error(e);process.exitCode=1});

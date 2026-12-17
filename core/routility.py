@@ -1,4 +1,4 @@
-"""Local Routility pricing classification and catalog access."""
+"""Local RoUtility pricing classification and catalog access."""
 
 import json
 import re
@@ -14,14 +14,14 @@ _CATALOG_URL = "https://routility.io/api/public/items"
 
 
 class RoutilityUnavailable(RuntimeError):
-    """No safe Routility data is available for the requested operation."""
+    """No safe RoUtility data is available for the requested operation."""
 
 
 class RoutilityData:
     def __init__(self, *, session=None, clock=None):
         self.session = session or routility_http.public_session()
         self.session.headers.clear()
-        self.session.headers.update({"User-Agent": "UnifiedTradeBot/1.0"})
+        self.session.headers.update({"User-Agent": routility_http.USER_AGENT})
         self.session.cookies.clear()
         self.clock = clock or time.time
         self._revision = 0
@@ -72,7 +72,7 @@ class RoutilityData:
                     item_id = bundle_id
                 previous = items.get(item_id)
                 if previous and (previous["source_id"], previous["bundleId"]) != (source_id, bundle_id):
-                    raise ValueError("Routility item identity collision")
+                    raise ValueError("RoUtility item identity collision")
                 items[item_id] = {
                     "id": item_id,
                     "source_id": source_id,
@@ -99,15 +99,15 @@ class RoutilityData:
             return {"items": items, "fetched_at": self.clock(),
                     "revision": self._revision + 1, "stale": False}
         except Exception as exc:
-            raise RoutilityUnavailable(f"Routility catalog unavailable: {exc}") from exc
+            raise RoutilityUnavailable(f"RoUtility catalog unavailable: {exc}") from exc
 
     def catalog(self, *, for_generation=False, stop_check=lambda: False):
         while not self._cache_lock.acquire(timeout=0.1):
             if stop_check():
-                raise RoutilityUnavailable("Routility catalog request stopped")
+                raise RoutilityUnavailable("RoUtility catalog request stopped")
         try:
             if stop_check():
-                raise RoutilityUnavailable("Routility catalog request stopped")
+                raise RoutilityUnavailable("RoUtility catalog request stopped")
             now = self.clock()
             if self._cache and now - self._cache["fetched_at"] < 60:
                 return self._catalog_copy(self._cache, stale=False)

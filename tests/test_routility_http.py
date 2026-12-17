@@ -6,6 +6,7 @@ from unittest import mock
 import requests
 from requests.adapters import BaseAdapter
 from core import rate_limits as rate
+from core.updates import VERSION
 
 URL = "https://routility.io/api/public/players"
 
@@ -128,3 +129,4 @@ class RoutilityHttpTests(unittest.TestCase):
         for headers in sent:
             self.assertFalse(headers.get("Cookie"),headers)
             self.assertNotIn("Authorization",headers)
+            self.assertEqual(headers["User-Agent"], f"Limdex-Trades/{VERSION}")

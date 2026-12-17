@@ -89,7 +89,12 @@ class RecipientControlUiTests(unittest.TestCase):
         self.page.reload()
         self.page.evaluate("async()=>{show(4);await syncQuickSettings();}")
         self.assertEqual(selector.input_value(),"100")
-        self.assertEqual(self.page.locator("#v4").get_by_role("link",name="Data from RoUtility").count(),0)
+        credit=self.page.locator("#v4").get_by_role("link",name="Data from RoUtility")
+        self.assertEqual(credit.count(),1)
+        self.assertEqual(credit.get_attribute("href"),"https://routility.io/")
+        self.page.locator("#sendOptions summary").click()
+        self.assertEqual(credit.count(),1)
+        self.assertTrue(self.page.locator(".recipient-control .data-credit").is_visible())
         self.assertEqual(self.page.locator("#settingsOverlay").get_by_role("link",name="Data from RoUtility",include_hidden=True).count(),0)
         for width in (1440,375):
             self.page.set_viewport_size({"width":width,"height":960})

@@ -41,7 +41,7 @@ globalThis.StableDOM ||= {render:(host,html)=>(host.innerHTML=html)};
 const STEPS = ["Downgrade","Upgrade","Review","Send"];
 const ICONS = {check:"c", rotate:"r", x:"x", gift:"g"};
 const iclockSVG = "";
-const BASIS_LABELS={rolimons_value:'Rolimons Value',routility_value:'Routility Value',routility_usd:'USD'};
+const BASIS_LABELS={rolimons_value:'Rolimons Value',routility_value:'RoUtility Value',routility_usd:'USD'};
 const CSS = {escape: s => String(s).replace(/[^a-zA-Z0-9_-]/g, "\\$&")};
 function emptyState(){ return "<EMPTY>"; }
 function toast(){}

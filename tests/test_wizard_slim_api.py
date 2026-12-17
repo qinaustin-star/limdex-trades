@@ -1433,7 +1433,7 @@ const state = {results: [], queue: [], inv:[], itemBadgeMap:{}, queueRevision:0,
   pricing:{resultContributions:[],queueContributions:[]}};
 let customCache={};
 const PricingState = {visible:x=>x};
-const BASIS_LABELS={rolimons_value:"Rolimons Value",routility_value:"Routility Value",routility_usd:"USD"};
+const BASIS_LABELS={rolimons_value:"Rolimons Value",routility_value:"RoUtility Value",routility_usd:"USD"};
 let failQueue=false;
 const ICONS = {x: "x"};
 const pathBadge = () => "";

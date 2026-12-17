@@ -8,7 +8,7 @@ import requests
 import threading
 
 from core import config
-from core import pricing
+from core import pricing, routility_http
 from core.routility import RoutilityData
 
 
@@ -144,7 +144,7 @@ class RoutilityCatalogTests(RoutilityTestCase):
         self.session.get.assert_called_once_with(
             "https://routility.io/api/public/items", timeout=(5, 20),
             allow_redirects=False, params=None,
-            headers={"User-Agent": "UnifiedTradeBot/1.0", "Cookie": "", "Authorization": None},
+            headers={"User-Agent": routility_http.USER_AGENT, "Cookie": "", "Authorization": None},
             auth=())
 
     def test_catalog_snapshots_do_not_expose_mutable_cache(self):

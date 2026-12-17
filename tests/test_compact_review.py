@@ -93,6 +93,39 @@ class CompactReviewTests(unittest.TestCase):
     def generate(self):
         self.page.evaluate("async () => {await runUpgrade();show(3);}")
 
+    def test_data_credit_is_single_fixed_link_on_each_workspace_and_pricing_dialog(self):
+        page = self.page
+        link = page.get_by_role("link", name="Data from RoUtility", exact=True)
+
+        def check_credit():
+            self.assertEqual(link.count(), 1)
+            self.assertEqual(link.get_attribute("href"), "https://routility.io/")
+            self.assertEqual(link.get_attribute("target"), "_blank")
+            self.assertEqual(link.get_attribute("rel"), "noopener noreferrer")
+            self.assertEqual(link.get_attribute("referrerpolicy"), "no-referrer")
+            self.assertTrue(link.evaluate("""a => {
+              const r = a.getBoundingClientRect();
+              return document.elementFromPoint(r.x + r.width/2, r.y + r.height/2) === a;
+            }"""))
+
+        for step in (1, 2, 3, 4, 1):
+            page.evaluate("n => show(n)", step)
+            check_credit()
+        page.evaluate("""toggleSel('101',document.querySelector('#downCards [data-asset="101"]'))""")
+        check_credit()
+        page.locator("#comboBasis").press("Shift+Tab")
+        self.assertTrue(link.evaluate("a => a === document.activeElement"))
+        page.evaluate("closeTargets(); addCustomTrade()")
+        for width in (320, 900):
+            page.set_viewport_size({"width": width, "height": 600})
+            panel = page.locator("#customModal .custom-scroll")
+            panel.evaluate("node => node.scrollTop = node.scrollHeight")
+            check_credit()
+            self.assertTrue(page.locator("#cSubmit").evaluate("""b => {
+              const r=b.getBoundingClientRect();
+              return r.top >= 0 && r.bottom <= innerHeight;
+            }"""))
+
     def test_slot_cancel_and_remove_preserve_the_active_side(self):
         self.page.evaluate("addCustomTrade()")
         self.page.locator("#cOfferSlots .slot").first.click()

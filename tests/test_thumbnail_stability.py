@@ -74,7 +74,7 @@ class ThumbnailStabilityTests(unittest.TestCase):
         self.page.wait_for_function("state.displayValueBasis==='routility_value'")
         self.assertEqual(self.page.locator('#downCards [data-display-price="101"]').text_content(), '200')
         self.assertEqual(self.page.locator('#downCards [data-display-demand]').count(), 0)
-        self.assertIn('Routility Value', self.page.locator('#v1 #displayBasis').inner_text())
+        self.assertIn('RoUtility Value', self.page.locator('#v1 #displayBasis').inner_text())
         self.assertEqual(self.page.locator('#downCards [data-display-provider]').first.get_attribute('src'),
                          '/static/routility.png')
         self.unchanged('#downCards .cimg>img')

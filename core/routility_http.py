@@ -6,6 +6,9 @@ from urllib.parse import urlsplit
 
 import requests
 from core import rate_limits as rate
+from core.updates import VERSION
+
+USER_AGENT = f"Limdex-Trades/{VERSION}"
 
 _URLS = {"https://routility.io/api/public/items",
          "https://routility.io/api/public/players"}
@@ -26,7 +29,7 @@ def public_session():
     session = requests.Session()
     session.trust_env = False
     session.headers.clear()
-    session.headers["User-Agent"] = "UnifiedTradeBot/1.0"
+    session.headers["User-Agent"] = USER_AGENT
     session.cookies.clear()
     return session
 
@@ -61,7 +64,7 @@ def get(url, *, session, params=None, stop_check=lambda: False, attempts=3):
         try:
             response = session.get(
                 url, params=params, timeout=(5, 20), allow_redirects=False,
-                headers={"User-Agent": "UnifiedTradeBot/1.0",
+                headers={"User-Agent": USER_AGENT,
                          "Cookie": "", "Authorization": None}, auth=())
         except requests.RequestException:
             rate.defer(_SCOPE, rate.backoff(2, attempt))

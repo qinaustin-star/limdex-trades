@@ -21,7 +21,7 @@ async page => {
     assert(!await card.locator('img[src$="usd.svg"]').count(),label+': decorative USD field icon');
     assert(await card.locator('.cbadge.hold svg.iclock').count()===1,label+': original clock absent');
     await page.locator('#displayBasis').click();
-    assert((await page.locator('#displayBasis').innerText()).includes('Routility Value'),label+': unlabeled display source');
+    assert((await page.locator('#displayBasis').innerText()).includes('RoUtility Value'),label+': unlabeled display source');
     await card.click();
     await page.locator('#targetModal.open').waitFor();
     await page.locator('#comboBasis').click();await page.locator('#comboBasis').click();

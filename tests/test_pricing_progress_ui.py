@@ -27,7 +27,7 @@ class PricingProgressUiTests(unittest.TestCase):
         expect(self.page.locator('.progress-offer [data-loop-item]')).not_to_have_count(0)
         self.page.locator('[data-expand]').click()
         expect(self.page.locator('.progress-offer .queue-name')).to_have_text(['UpCrown1-R','UpCrown1-U'])
-        self.assertEqual(self.page.locator('.progress-offer-heading .source-icon').evaluate_all('images=>images.map(image=>image.getAttribute("aria-label"))'),['Rolimons Value','Routility Value'])
+        self.assertEqual(self.page.locator('.progress-offer-heading .source-icon').evaluate_all('images=>images.map(image=>image.getAttribute("aria-label"))'),['Rolimons Value','RoUtility Value'])
         self.assertEqual(data,original)
         self.assertEqual(set(self.recipes),set(names))
         self.page.locator('.progress-toolbar input').fill('UpCrown1-U')

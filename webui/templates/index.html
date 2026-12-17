@@ -710,10 +710,13 @@ tr.row-excluded td { opacity:.4; }
   </div>
 </dialog>
 
+{% macro data_credit() -%}
+<a class="data-credit" href="https://routility.io/" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Data from RoUtility</a>
+{%- endmacro %}
 <main>
   <!-- STEP 1: downgrade -->
   <section class="view active" id="v1">
-    <h2>Downgrade</h2>
+    <div class="source-heading"><h2>Downgrade</h2>{{ data_credit() }}</div>
     <div class="grid workspace-scroll" id="downCards"></div>
     <div class="row view-footer" style="margin-top:14px">
       <button class="btn btn-ghost source-button" id="displayBasis" type="button" aria-label="Show values from Rolimons" onclick="rotateDisplayBasis()"><img class="source-icon" src="{{ url_for('static', filename='rolimons.svg') }}" alt=""><span>Rolimons Value</span></button>
@@ -723,12 +726,12 @@ tr.row-excluded td { opacity:.4; }
     <div class="hint" id="comboNote"></div>
     <div class="generation-warning" id="comboGenerationWarning" role="status" hidden></div>
     <div class="hint" id="pricingStatus" role="status" aria-live="polite" hidden></div>
-    <button class="btn btn-ghost" id="pricingRetry" hidden onclick="loadPricingCatalog().then(()=>{renderCards();renderInv()})">Retry Routility</button>
+    <button class="btn btn-ghost" id="pricingRetry" hidden onclick="loadPricingCatalog().then(()=>{renderCards();renderInv()})">Retry RoUtility</button>
   </section>
 
   <!-- STEP 2: upgrade -->
   <section class="view" id="v2">
-    <h2>Upgrade</h2>
+    <div class="source-heading"><h2>Upgrade</h2>{{ data_credit() }}</div>
     <div class="row" style="margin-bottom:10px">
       <button class="btn btn-ghost source-button" id="upgradeBasis" onclick="rotateGenerationBasis('upgrade')">Rolimons Value</button>
       <label class="hint" style="margin-bottom:0">Robux you offer
@@ -739,7 +742,7 @@ tr.row-excluded td { opacity:.4; }
     </div>
     <div class="hint" id="upRobuxHint" role="status"></div>
     <div class="hint" id="upgradePricingStatus" role="status" aria-live="polite" hidden></div>
-    <button class="btn btn-ghost" id="upgradePricingRetry" hidden onclick="loadPricingCatalog().then(()=>{renderCards();renderInv()})">Retry Routility</button>
+    <button class="btn btn-ghost" id="upgradePricingRetry" hidden onclick="loadPricingCatalog().then(()=>{renderCards();renderInv()})">Retry RoUtility</button>
     <div class="inventory-scroll workspace-scroll">
     <table class="inv">
       <colgroup><col><col class="inv-serial"><col class="inv-rap"><col class="inv-value"><col class="inv-override"><col class="inv-action"></colgroup>
@@ -760,7 +763,7 @@ tr.row-excluded td { opacity:.4; }
 
   <!-- STEP 3: review/edit -->
   <section class="view" id="v3">
-    <h2>Review</h2>
+    <div class="source-heading"><h2>Review</h2>{{ data_credit() }}</div>
     <div class="review-toolbar">
       <input id="reviewSearch" type="text" name="review-search" autocomplete="off" maxlength="200" placeholder="Search trades…" aria-label="Search trades" aria-description="Search all Review trades by name, acronym, or ID"
              oninput="filterReview()">
@@ -782,7 +785,7 @@ tr.row-excluded td { opacity:.4; }
           <button onclick="clearReviewPath('downgrade')">Downgrades</button>
           <button onclick="clearReviewPath('upgrade')">Upgrades</button>
           <button onclick="clearReviewSource('rolimons_value')"><img class="source-icon" src="{{ url_for('static', filename='rolimons.svg') }}" alt="">Rolimons Value</button>
-          <button onclick="clearReviewSource('routility_value')"><img class="source-icon" src="{{ url_for('static', filename='routility.png') }}" alt="">Routility Value</button>
+          <button onclick="clearReviewSource('routility_value')"><img class="source-icon" src="{{ url_for('static', filename='routility.png') }}" alt="">RoUtility Value</button>
           <button onclick="clearReviewSource('routility_usd')"><img class="source-icon" src="{{ url_for('static', filename='usd.svg') }}" alt="">USD</button>
           <button onclick="clearReviewSource('custom')">Custom</button>
           <button onclick="clearReviewSource('all')">All</button>
@@ -794,7 +797,7 @@ tr.row-excluded td { opacity:.4; }
 
   <!-- STEP 4: send -->
   <section class="view" id="v4">
-    <div class="send-title"><h2 class="send-heading">Send <span id="stagedCount" class="queued-count"></span></h2>
+    <div class="send-title"><div class="source-heading"><h2 class="send-heading">Send <span id="stagedCount" class="queued-count"></span></h2>{{ data_credit() }}</div>
       <details id="sendOptions" class="send-options"><summary><svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16M9 4v6M15 14v6"/></svg>Run settings</summary><div class="send-options-content">
     <div class="row run-limits" role="group" aria-label="Run limits">
       <label class="hint" style="margin:0">Max trades / run
@@ -812,6 +815,7 @@ tr.row-excluded td { opacity:.4; }
             <rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>
           </svg>
         </span>
+        {{ data_credit() }}
       </div>
 
       <label class="hint history-cap" style="margin:0">
@@ -906,7 +910,7 @@ tr.row-excluded td { opacity:.4; }
 <!-- combo totals popup - opens when a card is clicked -->
 <div class="modal-back" id="targetModal">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="targetTitle">
-    <h3 id="targetTitle">Combo totals</h3>
+    <div class="source-heading"><h3 id="targetTitle">Combo totals</h3>{{ data_credit() }}</div>
     <div class="row"><button class="btn btn-ghost source-button" id="comboBasis" onclick="rotateGenerationBasis('combo')">Rolimons Value</button><div id="comboProviderIndicators" class="combo-provider-indicators" role="status" aria-live="polite"></div></div>
     <div class="field"><label for="t2">2-item total</label><input type="text" id="t2" oninput="stashComboDraft();renderComboIndicators()" onkeydown="return numOnly(event)" /></div>
     <div class="field"><label for="t3">3-item total</label><input type="text" id="t3" oninput="stashComboDraft();renderComboIndicators()" onkeydown="return numOnly(event)" /></div>
@@ -922,8 +926,10 @@ tr.row-excluded td { opacity:.4; }
 <div class="modal-back" id="customModal">
   <div class="modal" role="dialog" aria-modal="true" aria-label="Custom trade" style="width:min(1100px,96vw)">
     <div class="row" style="margin-bottom:10px">
-      <input type="text" id="cName" aria-label="Trade name" placeholder="Trade name" style="flex:1" oninput="customLocked=true">
+      <input type="text" id="cName" aria-label="Trade name" placeholder="Trade name" style="flex:1;min-width:120px" oninput="customLocked=true">
+      {{ data_credit() }}
     </div>
+    <div class="custom-scroll" tabindex="0" role="region" aria-label="Trade items">
     <div class="offreq">
       <div class="offcell" id="cOfferStation" onclick="customFocus('offer',event)">
         <h4>Offer</h4>
@@ -940,10 +946,11 @@ tr.row-excluded td { opacity:.4; }
       </div>
     </div>
     <div id="cPicker" style="display:none">
-      <input type="text" id="cSearch" placeholder="Search catalog" autocomplete="off" aria-label="Search the Rolimons catalog by name, Rolimons or Routility acronym, or ID" style="width:100%">
+      <input type="text" id="cSearch" placeholder="Search catalog" autocomplete="off" aria-label="Search the Rolimons catalog by name, Rolimons or RoUtility acronym, or ID" style="width:100%">
       <div id="cSearchGrid" class="catgrid" style="margin-top:8px"></div>
     </div>
-    <div class="row" style="justify-content:space-between;margin-top:10px">
+    </div>
+    <div class="row" style="justify-content:space-between;margin:10px 0 0">
       <span class="hint" id="cError" role="status" style="margin:0;color:var(--err)"></span>
       <span class="row" style="margin:0">
         <button class="btn btn-ghost" onclick="closeCustomTrade()">Cancel</button>
@@ -1026,7 +1033,7 @@ function itemBadgesFor(item){
     ? state.itemBadgeMap[id] : (Array.isArray(item?.badges)?item.badges:[]);
 }
 const PRICING_BASES = ["rolimons_value","routility_value","routility_usd"];
-const BASIS_LABELS = {rolimons_value:"Rolimons Value",routility_value:"Routility Value",routility_usd:"USD"};
+const BASIS_LABELS = {rolimons_value:"Rolimons Value",routility_value:"RoUtility Value",routility_usd:"USD"};
 let contributionSeq=0;
 let comboDrafts={};
 function validComboTarget(basis,raw){
@@ -1045,7 +1052,7 @@ function configuredComboBases(anchor,drafts=comboDrafts){
   return PRICING_BASES.filter(basis=>Object.values(comboTargetsFor(anchor,basis,drafts)).some(raw=>validComboTarget(basis,raw)));
 }
 function providerIndicatorsHTML(bases){
-  const names={rolimons_value:"Rolimons Value",routility_value:"Routility Value",routility_usd:"USD"};
+  const names={rolimons_value:"Rolimons Value",routility_value:"RoUtility Value",routility_usd:"USD"};
   const assets={rolimons_value:"rolimons.svg",routility_value:"routility.png",routility_usd:"usd.svg"};
   if(!bases.length)return "";
   return `<span class="provider-indicators" role="img" aria-label="Combo totals configured for ${bases.map(b=>names[b]).join(", ")}">${bases.map(b=>`<img src="/static/${assets[b]}" alt="" title="${names[b]}">`).join("")}</span>`;
@@ -1427,13 +1434,13 @@ async function loadPricingCatalog(){
     state.pricingCatalog=catalog.items||{};state.itemBadgeMap=catalog.item_badges||{};
     state.catalogStatus={available:true,stale:!!catalog.stale,fetchedAt:catalog.fetched_at};
     const count=Object.keys(state.pricingCatalog).length;
-    const warning=!count?"Routility returned no items.":catalog.stale?"Routility prices may be stale; generation requires a successful refresh.":"";
+    const warning=!count?"RoUtility returned no items.":catalog.stale?"RoUtility prices may be stale; generation requires a successful refresh.":"";
     for(const id of ["pricingStatus","upgradePricingStatus"]) {$(id).textContent=warning;$(id).hidden=!warning;}
     for(const id of ["pricingRetry","upgradePricingRetry"]) $(id).hidden=count>0&&!catalog.stale;
     return true;
   }catch(e){
     state.pricingCatalog={};state.catalogStatus={available:false,stale:false};
-    for(const id of ["pricingStatus","upgradePricingStatus"]) {$(id).textContent="Routility unavailable. Check your connection and retry.";$(id).hidden=false;}
+    for(const id of ["pricingStatus","upgradePricingStatus"]) {$(id).textContent="RoUtility unavailable. Check your connection and retry.";$(id).hidden=false;}
     for(const id of ["pricingRetry","upgradePricingRetry"]) $(id).hidden=false;
     return false;
   }
@@ -1834,7 +1841,7 @@ function sourceIcon(t){
   const basis=t.generation&&t.generation.basis;
   const icon={rolimons_value:"rolimons.svg",routility_value:"routility.png",routility_usd:"usd.svg"}[basis];
   if(!icon) return "";
-  const name={rolimons_value:"Rolimons Value",routility_value:"Routility Value",routility_usd:"USD"}[basis];
+  const name={rolimons_value:"Rolimons Value",routility_value:"RoUtility Value",routility_usd:"USD"}[basis];
   return `<img class="source-icon" src="/static/${icon}" alt="" width="13" height="13" aria-label="${name}">`;
 }
 function countNames(names){
@@ -2216,7 +2223,7 @@ async function clearReviewSource(source){
   if(source==="all") return clearTrades();
   const current=state.pricing.resultContributions;
   const remaining=PricingState.clearType(current,source), removed=current.length-remaining.length;
-  const label={rolimons_value:"Rolimons Value",routility_value:"Routility Value",
+  const label={rolimons_value:"Rolimons Value",routility_value:"RoUtility Value",
     routility_usd:"USD",custom:"Custom"}[source];
   if(removed&&!await askOk(`Discard ${removed} ${label} review trade${removed===1?"":"s"}?`,"Clear")) return;
   state.pricing.resultContributions=remaining;
@@ -2239,7 +2246,7 @@ async function clearQueueSource(source){
   const remaining=source==="all"?[]:PricingState.clearType(current,source);
   const removed=current.length-remaining.length;
   if(!removed) return;
-  const label=source==="all"?"all":({rolimons_value:"Rolimons Value",routility_value:"Routility Value",
+  const label=source==="all"?"all":({rolimons_value:"Rolimons Value",routility_value:"RoUtility Value",
     routility_usd:"USD",custom:"Custom"}[source]);
   if(!await askOk(`Discard ${removed} ${label} queued trade${removed===1?"":"s"}?`,"Clear")) return;
   try{
@@ -3299,7 +3306,7 @@ const SET_GROUPS = [
   ["Credentials", ["app.user_id","credentials.roblox_cookie","credentials.opt_secret","credentials.roblox_cloud_api_key","rolimons.roli_data","rolimons.roli_verification"]],
   ["Discord", ["discord.bot_token", "discord.channel_id"]],
   ["Rolimons Drop Detection", ["drop_detection.enabled","drop_detection.drop_whitelist","drop_detection.max_value_threshold","drop_detection.price_ranges"]],
-  ["Routility Drop Detection", ["routility_drop_detection.enabled","routility_drop_detection.drop_whitelist","routility_drop_detection.max_value_threshold","routility_drop_detection.price_ranges"]],
+  ["RoUtility Drop Detection", ["routility_drop_detection.enabled","routility_drop_detection.drop_whitelist","routility_drop_detection.max_value_threshold","routility_drop_detection.price_ranges"]],
   ["Pricing", ["pricing.robux_conversion.enabled","pricing.robux_conversion.usd_per_1000","pricing.basis_inputs.routility_usd.usd_options"]],
   ["Downgrade", ["finders.combo.blacklisted_ids","finders.combo.whitelisted_ids","finders.combo.max_item_value","finders.combo.exclude_bundles","finders.combo.include_unassigned_demand"]],
   ["Upgrade", ["finders.upgrade.robux_tolerance_pct","finders.upgrade.upgrade_targets","finders.upgrade.blacklisted_ids","finders.upgrade.whitelisted_ids","finders.upgrade.include_unassigned_demand","finders.upgrade.exclude_bundles","finders.upgrade.max_target_value","finders.upgrade.prioritize_rap_over_demand","finders.upgrade.max_item_percentage"]],
@@ -3440,7 +3447,7 @@ function closeTop(){
     if(e.key === "Escape") closeTop();
     if(e.key!=="Tab") return;
     const modals=document.querySelectorAll(".modal-back.open"),modal=modals[modals.length-1];if(!modal) return;
-    const items=[...modal.querySelectorAll('button:not([disabled]),summary,input:not([disabled]),textarea:not([disabled]),select:not([disabled]),[tabindex="0"]')].filter(x=>x.getClientRects().length);
+    const items=[...modal.querySelectorAll('a[href],button:not([disabled]),summary,input:not([disabled]),textarea:not([disabled]),select:not([disabled]),[tabindex="0"]')].filter(x=>x.getClientRects().length);
     if(!items.length) return;
     const first=items[0],last=items[items.length-1];
     if(e.shiftKey&&(document.activeElement===first||!modal.contains(document.activeElement))){e.preventDefault();last.focus();}
