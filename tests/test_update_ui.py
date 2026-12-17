@@ -124,6 +124,9 @@ class UpdateUiTests(unittest.TestCase):
     def test_long_notes_and_title_bar_at_compact_widths(self):
         self.bridge()
         expect(self.arrow).to_be_visible()
+        expect(self.arrow).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+        self.arrow.hover()
+        expect(self.arrow).to_have_css("background-color", "rgba(0, 0, 0, 0)")
         self.page.evaluate("release.notes = 'long'.repeat(4000); dispatchEvent(new Event('focus'))")
         self.arrow.click()
         expect(self.page.locator("#updateNotes")).to_contain_text("longlong")

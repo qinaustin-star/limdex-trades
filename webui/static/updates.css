@@ -3,13 +3,13 @@
   flex: none;
   width: 34px;
   height: 34px;
-  background: var(--selected);
+  background: transparent;
   color: var(--accent);
   font-size: 16px;
 }
 .winbtn.update-arrow:hover {
-  color: var(--on-fill);
-  background: var(--action-primary);
+  color: var(--text);
+  background: transparent;
 }
 #settingsOverlay .modal-top {
   display: flex;
