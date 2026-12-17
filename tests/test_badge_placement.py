@@ -140,8 +140,9 @@ console.log(customSlotHTML('1','offer',0));
                                     page.screenshot(animations="disabled", path=str(Path(os.environ["BADGE_SCREENSHOT_DIR"]) /
                                                             f"trade-{view}-{width}-{theme}.png"))
                             page.evaluate("""() => {
-                              customCache["101"]={...state.inv.find(x=>String(x.asset_id)==="101"),id:"101"};
+                              customCache["101"]={...state.inv.find(x=>String(x.asset_id)==="101"),id:"101",image_url:""};
                               $("cOfferSlots").innerHTML=customSlotHTML("101","offer",0);
+                              customCache["101"].image_url="/static/item-badges/rare.png";
                               $("cReqSlots").innerHTML=customSlotHTML("101","request",0);
                             }""")
                             self.assertEqual(page.locator("#cOfferSlots .slot-art .badge-overlay").count(), 1)
@@ -166,6 +167,9 @@ console.log(customSlotHTML('1','offer',0));
                                       const art=document.querySelector("#"+id+" .slot-art"), tile=box(art);
                                       const badges=[...art.querySelectorAll(".item-badge img")];
                                       const hold=art.querySelector(".cbadge.hold");
+                                      const main=box(art.querySelector(hold ? ".slot-placeholder" : ":scope > img"));
+                                      if(Math.abs(main.width-tile.width)>1||Math.abs(main.height-tile.height)>1)
+                                        errors.push([mode,id,"thumbnail bounds"]);
                                       if(badges.length!==4) errors.push([mode,id,"missing"]);
                                       const original=hold?.firstChild.data;
                                       for(const count of hold ? [1,10,100,1000,10000] : [0]){
