@@ -655,7 +655,6 @@ def _attach_runtime_pricing(context_by_name, groups, display_basis,
 
 _CALLBACK_HOSTS = ("127.0.0.1", "localhost", "[::1]")
 _MUTATING_METHODS = ("POST", "PUT", "PATCH", "DELETE")
-_FOREIGN_ORIGINS = ("null", "file://")
 
 
 def _host_only(host):
@@ -672,18 +671,10 @@ def _host_allowed(host):
     return _host_only(host) in _CALLBACK_HOSTS
 
 
-def _origin_allowed(origin):
-    """A mutating request must come from this same localhost app. Browsers
-    always attach Origin to cross-site writes; sandboxed iframes and data:
-    pages send the literal 'null' - both are rejected."""
-    origin = (origin or "").strip().lower()
-    if not origin or origin in _FOREIGN_ORIGINS:
-        return False
-    from urllib.parse import urlparse
-    parts = urlparse(origin)
-    if parts.scheme not in ("http", "https"):
-        return False
-    return _host_only(parts.netloc) in _CALLBACK_HOSTS
+def _same_origin_write():
+    """Loopback services on other ports do not own this app's settings."""
+    return (request.headers.get("Sec-Fetch-Site", "same-origin") == "same-origin"
+            and request.headers.get("Origin", request.host_url[:-1]) == request.host_url[:-1])
 
 
 def create_app(*, warm_context=False):
@@ -708,12 +699,8 @@ def create_app(*, warm_context=False):
         text/plain cross-site POST do exactly that)."""
         if not _host_allowed(request.host):
             return jsonify({"error": "forbidden host"}), 403
-        if request.method in _MUTATING_METHODS:
-            if (request.headers.get("Sec-Fetch-Site") or "").lower() == "cross-site":
-                return jsonify({"error": "cross-site request blocked"}), 403
-            origin = request.headers.get("Origin")
-            if origin is not None and not _origin_allowed(origin):
-                return jsonify({"error": "cross-site request blocked"}), 403
+        if request.method in _MUTATING_METHODS and not _same_origin_write():
+            return jsonify({"error": "cross-site request blocked"}), 403
         return None
 
     @app.get("/")
@@ -834,8 +821,8 @@ def create_app(*, warm_context=False):
             try:
                 latest = (core_config._upgrade_loaded(core_config._read_json(path))
                           if os.path.isfile(path) else ctx["cfg"])
-            except (OSError, ValueError) as exc:
-                return jsonify({"error": f"cannot load current settings: {exc}"}), 400
+            except (OSError, ValueError, core_config.ConfigError):
+                return jsonify({"error": "Cannot read data/config.json. Restore a valid backup."}), 400
             cfg = deepcopy(latest)
             cred_changed = False
             for section in ("trading_limits", "delays", "filters", "finders",
@@ -2120,6 +2107,11 @@ def create_app(*, warm_context=False):
             if ms >= 250:  # slow requests only - /api/img hits would flood the log
                 print(f"[req] {request.method} {request.path} -> "
                       f"{resp.status_code} in {ms:.0f}ms")
+        resp.headers.setdefault("Cache-Control", "no-store")
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["X-Frame-Options"] = "DENY"
+        resp.headers["Content-Security-Policy"] = "frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+        resp.headers["Referrer-Policy"] = "no-referrer"
         return resp
 
     def _warm_context():

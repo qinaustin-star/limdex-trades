@@ -53,6 +53,17 @@ class SendLayoutTests(unittest.TestCase):
         }""")
         self.assertEqual(geometry,{'count':8,'shrunk':True,'overflow':0,'fits':True})
 
+    def test_send_view_keyboard_shortcuts_change_focus_and_pane_together(self):
+        self.page.evaluate('show(4)')
+        self.page.locator('#vtCards').focus()
+        for key, button, pane in [('ArrowRight', 'vtUsers', 'recipientsPane'),
+                                  ('ArrowLeft', 'vtCards', 'cardsView'),
+                                  ('End', 'vtInventory', 'inventoryPane'),
+                                  ('Home', 'vtCards', 'cardsView')]:
+            self.page.keyboard.press(key)
+            expect(self.page.locator('#' + button)).to_be_focused()
+            expect(self.page.locator('#' + pane)).to_be_visible()
+
     def test_send_has_three_views_and_inventory_is_separate(self):
         self.page.evaluate('show(4)')
         expect(self.page.locator('.send-toolbar button')).to_have_text(['Sending','Users','Inventory'])

@@ -75,7 +75,7 @@
         comparison=root.ReviewPricing?ReviewPricing.comparison(trade,native,format,usdFormat):native,s=TradeCellUI.sides(trade),
         demand=root.ReviewPricing?ReviewPricing.formatDemand(comparison.demand):ItemMarket.averageDemand(comparison.demand);
       const ids=[...new Set([...s.offer,...s.request].map(([id])=>String(id)))];visibleItems.push(...ids);
-      return `<article class="loop-row review-cell trade-row" data-trade-key="${esc(recipe(trade))}" data-review-index="${index}" data-render-key="review-${esc(trade.contributionId||String(index))}" role="listitem" tabindex="0" aria-label="Review trade ${index+1}" aria-posinset="${index+1}" aria-setsize="${state.results.length}">
+      return `<article class="loop-row review-cell trade-row" data-trade-key="${esc(recipe(trade))}" data-review-index="${index}" data-render-key="review-${esc(trade.contributionId||String(index))}" role="listitem" tabindex="0" aria-keyshortcuts="Enter Control+d Alt+ArrowUp Alt+ArrowDown Shift+F10" aria-label="Review trade ${index+1}" aria-posinset="${index+1}" aria-setsize="${state.results.length}">
         <div class="review-cell-heading"><span class="loop-grip" aria-hidden="true"><svg viewBox="0 0 12 20"><path d="M3 5h.01M9 5h.01M3 10h.01M9 10h.01M3 15h.01M9 15h.01"/></svg></span><span class="loop-position tline">${index+1}</span>${pathBadge(trade.path)}${sourceIcon(trade)}
           <input class="rn review-title" type="text" name="trade-name-${index+1}" autocomplete="off" value="${esc(trade.group_name??'Trade '+(index+1))}" title="${esc(trade.group_name??'Trade '+(index+1))}" aria-label="Trade ${index+1} name" data-review-name>
           <button type="button" class="queue-menu-trigger" data-review-actions aria-label="Actions for Review trade ${index+1}" aria-haspopup="menu" aria-controls="reviewContextMenu" aria-expanded="${context?.id===trade.contributionId}">${icons.more}</button></div>
@@ -166,6 +166,9 @@
     if(event.key==='ContextMenu'||event.shiftKey&&event.key==='F10'){
       event.preventDefault();const rect=row.getBoundingClientRect();openMenu(row,rect.left+24,rect.top+24);
     }else if(event.key==='Enter'&&event.target===row){event.preventDefault();openEditor(rowTrade(row));}
+    else if(event.target===row&&event.ctrlKey&&!event.altKey&&!event.shiftKey&&event.key.toLowerCase()==='d'){
+      event.preventDefault();openEditor(rowTrade(row),true);
+    }
   });
   menu.addEventListener('click',event=>{
     const button=event.target.closest('button'),previous=context;if(!button||!previous)return;

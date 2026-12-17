@@ -247,22 +247,27 @@ def main():
         except Exception:
             print(message)
         return
-    startup_failed = False
+    from core.config import ConfigError
+    failure = ""
     try:
         _run_app()
+    except (StartupError, ConfigError) as exc:
+        failure = str(exc)
     except Exception:
-        startup_failed = True
+        failure = "Limdex Trades could not open. Check WebView2, folder permissions and app.log."
         logging.exception("Limdex Trades startup failed")
     finally:
         release(_single_instance_handle)
         _single_instance_handle = None
-    if startup_failed:
+    if failure:
         try:
-            ctypes.windll.user32.MessageBoxW(
-                0, "Limdex Trades could not open. See app.log for details.",
-                "Limdex Trades", 0x10)
+            ctypes.windll.user32.MessageBoxW(0, failure, "Limdex Trades", 0x10)
         except Exception:
-            print("Limdex Trades could not open. See app.log for details.")
+            print(failure)
+
+
+class StartupError(Exception):
+    """Actionable startup failure suitable for the native dialog."""
 
 
 def _run_app():
@@ -278,9 +283,8 @@ def _run_app():
     from werkzeug.serving import make_server
     try:
         server = make_server("127.0.0.1", port, app, threaded=True)
-    except Exception as e:
-        print(f"could not start the local server on port {port}: {e}")
-        return
+    except (Exception, SystemExit) as exc:
+        raise StartupError(f"Cannot open local port {port}. Check whether another app is using it and retry.") from exc
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
     try:
@@ -372,9 +376,7 @@ def _run_app():
         else:
             webview.start(_boot)
     except ImportError:
-        print(f"pywebview not available - server running at http://127.0.0.1:{port}")
-        while True:
-            time.sleep(3600)
+        raise StartupError("Cannot load the desktop window. Check WebView2 and the Visual C++ runtime, then reinstall.")
     finally:
         server.shutdown()
         server.server_close()

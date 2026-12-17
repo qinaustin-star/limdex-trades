@@ -3,6 +3,8 @@
 For a packaged Windows installation, follow the [Windows instructions](../README.md#start-on-windows).
 Install missing Microsoft runtimes before opening the executable. Extract the entire ZIP into one folder.
 
+Limdex is intended for ages 13+. Ages 13–17 should review setup and terms with a parent or guardian.
+
 ## Windows updates
 
 The packaged app checks its public GitHub release at launch and every 12 hours. It sends no settings or account information. The arrow appears only for a newer stable release with a valid signature. A missing release or failed check leaves the app running. Development runs skip automatic checks.
@@ -13,13 +15,23 @@ The packaged app checks its public GitHub release at launch and every 12 hours. 
 
 If replacement fails, check the recovery folder before reopening. To roll back, quit the app and use the old program files together with their matching data backup. A fresh manual build also works if automatic checks are unavailable.
 
+The updater builds from signed source metadata. It never downloads a prebuilt Windows ZIP. Review the Windows conditions in `THIRD_PARTY_NOTICES.txt` before using the build. If you distribute a ZIP, obtain each recipient’s agreement for that exact build first.
+
+## Recovery and removal
+
+- **Cannot start**. Check that the app folder is writable and contains both the executable and `_internal`. Install the [Microsoft runtimes](../README.md#start-on-windows). If port 5000 is busy, close any other instance you control and retry. Keep `app.log` private.
+- **Unreadable settings**. Close the app and preserve the whole folder. Restore `data/config.json` from a known good backup of this installation. If none exists, extract a clean copy under an empty parent folder and reconfigure it. Check your settings before starting any task.
+- **Remove access**. Stop tasks. Disable Credential Sync before clearing credentials. Remove the optional extensions you installed and use their matching host uninstallers. Disconnect unwanted Discord destinations only if both apps should stop using them. Revoke webhooks in Discord and sessions at each provider when retiring access.
+- **Remove local data**. Quit the app. The ZIP is portable. Remove its extracted folder after backing up anything you need. Review source `data`, `dist/data`, logs, recovery folders, backups and the Recycle Bin for remaining private copies. Keep shared Discord data in `%LOCALAPPDATA%\Limdex\Discord` if either app still needs it. Remove that folder only when retiring both apps’ connections.
+- **Reinstall**. Extract the whole verified ZIP into an empty folder. Open it with no old profile nearby to start fresh, or restore your matching `data` backup before launch. Check your account and destinations before resuming.
+
 ## Run from source
 
 These development steps use Windows x64 and 64-bit Python 3.12. Use a virtual
 environment. Native desktop behavior has not been validated on macOS/Linux.
 
 ```powershell
-py -3.12 -m venv .venv
+python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.lock.txt
 New-Item -ItemType Directory -Force data | Out-Null
@@ -30,8 +42,8 @@ python main.py
 The application starts a loopback-only Flask UI inside pywebview. Enter your
 own configuration in Settings. A clean clone contains no credentials or
 historical account data. First launch can automatically import settings from legacy scripts nearby
-and merge source data into a new `dist` installation. Use an empty parent
-folder for a clean first launch. An ordinary startup may contact providers.
+and copy the parent’s `data` folder into `dist` if `dist/data` does not exist.
+An existing `dist/data` is left in place. Use an empty parent folder for a clean first launch. An ordinary startup may contact providers.
 
 ```powershell
 .\build.bat
@@ -49,7 +61,7 @@ git clone https://github.com/qinaustin-star/limdex-trades.git "Trade Bot Ecosyst
 git clone https://github.com/qinaustin-star/limdex-catalog.git "Rolimons Extension"
 ```
 
-To install the catalog export host, follow the extension README. The Trade
+The optional Catalog host stages exports for Market only. Use the GitHub companion for staging. Adurite requires 18+. The Trade
 Bot's credential-sync extension is a separate optional extension in its
 `extension/` directory; use that directory's installer and your own extension ID.
 It starts off. Open its popup, choose services, save preferences to grant site

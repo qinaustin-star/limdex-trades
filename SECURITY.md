@@ -1,6 +1,6 @@
 # Report a security concern
 
-Use the repository’s **Security** tab and **Report a vulnerability** if available. Otherwise contact the maintainer through an established private channel. If neither is available, wait for a private channel. Do not put sensitive details in issues, discussions or pull requests.
+Use the repository’s **Security** tab and **Report a vulnerability** if available. If unavailable, ask [support@limdex.app](mailto:support@limdex.app) for a private reporting channel. Send only the product and version in that request. Wait for a verified private channel before sharing details. Do not put sensitive details in issues, discussions or pull requests.
 
 Include the affected version or commit, platform, observed impact and steps using synthetic data. Remove account names, file paths, tokens, private URLs and metadata from images. Never attach settings, session files, raw logs, real trades or recipient lists. If access may have leaked, stop affected services, revoke sessions and rotate the exposed secrets at their providers. Deleting a file leaves earlier copies intact.
 
@@ -21,6 +21,8 @@ Protect both `data/` and `dist/data/`, including settings, account credentials, 
 Chrome alarms let the extension signal its presence to Market at `127.0.0.1:5100` once a minute, including when sync is off. This fixed request omits credentials, rejects redirects and gives Market no access to extension settings. The browser supplies an extension origin. Any local process listening on that port could observe the signal.
 
 Leave it off unless you need it. To retire it, deselect services and save, remove the extension in Chrome, then run the matching `extension/uninstall_host.bat` for this installer. Check earlier registrations separately. Clear saved sessions in both installations, including RoUtility session files, and revoke sessions at each provider. Keep native host logs private.
+
+[Remove local settings and revoke access](docs/setup.md#recovery-and-removal).
 
 ## Testing and releases
 

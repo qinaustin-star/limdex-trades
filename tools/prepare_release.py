@@ -63,7 +63,9 @@ def prepare(executable, arch):
         'Before use or redistribution, read and agree to the CPython Windows conditions\n'
         'in THIRD_PARTY_NOTICES.txt for the embedded Microsoft components. Distributors\n'
         'must require the same protections from recipients.\n'
+        'Ages 13+. Ages 13-17 should review setup and terms with a parent or guardian.\n'
         'Check the ZIP hash against the publisher before opening any file.\n'
+        'Keep new installations away from older data and legacy scripts to avoid automatic import.\n'
         f'Extract the entire ZIP into a fresh writable folder, then open {executable}.\n'
         'Startup may contact providers. Use only your own account and leave optional helpers off.\n'
         'For the optional integration, extract this ZIP into ' +
@@ -72,6 +74,9 @@ def prepare(executable, arch):
         'For an upgrade, close the app and back up the entire old folder first.\n'
         'Copy only the required data to a fresh installation. To roll back, restore the entire backup.\n'
         'Keep settings and private logs local. Never share them.\n'
+        'To uninstall, stop tasks, quit the app and remove its extracted folder.\n'
+        'Review optional browser hosts and shared Discord connections separately.\n'
+        'https://github.com/qinaustin-star/limdex-trades/blob/main/docs/setup.md#recovery-and-removal\n'
         'See BUILD.json for the source commit and SHA256SUMS.txt for individual files.\n'
         'No account settings, credentials, saved queues, or other runtime user data are included.\n'
     )

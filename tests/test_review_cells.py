@@ -89,6 +89,28 @@ class ReviewCellTests(unittest.TestCase):
         expect(maximum.locator('[data-loop-item]')).to_have_count(8)
         expect(maximum.locator('[data-stat=value]')).to_have_attribute('aria-label','Value: \u2014')
 
+    def test_enter_edits_and_ctrl_d_opens_a_draft_only_on_the_card(self):
+        self.generate()
+        card = self.page.locator('#reviewList .review-cell').first
+        modal = self.page.locator('#customModal')
+        card.press('Enter')
+        expect(modal).to_be_visible()
+        expect(self.page.locator('#cSubmit')).to_have_text('Save changes')
+        modal.get_by_role('button', name='Cancel', exact=True).click()
+        card.locator('[data-review-name]').press('Control+d')
+        expect(modal).to_be_hidden()
+        card.press('Control+d')
+        expect(modal).to_be_visible()
+        expect(self.page.locator('#cSubmit')).to_have_text('Add trade')
+        self.assertTrue(self.page.locator('#cName').input_value().endswith(' copy'))
+        self.page.locator('#cSubmit').click()
+        expect(self.page.locator('#cError')).to_contain_text('already in Review')
+        self.assertEqual(self.page.evaluate('state.results.length'), 1)
+        self.page.locator('#cRobux').fill('120')
+        self.page.locator('#cSubmit').click()
+        expect(modal).to_be_hidden()
+        expect(self.page.locator('#reviewList .review-cell')).to_have_count(2)
+
     def test_menu_keyboard_edit_focus_and_cancel_preserve_the_original(self):
         self.generate_mixed()
         original=self.page.evaluate('JSON.stringify(state.pricing.resultContributions)')

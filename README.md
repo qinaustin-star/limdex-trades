@@ -6,9 +6,11 @@ Review both sides of a Roblox limiteds trade, exclude one owned copy and prepare
 
 [More offline examples](docs/screenshots.md) · [Architecture](docs/architecture.md) · [Limdex projects](https://github.com/qinaustin-star/limdex)
 
+Limdex is intended for ages 13+. Ages 13–17 should review setup and terms with a parent or guardian. Follow each provider’s rules and use automation only with permission.
+
 ## Verify the source and ZIP
 
-Windows packages are built from source. No direct Windows binary download is offered. With repository access, check the owner and project against `qinaustin-star/limdex-trades`. Start in an empty folder and save the commit ID.
+These instructions build a Windows ZIP from source. Limdex does not distribute Windows binaries on GitHub. Check the owner and project against `qinaustin-star/limdex-trades`. Start in an empty folder and save the commit ID.
 
 ```powershell
 git clone https://github.com/qinaustin-star/limdex-trades.git "Trade Bot Ecosystem"
@@ -35,13 +37,15 @@ Check **Settings → System → About → System type**. Choose **x64** on 64-bi
 
 The ZIP includes Python. Install [WebView2 Evergreen](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) and the Microsoft Visual C++ v14 runtime that matches the **app**, [x64](https://aka.ms/vc14/vc_redist.x64.exe) or [x86](https://aka.ms/vc14/vc_redist.x86.exe).
 
-Use a fresh installation folder away from the source checkout and older settings. Extract the entire ZIP into `Trade Bot Ecosystem\dist`. Keep `UnifiedApp.exe` beside `_internal`. Read `README.txt` and the Windows component terms in `THIRD_PARTY_NOTICES.txt` before use. Back up the old installation with the app closed before updating. Startup can contact providers. Leave account fields empty on first inspection.
+Use a fresh installation folder away from the source checkout and older settings. Extract the entire ZIP into `Trade Bot Ecosystem\dist`. Keep `UnifiedApp.exe` beside `_internal`. Read `README.txt` and agree to the Windows component conditions in `THIRD_PARTY_NOTICES.txt` before use. Distributors must obtain the required agreement for each build before delivery. Back up the old installation with the app closed before updating. Startup can contact providers. Leave account fields empty on first inspection.
 
-Open **Review** to compare proposals. In **Send**, select **Inventory** and exclude any copy you want to keep. **Prepare** looks up matches. **Start send** can send real trades. Check [recipient filters and provider limits](docs/setup.md#optional-recipient-filters) before enabling lookups.
+Open **Review** to compare proposals. Focus a card and press **Enter** to edit or **Ctrl+D** to open an editable copy. Change an item or Robux amount before choosing **Add trade**. In **Send**, select **Inventory** and exclude any copy you want to keep. **Prepare** looks up matches. **Start send** can send real trades. Check [recipient filters and provider limits](docs/setup.md#optional-recipient-filters) before enabling lookups.
+
+[Troubleshoot startup, remove local data or reinstall](docs/setup.md#recovery-and-removal)
 
 ## Windows updates
 
-When a newer signed release is available, select the download arrow to see [what changed](CHANGELOG.md). Choose **Build update**, then **Restart and update** when your work is saved and tasks are stopped. **Settings → Check for updates** checks manually.
+When a newer release with signed update metadata is available, select the download arrow to see [what changed](CHANGELOG.md). Choose **Build update**, then **Restart and update** when your work is saved and tasks are stopped. **Settings → Check for updates** checks manually.
 
 The app builds locally with Git and Python 3.12 on Windows x64. [Update requirements and recovery](docs/setup.md#windows-updates)
 
