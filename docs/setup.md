@@ -3,7 +3,7 @@
 For a packaged Windows installation, follow the [Windows instructions](../README.md#start-on-windows).
 Install missing Microsoft runtimes before opening the executable. Extract the entire ZIP into one folder.
 
-Limdex is intended for ages 13+. Ages 13–17 should review setup and terms with a parent or guardian.
+Limdex is for ages 13+. If you’re 13–17, a parent or legal guardian must review and accept the [Terms of Use](https://limdex.app/docs-terms.html) with you before you use Limdex. They must also accept Roblox’s terms on your behalf for Roblox use. The [service terms](https://github.com/qinaustin-star/limdex/blob/main/site/guides.json) are separate from the MIT license for the source code.
 
 ## Windows updates
 

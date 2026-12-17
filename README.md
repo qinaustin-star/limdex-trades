@@ -6,7 +6,7 @@ Review both sides of a Roblox limiteds trade, exclude one owned copy and prepare
 
 [More offline examples](docs/screenshots.md) · [Architecture](docs/architecture.md) · [Limdex projects](https://github.com/qinaustin-star/limdex)
 
-Limdex is intended for ages 13+. Ages 13–17 should review setup and terms with a parent or guardian. Follow each provider’s rules and use automation only with permission.
+Limdex is for ages 13+. If you’re 13–17, a parent or legal guardian must review and accept the [Terms of Use](https://limdex.app/docs-terms.html) with you before you use Limdex. They must also accept Roblox’s terms on your behalf for Roblox use. The [service terms](https://github.com/qinaustin-star/limdex/blob/main/site/guides.json) are separate from the MIT license for the source code. Follow each provider’s rules and use automation only with permission.
 
 ## Verify the source and ZIP
 
