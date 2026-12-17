@@ -99,8 +99,5 @@ body.loop-copying,body.loop-copying *{cursor:copy!important}
 .trade-item-info dd{margin:0;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
 .trade-item-info-error{margin-top:8px;color:var(--warn);font-size:11px}
 .trade-item-info-error[hidden]{display:none}
-#customModal[data-queue-edit] .slot-art .badge-overlay{display:flex;align-items:flex-start;gap:2px;flex-wrap:wrap}
-#customModal[data-queue-edit] .slot-art .item-badge{width:18px;height:18px;flex:0 0 18px}
-#customModal[data-queue-edit] .slot-art .item-badge img{display:block;width:18px;height:18px;object-fit:contain}
 @media(max-width:600px){#queueSearch{flex:1 1 150px}.queue-paging{flex:1 0 100%;justify-content:flex-end}}
 @media(prefers-reduced-motion:reduce){.queue-chevron{transition:none}}

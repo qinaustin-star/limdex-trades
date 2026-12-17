@@ -77,6 +77,18 @@ console.log(customSlotHTML('1','offer',0));
                               document.documentElement.dataset.theme=theme;
                               show(1); renderCards();
                             }""", theme)
+                            page.evaluate("""() => {
+                              for(const basis of PRICING_BASES)
+                                PricingState.inputsFor(state.pricing,basis).combo_targets_by_item["101"]={2:100};
+                              renderCards();
+                            }""")
+                            card = page.locator('#downCards [data-asset="101"] .cimg')
+                            self.assertEqual(card.locator(".provider-indicators img").count(), 3)
+                            self.assertTrue(card.evaluate("""art => {
+                              const row=art.querySelector(".provider-indicators").getBoundingClientRect();
+                              const badges=art.querySelectorAll(".item-badge img");
+                              return badges.length===4 && [...badges].every(img=>img.getBoundingClientRect().bottom<row.top);
+                            }"""))
                             for view in ("inventory", "custom", "search"):
                                 if view != "inventory":
                                     page.evaluate("""view => {
@@ -136,17 +148,38 @@ console.log(customSlotHTML('1','offer',0));
                             self.assertEqual(page.locator("#cOfferSlots .slot-art .cbadge.hold").count(), 1)
                             self.assertEqual(page.locator("#cReqSlots .slot-art .cbadge.hold").count(), 0)
                             self.assertEqual(page.locator("#cOfferSlots .slot-art .badge-overlay img").count(), 4)
-                            geometry = page.locator("#cOfferSlots .slot-art").evaluate("""art => {
-                              const box=e=>e.getBoundingClientRect(), artBox=box(art);
-                              const badges=[...art.querySelectorAll(".item-badge")].map(box);
-                              const hold=box(art.querySelector(".cbadge.hold"));
-                              return {inside:badges.every(b=>b.left>=artBox.left&&b.top>=artBox.top&&b.right<=artBox.right&&b.bottom<=artBox.bottom),
-                                separate:badges.every(b=>b.right<=hold.left||b.left>=hold.right||b.bottom<=hold.top||b.top>=hold.bottom),
-                                title:art.querySelector(".cbadge.hold").title};
-                            }""")
-                            self.assertTrue(geometry["inside"])
-                            self.assertTrue(geometry["separate"])
-                            self.assertIn("Roblox holds limiteds", geometry["title"])
+                            self.assertIn("Roblox holds limiteds", page.locator(
+                                "#cOfferSlots .cbadge.hold").get_attribute("title"))
+                            page.wait_for_function("""() => [...document.querySelectorAll(
+                                "#customModal .slot-art .item-badge img")].every(i=>i.complete && i.naturalWidth)""")
+                            page.evaluate("""() => document.querySelector("#customModal .modal")
+                                .getAnimations().forEach(a=>a.finish())""")
+                            for slot_width in (width, 320, 561, 900, 901, 960, 1140):
+                                page.set_viewport_size({"width": slot_width, "height": 600})
+                                problems = page.locator("#customModal").evaluate("""modal => {
+                                  const errors=[], box=e=>e.getBoundingClientRect();
+                                  const apart=(a,b)=>a.right+1<=b.left||b.right+1<=a.left||
+                                    a.bottom+1<=b.top||b.bottom+1<=a.top;
+                                  for(const mode of [null,"data-review-edit","data-queue-edit"]){
+                                    if(mode) modal.setAttribute(mode,"1");
+                                    for(const id of ["cOfferSlots","cReqSlots"]){
+                                      const art=document.querySelector("#"+id+" .slot-art"), tile=box(art);
+                                      const badges=[...art.querySelectorAll(".item-badge img")].map(box);
+                                      const hold=art.querySelector(".cbadge.hold");
+                                      if(badges.length!==4) errors.push([mode,id,"missing"]);
+                                      badges.forEach((a,i)=>{
+                                        if(a.width!==18||a.height!==18||a.left<tile.left||a.top<tile.top||
+                                           a.right>tile.right||a.bottom>tile.bottom) errors.push([mode,id,i,"size or clipping",a]);
+                                        if(badges.slice(i+1).some(b=>!apart(a,b))||hold&&!apart(a,box(hold)))
+                                          errors.push([mode,id,i,"overlap"]);
+                                      });
+                                    }
+                                    if(mode) modal.removeAttribute(mode);
+                                  }
+                                  return errors;
+                                }""")
+                                self.assertEqual(problems, [], slot_width)
+                            page.set_viewport_size({"width": width, "height": 1000})
                             page.evaluate("""() => {
                               const c={id:"101",name:"Fixture face",value:1200,rap:1000,
                                 image_url:"/static/item-badges/rare.png",

@@ -138,8 +138,10 @@
     #customModal .slot.empty .pp { opacity:0; transition:opacity .12s; }
     #customModal .slot.empty:hover .pp, #customModal .slot.empty:focus-visible .pp { opacity:1; }
     #customModal .slot-art > img { width:100%; height:100%; object-fit:contain; }
-    #customModal .slot-art .badge-overlay.with-hold { width:calc(100% - 48px); }
-    #customModal .slot-art .badge-overlay.with-hold > .item-badges { width:100%; padding:0; }
+    #customModal .slot-art .badge-overlay { display:flex; align-items:flex-start; flex-wrap:wrap; gap:3px; max-width:calc(100% - 8px); }
+    #customModal .slot-art .badge-overlay.with-hold { max-width:calc(100% - 48px); }
+    #customModal .slot-art .item-badge { flex:0 0 18px; width:18px; height:18px; }
+    #customModal .slot-art .item-badge img { display:block; width:100%; height:100%; object-fit:contain; }
     #customModal .slot-remove {position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.65);color:white;font-size:40px;opacity:0;pointer-events:none}
     #customModal .slot:hover .slot-remove,#customModal .slot:focus-visible .slot-remove{opacity:1}
     #customModal .slot:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -234,6 +236,7 @@ tr.row-excluded td { opacity:.4; }
     .badge-overlay { position:absolute; z-index:3; pointer-events:auto; }
     .badge-overlay.top-left { top:4px; left:4px; }
     .badge-overlay.bottom-left { bottom:4px; left:4px; }
+    #downCards .cimg:has(.provider-indicators) .badge-overlay.bottom-left { bottom:31px; }
     .item-badge { display:inline-flex; flex:0 0 24px; width:24px; height:24px; align-items:center; justify-content:center; box-sizing:border-box; }
     .item-badges .item-badge img { display:block; width:18px; height:18px; object-fit:contain; filter:none; opacity:1; }
     .item-badge-status { display:flex; align-items:center; gap:4px; padding:3px 6px; color:var(--muted); font-size:11px; }
@@ -572,7 +575,6 @@ tr.row-excluded td { opacity:.4; }
     #customModal .picker-badges{display:flex;min-height:20px;align-items:center;gap:2px;margin:2px 0 4px}
     #customModal .picker-badges img{width:16px;height:16px;object-fit:contain;display:block}
     #customModal .invimg .item-badge img{width:16px;height:16px;display:block}
-    #customModal .slot-art .badge-overlay{max-width:calc(100% - 42px)}
     @media(max-width:800px){.history-cap{margin-left:0}.send-footer{position:sticky;bottom:0;background:var(--bg)}}
 
   #settingsOverlay{animation:none;align-items:center;padding:20px 16px;--settings-surface:var(--bg);--settings-group:var(--card);--settings-field:var(--panel);--settings-line:var(--border)}
