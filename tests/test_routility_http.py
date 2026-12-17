@@ -79,6 +79,33 @@ class RoutilityHttpTests(unittest.TestCase):
         self.http.get(URL,session=t)
         self.assertEqual(more[0][0],120)
 
+    def test_successful_response_can_delay_the_other_public_feed(self):
+        s, calls = self.session(headers={"Retry-After": "17"})
+        self.http.get(URL, session=s)
+        other, more = self.session()
+        self.http.get("https://routility.io/api/public/items", session=other)
+        self.assertEqual([calls[0][0], more[0][0]], [0, 17])
+
+    def test_date_on_rejection_respects_age_and_does_not_retry(self):
+        s, calls = self.session((403,), {
+            "Retry-After": "Wed, 18 Nov 2026 00:01:00 GMT",
+            "Date": "Wed, 18 Nov 2026 00:00:00 GMT", "Age": "8"})
+        with self.assertRaises(self.http.RoutilityRequestError):
+            self.http.get(URL, session=s)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(rate.remaining(self.http._SCOPE), 52)
+
+    def test_challenge_stops_and_defers_both_feeds_without_retry(self):
+        for extra, seconds in (({}, 60), ({"Retry-After": "185"}, 185)):
+            s, calls = self.session((403,), {"cf-mitigated": "challenge", **extra})
+            with self.assertRaises(self.http.RoutilityRequestError):
+                self.http.get(URL, session=s)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(rate.remaining(self.http._SCOPE), seconds)
+            other, more = self.session()
+            self.http.get("https://routility.io/api/public/items", session=other)
+            self.assertEqual(more[0][0] - calls[0][0], seconds)
+
     def test_auth_challenge_and_unapproved_urls_never_retry(self):
         for status,h in ((401,{}),(403,{}),(200,{"cf-mitigated":"challenge"})):
             s,calls=self.session((status,),h)

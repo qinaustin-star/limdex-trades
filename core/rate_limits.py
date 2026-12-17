@@ -51,6 +51,16 @@ def backoff(base, attempt):
     return random.uniform(ceiling / 2, ceiling)
 
 
+def retry_after(headers, *, wall_now=None):
+    """Read Retry-After independently of the response status."""
+    h = headers_of(headers)
+    raw = h.get("retry-after")
+    delay = number(raw)
+    if delay is None and (date := _date(raw)) is not None:
+        delay = max(0, date - server_time(h, wall_now))
+    return delay
+
+
 def rate_delay(profile, status, headers, body=None, *, wall_now=None, fallback_delay=2):
     h = headers_of(headers)
     if h.get("cf-mitigated", "").lower() == "challenge":
@@ -60,10 +70,7 @@ def rate_delay(profile, status, headers, body=None, *, wall_now=None, fallback_d
         return None, ""
     origin = server_time(h, wall_now)
     hints = []
-    raw = h.get("retry-after")
-    delay = number(raw)
-    if delay is None and (date := _date(raw)) is not None:
-        delay = max(0, date - origin)
+    delay = retry_after(h, wall_now=origin)
     if delay is not None:
         hints.append(delay)
     if profile == "discord" and isinstance(body, dict):

@@ -70,14 +70,16 @@ def get(url, *, session, params=None, stop_check=lambda: False, attempts=3):
             rate.defer(_SCOPE, rate.backoff(2, attempt))
             continue
         h = rate.headers_of(getattr(response, "headers", {}))
+        delay = rate.retry_after(h)
         if h.get("cf-mitigated", "").lower() == "challenge":
+            rate.defer(_SCOPE, max(60, delay or 0))
             raise RoutilityRequestError("RoUtility requires an access challenge")
         final = urlsplit(response.url)
         if f"{final.scheme}://{final.netloc}{final.path}" != url:
             raise RoutilityRequestError("Unexpected RoUtility response destination")
         status = response.status_code
-        delay, _ = rate.rate_delay("retry_after_only", status, h,
-                                  fallback_delay=rate.backoff(2, attempt))
+        if delay is None and status in (429, 503):
+            delay = rate.backoff(2, attempt)
         if status == 200 and h.get("x-ratelimit-remaining", "").strip() == "0":
             delay = 60 if delay is None else delay
         if delay is not None:
