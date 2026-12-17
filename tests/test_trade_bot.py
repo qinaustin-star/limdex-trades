@@ -87,6 +87,20 @@ class TestTradeBot(_StableTmpTestCase):
         client = FakeClient()
         return TradeBotService(client, CFG, log_fn=lambda m: None), client
 
+    def test_secret_validation_never_generates_codes_or_logs_input(self):
+        # Keep validation in the format-only service check. The old client
+        # diagnostic exposed codes and exception details through its log hook.
+        self.assertFalse(hasattr(RobloxClient, "validate_opt_secret"))
+        with mock.patch("core.roblox_api.pyotp.TOTP") as generator:
+            for value in ("", "FIXTURE", "invalid-test-input"):
+                messages = []
+                cfg = dict(CFG, credentials={"opt_secret": value})
+                svc = TradeBotService(FakeClient(), cfg, log_fn=messages.append)
+                svc._validate_opt_secret()
+                generator.assert_not_called()
+                if value:
+                    self.assertNotIn(value, "\n".join(messages))
+
     def test_pricing_context_is_frozen_separately_from_execution_groups(self):
         svc, _ = self._svc()
         context={"UpA1":{"generation":{"basis":"routility_usd"},

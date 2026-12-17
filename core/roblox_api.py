@@ -167,18 +167,6 @@ class RobloxClient:
             self._log(f"Error fetching user ID: {e}")
         return None
 
-    def validate_opt_secret(self):
-        if not re.match(r'^[A-Z2-7]+=*$', self.opt_secret):
-            self._log("OPT_SECRET invalid: Not a valid base32 string.")
-            return
-        try:
-            totp = pyotp.TOTP(self.opt_secret).now()
-            self._log(f"OPT_SECRET valid: Generated 6-digit TOTP code ({totp}).")
-        except Exception as e:
-            self._log(f"OPT_SECRET invalid: Failed to generate TOTP code: {e}")
-
-    # --------------------------------------------------------------- discord
-
     # ------------------------------------------------------- rolimons reads
 
     def fetch_rolimons_item_details(self):
