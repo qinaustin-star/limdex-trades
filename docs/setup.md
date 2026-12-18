@@ -167,7 +167,7 @@ This diagnostic still writes local files and does not replace OS isolation.
 
 In Upgrade or Downgrade settings, search by name, acronym or ID. You
 can paste several IDs separated by spaces, commas or line breaks. Select
-the ? on an item to remove it, then save your changes.
+the × on an item to remove it, then save your changes.
 
 An **Only include** list takes precedence over **Excluded items** in that
 finder. The separate drop check still applies to included items.
