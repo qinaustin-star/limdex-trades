@@ -223,6 +223,9 @@ class BackendCorrections(unittest.TestCase):
     def test_invalid_settings_are_rejected_without_mutation_or_save(self):
         bad_patches = [
             {"pricing": {"display_value_basis": "other"}},
+            {"finders": {"upgrade": {"blacklisted_ids": [True]}}},
+            {"finders": {"combo": {"whitelisted_ids": [2**53]}}},
+            {"finders": {"combo": []}},
             *({"pricing": {"robux_conversion": {"usd_per_1000": rate}}}
               for rate in ("NaN", "Infinity", "0", "-1", True)),
             {"pricing": {"robux_conversion": {"enabled": "false"}}},
@@ -250,6 +253,16 @@ class BackendCorrections(unittest.TestCase):
                 self.assertEqual(response.status_code, 400)
                 self.assertEqual(self.cfg, before)
                 self.assertEqual(self.read_config(), before)
+
+    def test_finder_lists_round_trip_and_normalize_legacy_ids(self):
+        for mode in ("combo", "upgrade"):
+            edits = {"blacklisted_ids": ["101", 101, 202], "whitelisted_ids": ["158380697314856"]}
+            patch = {"finders": {mode: edits}}
+            self.assertEqual(self.app.post("/api/config", json=patch).status_code, 200)
+            for cfg in (self.read_config(), config._upgrade_loaded(patch)):
+                saved = cfg["finders"][mode]
+                self.assertEqual(saved["blacklisted_ids"], [101, 202])
+                self.assertEqual(saved["whitelisted_ids"], [158380697314856])
 
     def test_valid_detector_edits_are_numeric_and_preserve_other_ranges(self):
         response = self.app.post("/api/config", json={

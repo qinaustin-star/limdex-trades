@@ -537,6 +537,13 @@ def _validate_settings_patch(body):
                     "drop_detection", "routility_drop_detection", "pricing"):
         if section in body and not isinstance(body[section], dict):
             raise ValueError(f"{section} must be an object")
+    for mode in ("upgrade", "combo"):
+        finder = body.get("finders", {}).get(mode, {})
+        if not isinstance(finder, dict):
+            raise ValueError("finder settings must be an object")
+        for key in ("blacklisted_ids", "whitelisted_ids"):
+            if key in finder:
+                finder[key] = core_config.drop_exclusion_ids(finder[key], strict=True)
     filters = body.get("filters", {})
     if "exclude_top_value_count" in filters and not valid_count(filters["exclude_top_value_count"]):
         raise ValueError("Choose a supported recipient exclusion count")
@@ -1066,7 +1073,9 @@ def create_app(*, warm_context=False):
               (ctx["cfg"].get("routility_drop_detection") or {}) if basis == "routility_value" else
               (ctx["cfg"].get("drop_detection") or cfg_combo.get("drop_detection") or {}))
         dd_args = {"items": pool, "dd_config": dd,
-                   "already_blacklisted": set(cfg_combo.get("blacklisted_ids") or []),
+                   # Only include takes precedence over exclusions in combo_finder.
+                   "already_blacklisted": (set(cfg_combo.get("blacklisted_ids") or [])
+                                           - set(cfg_combo.get("whitelisted_ids") or [])),
                    "status": generation["drop_detection"]}
         if basis == "routility_value":
             dd_args["assigned_values_available"] = drop_detection.has_routility_values(
@@ -1224,9 +1233,15 @@ def create_app(*, warm_context=False):
             return pool, catalog
         pool = _catalog_pool()
         try:
-            return pool, _routility_service().catalog()
+            catalog = _routility_service().catalog()
         except RoutilityUnavailable:
             return pool, {}
+        if request.args.get("exclusions") == "finders":
+            # Finder lists apply across pricing modes. Include source-only items.
+            for key, item in catalog["items"].items():
+                if int(key) not in pool:
+                    pool[int(key)] = {**item, "is_bundle": item.get("bundleId") == key}
+        return pool, catalog
 
     def _catalog_row(pool, images, item_id, item_badges=None, routility_items=None):
         info = pool.get(item_id) or {}
@@ -1279,6 +1294,25 @@ def create_app(*, warm_context=False):
                 ccid_gate._save_images_cache(images)
             except Exception:
                 pass
+
+    @app.get("/api/catalog/picker")
+    def catalog_picker():
+        """One local search index per provider. Never wait for thumbnail downloads."""
+        try:
+            pool, catalog = _picker_catalog()
+        except Exception:
+            return jsonify({"error": "Catalog unavailable"}), 502
+        images = ccid_gate._load_images_cache()
+        now = time.time()
+        items = catalog.get("items", {})
+        rows = []
+        for item_id in pool:
+            row = _catalog_row(pool, images, item_id, routility_items=items)
+            entry = {key: row[key] for key in ("id", "name", "acronym", "search_aliases")}
+            if row["image_url"] and ccid_gate.images_fresh(images.get(str(item_id)), now):
+                entry["image_url"] = row["image_url"]
+            rows.append(entry)
+        return jsonify({"rows": rows})
 
     @app.get("/api/catalog/search")
     def catalog_search():

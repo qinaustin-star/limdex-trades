@@ -1,4 +1,4 @@
-/* Align both providers' controls with the Settings field column. */
+/* Shared by drop detection and both finder settings. */
 #settingsOverlay .drop-group{--label-width:150px}
 #settingsOverlay .drop-group .setrow{margin-top:7px}
 #settingsOverlay .drop-group .setrow>label{min-width:var(--label-width)}
@@ -9,17 +9,19 @@
 .drop-picker{min-width:0;flex:1}
 #settingsOverlay .drop-picker input{width:100%;box-sizing:border-box;font-family:inherit}
 .drop-matches,.drop-selected{max-height:160px;overflow:auto;overscroll-behavior:contain}
-.drop-matches{background:var(--settings-field);border:1px solid var(--settings-line);border-radius:8px;margin-top:5px;padding:4px}
+.drop-matches{position:fixed;z-index:5;box-sizing:border-box;background:var(--settings-field);border:1px solid var(--settings-line);border-radius:8px;padding:4px;box-shadow:0 6px 18px rgba(0,0,0,.2)}
 .drop-matches:not(:has(button)){color:var(--muted);padding:10px 12px}
 .drop-selected{display:flex;flex-wrap:wrap;gap:6px;padding:2px;margin:4px -2px -2px}
 .drop-selected:empty{display:none}
 .drop-picker button{display:flex;align-items:center;gap:7px;font:inherit;cursor:pointer;color:var(--text);min-width:0;max-width:100%;text-align:left}
 .drop-picker button span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.drop-picker button[data-item]:not(:has(img))::before{content:"";flex:none;width:24px;height:24px}
 .drop-picker button img{flex:none;width:24px;height:24px;object-fit:contain}
 .drop-picker .control-icon{color:var(--muted);margin-left:auto}
-.drop-picker .drop-chip{height:34px;background:var(--settings-field);padding:4px 8px 4px 6px;border-radius:7px}
+.drop-picker .drop-more{height:34px;flex:none;padding:4px 8px;color:var(--muted);white-space:nowrap}
+.drop-picker .drop-chip{height:34px;max-width:min(196px,100%);background:var(--settings-field);padding:4px 8px 4px 6px;border-radius:7px}
 .drop-chip:hover .control-icon{color:var(--fail)}
-.drop-picker .drop-match{width:100%;border:0;padding:6px 8px;background:transparent;border-radius:5px}
+.drop-picker .drop-match{width:100%;height:36px;border:0;padding:6px 8px;background:transparent;border-radius:5px}
 .drop-match:hover,.drop-match:focus-visible{background:var(--card-hover)}
 .drop-match:hover .control-icon,.drop-match:focus-visible .control-icon{color:var(--accent)}
 #settingsOverlay .drop-group .rngrow input{min-width:0;width:100%;box-sizing:border-box}
@@ -32,6 +34,8 @@
   #settingsOverlay .drop-group{--label-width:105px}
   #settingsOverlay .drop-picker{width:100%}
   #settingsOverlay .drop-field{flex-direction:column;gap:5px}
+  #settingsOverlay .drop-group .setrow>.row input{width:100%}
+  #settingsOverlay .drop-group .setrow>.row{flex:1}
   #settingsOverlay .drop-field>label{padding-top:0}
   #settingsOverlay .drop-group .rngrow,.drop-head{grid-template-columns:minmax(0,1fr) 64px 34px;gap:5px}
   .drop-ranges,.drop-add{margin-left:0}

@@ -163,6 +163,15 @@ settings. Run `.\UnifiedApp.exe --offline-check`. This skips provider warmup and
 restricts the app's network calls to loopback. Use only blank settings.
 This diagnostic still writes local files and does not replace OS isolation.
 
+## Finder lists
+
+In Upgrade or Downgrade settings, search by name, acronym or ID. You
+can paste several IDs separated by spaces, commas or line breaks. Select
+the ? on an item to remove it, then save your changes.
+
+An **Only include** list takes precedence over **Excluded items** in that
+finder. The separate drop check still applies to included items.
+
 ## Drop-detection tiers
 
 Rolimon's and RoUtility use the same 41 fixed levels from 3,000 through

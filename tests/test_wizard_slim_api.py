@@ -123,6 +123,14 @@ class TestPricingCatalogRoutes(unittest.TestCase):
         with mock.patch.object(srv, "_build_context", return_value=ctx), \
                 mock.patch.object(srv.ccid_gate, "_load_images_cache", return_value={}), \
                 mock.patch.object(srv, "_routility_service", return_value=service):
+            index = self.client.get("/api/catalog/picker?exclusions=routility").get_json()["rows"]
+            self.assertEqual(len(index), 21)
+            self.assertEqual(index[-1]["id"], int(face))
+            self.assertEqual(index[-1]["acronym"], "SSHF")
+            self.assertNotIn("image_url", index[-1])
+            merged = self.client.get("/api/catalog/picker?exclusions=finders").get_json()["rows"]
+            self.assertEqual(index, merged)
+            client.fetch_thumbnails.assert_not_called()
             response = self.client.get("/api/catalog/search?exclusions=routility&q=face&limit=1&skip=" + skip)
             row, = response.get_json()["rows"]
             self.assertEqual(row["id"], int(face))
@@ -520,7 +528,7 @@ class TestComboMarketPool(unittest.TestCase):
         for basis, section in (("rolimons_value", "drop_detection"),
                                ("routility_value", "routility_drop_detection")):
             for exceptions in ([], ["103"]):
-                ctx = _stub_ctx(details)
+                ctx = _stub_ctx(details, {"blacklisted_ids": [103], "whitelisted_ids": [102, 103]})
                 ctx["cfg"][section] = {"enabled": True, "drop_whitelist": exceptions,
                                       "price_ranges": {"0-100000": 200}}
                 with self.subTest(basis=basis, exceptions=exceptions), tempfile.TemporaryDirectory() as data, \

@@ -490,7 +490,9 @@ class TestGenerationMetadata(StableTmpTestCase):
                 with self.subTest(basis=basis, exceptions=exceptions):
                     client = self.FakeClient(details, [])
                     with mock.patch.object(dd_mod, "fetch_best_prices", return_value=prices):
-                        uf.generate_upgrades(client, self._enabled_dd_cfg(drop_whitelist=exceptions),
+                        cfg = self._enabled_dd_cfg(drop_whitelist=exceptions)
+                        cfg.update(blacklisted_ids=[2], whitelisted_ids=[2])
+                        uf.generate_upgrades(client, cfg,
                                              7, basis=basis, pricing_snapshot={"basis": basis, "prices": values},
                                              routility_items={i: {"value": v} for i, v in values.items()})
                     self.assertEqual("Beta" in client.last_gen_drops, not exceptions)

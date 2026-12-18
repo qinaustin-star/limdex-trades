@@ -296,7 +296,7 @@ def drop_exclusion_ids(ids, *, strict=False):
     """Normalize item IDs from old profiles and current settings edits."""
     if not isinstance(ids, list):
         if strict:
-            raise ValueError("Drop exclusions must be a list of item IDs")
+            raise ValueError("Expected a list of item IDs")
         return []
     normalized = {}
     for value in ids:
@@ -309,7 +309,7 @@ def drop_exclusion_ids(ids, *, strict=False):
         # The embedded browser must round-trip these IDs as exact integers.
         if not 0 < item_id <= 2**53 - 1:
             if strict:
-                raise ValueError("Invalid drop exclusion item ID")
+                raise ValueError("Invalid item ID")
             continue
         normalized[item_id] = None
     return list(normalized)
@@ -330,6 +330,12 @@ def _upgrade_loaded(cfg):
         base = json.loads(json.dumps(_DEFAULTS))
         base["drop_detection"] = _deep_merge(_DEFAULTS["drop_detection"], legacy)
     upgraded = _deep_merge(base, cfg)
+    upgraded["finders"] = dict(upgraded["finders"])
+    for mode in ("upgrade", "combo"):
+        finder = dict(upgraded["finders"][mode])
+        for key in ("blacklisted_ids", "whitelisted_ids"):
+            finder[key] = drop_exclusion_ids(finder.get(key))
+        upgraded["finders"][mode] = finder
     # Range maps are user-owned collections, not defaults to resurrect on reload.
     for section in ("drop_detection", "routility_drop_detection"):
         saved = cfg.get(section, {})

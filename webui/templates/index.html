@@ -3341,8 +3341,8 @@ const SET_LABELS = {
   "pricing.display_value_basis":"Displayed Value Source",
   "pricing.robux_conversion.enabled":"Convert Robux to USD",
   "pricing.robux_conversion.usd_per_1000":"USD per 1,000 Robux",
-  "finders.combo.blacklisted_ids":"Blacklisted Item IDs",
-  "finders.combo.whitelisted_ids":"Whitelisted Downgrades",
+  "finders.combo.blacklisted_ids":"Excluded items",
+  "finders.combo.whitelisted_ids":"Only include",
   "finders.combo.max_item_value":"Max Item Value",
   "finders.combo.exclude_bundles":"Exclude Bundles",
   "finders.combo.include_unassigned_demand":"Include RAP Items",
@@ -3350,8 +3350,8 @@ const SET_LABELS = {
   "finders.upgrade.upgrade_targets":"Upgrade Targets (% Windows)",
   "finders.upgrade.upgrade_targets.3_items":"3 Item OP Range",
   "finders.upgrade.upgrade_targets.4_items":"4 Item OP Range",
-  "finders.upgrade.blacklisted_ids":"Blacklisted Item IDs",
-  "finders.upgrade.whitelisted_ids":"Whitelisted Upgrades",
+  "finders.upgrade.blacklisted_ids":"Excluded items",
+  "finders.upgrade.whitelisted_ids":"Only include",
   "finders.upgrade.include_unassigned_demand":"Include RAP Items",
   "finders.upgrade.exclude_bundles":"Exclude Bundles",
   "finders.upgrade.max_target_value":"Max Target Value",
@@ -3406,10 +3406,7 @@ function openSettings(section){
         return editor(p, setGet(p));
       }).join("")).join("")}</details>`
     ).join("");
-    for(const host of $("settingsBody").querySelectorAll(".drop-picker")){
-      host.closest("details").classList.add("drop-group");
-      DropExclusions.mount(host, setGet(host.dataset.path) || []);
-    }
+    SettingsItemPicker.mountAll($("settingsBody"), setGet);
     const discord = $("settingsBody").querySelector('[data-path="discord.bot_token"]');
     window.DiscordNotifications?.mount(discord?.closest("details"));
     const sender = $("settingsBody").querySelector('[data-path="filters.last_online_max_days"]').closest("details");
@@ -3429,7 +3426,7 @@ function openSettings(section){
   }).catch(()=>{ toast("Could not load settings - config unreadable."); });
 }
 function closeSettings(){
-  for(const host of $("settingsBody").querySelectorAll(".drop-picker")) host.dispose();
+  SettingsItemPicker.close();
   window.DiscordNotifications?.close(); $("settingsOverlay").classList.remove("open");$("settingsBody").innerHTML="";state.settingsCfg=null;state.settingsReturnFocus?.focus(); }
 // Every overlay dismisses the same way: Escape, backdrop click, or its own
 // close control. warnModal needs a real answer, so Escape means cancel there.
@@ -3481,13 +3478,13 @@ function editor(path, val){
   const dp = esc(String(path));
   if(typeof val === "boolean")
     return `<div class="setrow"><label for="${fid}">${label}</label><input type="checkbox" id="${fid}" data-path="${dp}" data-kind="bool" ${val?"checked":""}></div>`;
-  if(path.endsWith(".drop_whitelist"))
+  if(path.endsWith(".drop_whitelist") || /^finders\.(combo|upgrade)\.(blacklisted|whitelisted)_ids$/.test(path))
     return `<div class="setrow drop-field"><label for="${fid}">${label}</label>
-      <div class="drop-picker" data-path="${dp}" data-kind="exclusions">
+      <div class="drop-picker" data-path="${dp}" data-kind="items">
         <input type="text" id="${fid}" placeholder="Search catalog" autocomplete="off" maxlength="100"
-          aria-label="Search for items to exclude from drop detection" aria-controls="${fid}_results">
+          aria-label="Search catalog for ${label}" aria-controls="${fid}_results">
         <div class="drop-matches" role="group" aria-label="Search results" id="${fid}_results" hidden></div>
-        <div class="drop-selected" aria-label="Excluded items" role="group" aria-live="polite"></div>
+        <div class="drop-selected" aria-label="Selected items" role="group" aria-live="polite"></div>
       </div></div>`;
   if(Array.isArray(val))
     return `<div class="setrow"><label for="${fid}">${label}</label><textarea rows="3" id="${fid}" data-path="${dp}" data-kind="array" placeholder="one per line">${esc(val.join("\n"))}</textarea></div>`;
@@ -3544,7 +3541,7 @@ async function saveSettings(){
     if(!el.dataset.path) return;
     let v;
     if(el.dataset.kind==="bool") v = el.checked;
-    else if(el.dataset.kind==="exclusions") v = el.selectedIds();
+    else if(el.dataset.kind==="items") v = el.selectedIds();
     else if(el.dataset.kind==="array") v = el.value.split("\n").map(s=>s.trim()).filter(Boolean).map(s=>/^-?\d+$/.test(s)?Number(s):s);
     else {
       const raw = el.value.trim();

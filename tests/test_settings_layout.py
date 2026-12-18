@@ -40,7 +40,7 @@ class SettingsLayoutTest(unittest.TestCase):
                     "Only Upgrade To These Item IDs", "Start Delay (Minutes, or Auto)",
                     "Delay Between Trade Types (s)", "Delay Between Users (s)"):
             self.assertNotIn(old,template)
-        for new in ("Whitelisted Downgrades", "Max Item Value", "Whitelisted Upgrades",
+        for new in ("Excluded items", "Max Item Value", "Only include",
                     "Start Delay (Minutes/Auto)", "Trade Types Delay (s)", "User Delay (s)"):
             self.assertIn(new,template)
         self.assertIn("toggleSettingsSecret",template)

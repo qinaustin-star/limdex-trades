@@ -243,7 +243,9 @@ class _Finder:
         filtered = apply_drop_detection(
             items=self.rolimons_items,
             dd_config=dd_config,
-            already_blacklisted=self.blacklisted_ids,
+            # An explicitly included target is eligible even if also excluded.
+            # Only the separate detector exceptions should bypass its drop check.
+            already_blacklisted=self.blacklisted_ids - self.whitelisted_ids,
             status=status,
             assigned_values_available=assigned_values_available,
         )
