@@ -291,7 +291,7 @@ class WizardJsTest(unittest.TestCase):
 class WizardUxStaticTest(unittest.TestCase):
     def setUp(self):
         self.t = _read(TEMPLATE)
-        self.css = self.t[self.t.index("<style>") + len("<style>"):self.t.index("</style>")]
+        self.css = "\n".join(re.findall(r"<style\b[^>]*>(.*?)</style>", self.t, re.S))
 
     def test_downgrade_target_actions_have_no_repeated_instructions(self):
         cards = _fn(_script(), "renderCards")

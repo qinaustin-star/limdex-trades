@@ -59,7 +59,7 @@ class ItemBadgeBrowserTests(unittest.TestCase):
 
         template = (ROOT / "webui/templates/index.html").read_text(encoding="utf-8")
         css = (ROOT / "webui/static/palette.css").read_text(encoding="utf-8")
-        css += re.search(r"<style>(.*?)</style>", template, re.S).group(1)
+        css += "\n" + "\n".join(re.findall(r"<style\b[^>]*>(.*?)</style>", template, re.S))
         renderer = (ROOT / "webui/static/item-badges.js").read_text(encoding="utf-8")
 
         def image(name):
