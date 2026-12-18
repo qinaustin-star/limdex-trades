@@ -1214,6 +1214,20 @@ def create_app(*, warm_context=False):
         return upgrade_finder.build_rolimons_pool(values, exclude_bundles=False,
                                                  bundle_ids=getattr(client, 'bundle_ids', set()))
 
+    def _picker_catalog():
+        # A newly migrated face may be available to RoUtility generation
+        # before it appears in the Rolimon's catalog. Match its canonical ID.
+        if request.args.get("exclusions") == "routility":
+            catalog = _routility_service().catalog()
+            pool = {int(key): {**item, "is_bundle": item.get("bundleId") == key}
+                    for key, item in catalog["items"].items()}
+            return pool, catalog
+        pool = _catalog_pool()
+        try:
+            return pool, _routility_service().catalog()
+        except RoutilityUnavailable:
+            return pool, {}
+
     def _catalog_row(pool, images, item_id, item_badges=None, routility_items=None):
         info = pool.get(item_id) or {}
         routility = (routility_items or {}).get(str(item_id), {})
@@ -1249,7 +1263,8 @@ def create_app(*, warm_context=False):
             return
         try:
             client = _build_context()["client"]
-            got = client.fetch_thumbnails(missing, bundle_ids=getattr(client, 'bundle_ids', set())) or {}
+            bundles = {row["id"] for row in rows if row.get("is_bundle")}
+            got = client.fetch_thumbnails(missing, bundle_ids=bundles) or {}
         except Exception:
             return
         added = False
@@ -1273,19 +1288,17 @@ def create_app(*, warm_context=False):
         except (TypeError, ValueError):
             limit = 21
         try:
-            pool = _catalog_pool()
+            pool, routility_catalog = _picker_catalog()
         except Exception as e:
             return jsonify({"error": f"catalog unavailable ({e})"}), 502
         images = ccid_gate._load_images_cache()
-        ctx = _build_context()
-        try:
-            routility_catalog = _routility_service().catalog()
-        except RoutilityUnavailable:
-            routility_catalog = {}
         routility_items = routility_catalog.get("items", {})
-        badge_snapshot = _item_badge_snapshot(ctx, catalog=routility_catalog)
+        badge_snapshot = _item_badge_snapshot(_build_context(), catalog=routility_catalog)
         ranked = [[], [], [], []]
+        excluded = set(request.args.get("skip", "").split(","))
         for item_id, info in pool.items():
+            if str(item_id) in excluded:
+                continue
             row = _catalog_row(pool, images, item_id, badge_snapshot["items"], routility_items)
             acronyms = [row["acronym"].strip().casefold(), *row["search_aliases"]]
             if not q:
@@ -1309,17 +1322,12 @@ def create_app(*, warm_context=False):
     def catalog_lookup():
         body = request.get_json(silent=True) or {}
         try:
-            pool = _catalog_pool()
+            pool, routility_catalog = _picker_catalog()
         except Exception as e:
             return jsonify({"error": f"catalog unavailable ({e})"}), 502
         images = ccid_gate._load_images_cache()
-        ctx = _build_context()
-        try:
-            routility_catalog = _routility_service().catalog()
-        except RoutilityUnavailable:
-            routility_catalog = {}
         routility_items = routility_catalog.get("items", {})
-        badge_snapshot = _item_badge_snapshot(ctx, catalog=routility_catalog)
+        badge_snapshot = _item_badge_snapshot(_build_context(), catalog=routility_catalog)
         rows = []
         seen = set()
         for raw in body.get("ids") or []:

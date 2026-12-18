@@ -110,6 +110,28 @@ class TestPricingCatalogRoutes(unittest.TestCase):
         self.assertTrue(data["routility_available"])
         service.catalog.assert_called_once_with()
 
+    def test_exclusions_find_provider_only_bundle_and_skip_selected_before_limit(self):
+        ctx = _stub_ctx({})
+        client = ctx["client"]
+        client.fetch_thumbnails = mock.Mock(return_value={})
+        face = "158380697314856"
+        items = {str(i): {"name": "Face", "id": str(i)} for i in range(1, 21)}
+        items[face] = {"id": face, "bundleId": face, "name": "Happy Face", "acr": "SSHF"}
+        service = mock.Mock()
+        service.catalog.return_value = {"items": items, "fetched_at": 10, "stale": False}
+        skip = ",".join(str(i) for i in range(1, 21))
+        with mock.patch.object(srv, "_build_context", return_value=ctx), \
+                mock.patch.object(srv.ccid_gate, "_load_images_cache", return_value={}), \
+                mock.patch.object(srv, "_routility_service", return_value=service):
+            response = self.client.get("/api/catalog/search?exclusions=routility&q=face&limit=1&skip=" + skip)
+            row, = response.get_json()["rows"]
+            self.assertEqual(row["id"], int(face))
+            self.assertTrue(row["is_bundle"])
+            client.fetch_thumbnails.assert_called_once_with([int(face)], bundle_ids={int(face)})
+            lookup = self.client.post("/api/catalog/lookup?exclusions=routility", json={"ids": [face]})
+            self.assertEqual(lookup.get_json()["rows"], [row])
+            self.assertEqual(self.client.get("/api/catalog/search?q=face").get_json()["rows"], [])
+
     def test_catalog_search_and_lookup_decorate_rows_without_per_item_fetches(self):
         details = {"1": ["A", "", 1, 2, 2, 2, 1, 1, 0]}
         ctx = _stub_ctx(details)

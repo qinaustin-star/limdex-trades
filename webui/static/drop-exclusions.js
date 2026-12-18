@@ -6,6 +6,7 @@ window.DropExclusions = (() => {
     const list = host.querySelector(".drop-selected");
     const details = host.closest("details");
     const selected = new Set(initial.map(String));
+    const source = host.dataset.path === "routility_drop_detection.drop_whitelist" ? "routility" : "rolimons";
     const items = new Map();
     let timer, request, lookup;
     host.selectedIds = () => Array.from(selected, Number);
@@ -63,7 +64,8 @@ window.DropExclusions = (() => {
       matches.textContent = "Searching…";
       matches.hidden = false;
       try {
-        const response = await fetch("/api/catalog/search?q="+encodeURIComponent(query)+"&limit=20", {signal});
+        const params = new URLSearchParams({q:query, limit:20, exclusions:source, skip:[...selected].join(",")});
+        const response = await fetch("/api/catalog/search?" + params, {signal});
         if (!response.ok) throw new Error();
         const data = await response.json();
         if (!host.isConnected || signal.aborted) return;
@@ -118,7 +120,7 @@ window.DropExclusions = (() => {
       if (!ids.length) return;
       const {signal} = lookup = new AbortController();
       try {
-        const response = await fetch("/api/catalog/lookup", {method:"POST", signal,
+        const response = await fetch("/api/catalog/lookup?exclusions=" + source, {method:"POST", signal,
           headers:{"Content-Type":"application/json"}, body:JSON.stringify({ids})});
         if (!response.ok) return;
         const data = await response.json();

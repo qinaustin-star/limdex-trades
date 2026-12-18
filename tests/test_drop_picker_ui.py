@@ -32,7 +32,7 @@ class DropPickerTests(unittest.TestCase):
         p = self.page
         p.route("**/api/config?full=1", lambda r:r.fulfill(json=self.cfg))
         p.route("**/api/config", save)
-        p.route("**/api/catalog/lookup", lambda r:r.fulfill(json={"rows": self.rows[:2]}))
+        p.route("**/api/catalog/lookup?*", lambda r:r.fulfill(json={"rows": self.rows[:2]}))
         p.route("**/api/catalog/search?*", lambda r:r.fulfill(json={"rows": self.rows}))
         self.open()
 
@@ -85,7 +85,7 @@ class DropPickerTests(unittest.TestCase):
 
     def test_lookup_failure_retains_saved_id(self):
         p = self.page
-        p.route("**/api/catalog/lookup", lambda r:r.fulfill(status=502,json={}))
+        p.route("**/api/catalog/lookup?*", lambda r:r.fulfill(status=502,json={}))
         p.route("**/api/catalog/search?*", lambda r:r.fulfill(status=502,json={}))
         self.second.locator("summary").click()
         self.second.locator(".drop-picker input").fill("missing")
