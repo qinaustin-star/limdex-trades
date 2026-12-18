@@ -6,7 +6,7 @@
 .startup-spinner{width:20px;height:20px;box-sizing:border-box;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:startup-spin .85s linear infinite}
 @keyframes startup-spin{to{transform:rotate(360deg)}}
 .modal-back.open.startup-back{align-items:safe center;background:var(--bg);animation:none}
-.startup-back .startup-dialog{width:min(360px,100%);box-sizing:border-box;padding:24px;outline:none;box-shadow:none}
+.modal-back.open.startup-back .startup-dialog{width:min(360px,100%);box-sizing:border-box;padding:24px;outline:none;box-shadow:none;background:var(--panel);animation:none}
 .startup-dialog h2{font-size:16px;margin:0 0 16px;font-weight:600}
 .startup-summary{list-style:none;margin:0;padding:0;background:var(--panel2);border:1px solid var(--border);border-radius:8px;overflow:hidden}
 .startup-summary li{padding:8px 12px;line-height:1.5}

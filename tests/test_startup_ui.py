@@ -196,3 +196,21 @@ class StartupUITests(unittest.TestCase):
                 for _ in range(3):
                     prompt=Image.open(BytesIO(self.page.screenshot())).convert('RGB').getpixel((10,300))
                     self.assertEqual(prompt,loading)
+
+    def test_restore_dialog_and_list_use_the_same_surfaces_as_market(self):
+        self.open()
+        dialog=self.page.get_by_role('dialog',name='Restore workspace?')
+        for theme in ('dark','light'):
+            with self.subTest(theme=theme):
+                self.page.evaluate("theme=>document.documentElement.dataset.theme=theme",theme)
+                surfaces=dialog.evaluate("""el=>({
+                    dialog:getComputedStyle(el).backgroundColor,
+                    list:getComputedStyle(el.querySelector('.startup-summary')).backgroundColor,
+                    panel:getComputedStyle(document.documentElement).getPropertyValue('--panel').trim(),
+                    card:getComputedStyle(document.documentElement).getPropertyValue('--card').trim(),
+                    animation:getComputedStyle(el).animationName
+                })""")
+                expected={'dark':('rgb(36, 36, 38)','rgb(42, 42, 45)'),
+                          'light':('rgb(255, 255, 255)','rgb(255, 255, 255)')}[theme]
+                self.assertEqual((surfaces['dialog'],surfaces['list']),expected)
+                self.assertEqual(surfaces['animation'],'none')
