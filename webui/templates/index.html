@@ -667,8 +667,6 @@ tr.row-excluded td { opacity:.4; }
 
   #settingsOverlay .rngrow .btn{flex:0 0 34px;width:34px;min-width:34px;height:34px;padding:0;font-size:20px}
   #settingsOverlay .rngrow{display:grid;grid-template-columns:minmax(0,1fr) 90px 34px;gap:8px}
-  #settingsOverlay .rngrow label{display:flex;align-items:center;gap:8px;min-width:0}
-  #settingsOverlay .rngrow label input[data-kind="range"]{flex:1;min-width:0;width:100%}
   #settingsOverlay .rngrow input.rbuf{width:100%;min-width:0;box-sizing:border-box}
   :is(#downCards,#sendStrip){grid-template-columns:repeat(auto-fill,minmax(min(100%,168px),1fr));gap:12px}
   #sendStrip{height:auto;grid-auto-rows:max-content;align-content:start}
@@ -677,6 +675,7 @@ tr.row-excluded td { opacity:.4; }
 
 </style>
 <link rel="stylesheet" href="{{ url_for('static', filename='buttons.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='drop-exclusions.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='scrollbars.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='queue-cards.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='review-cells.css') }}">
@@ -996,6 +995,7 @@ tr.row-excluded td { opacity:.4; }
 <script src="{{ url_for('static', filename='stable-dom.js') }}"></script>
 <script src="{{ url_for('static', filename='pricing-state.js') }}"></script>
 <script src="{{ url_for('static', filename='settings-layout.js') }}"></script>
+<script src="{{ url_for('static', filename='drop-exclusions.js') }}"></script>
 <script src="{{ url_for('static', filename='recipient-metrics.js') }}"></script>
 <script src="{{ url_for('static', filename='item-badges.js') }}"></script>
 <script src="{{ url_for('static', filename='item-market.js') }}"></script>
@@ -3315,8 +3315,8 @@ async function clearUpgrades(){
 const SET_GROUPS = [
   ["Credentials", ["app.user_id","credentials.roblox_cookie","credentials.opt_secret","credentials.roblox_cloud_api_key","rolimons.roli_data","rolimons.roli_verification"]],
   ["Discord", ["discord.bot_token", "discord.channel_id"]],
-  ["Rolimons Drop Detection", ["drop_detection.enabled","drop_detection.drop_whitelist","drop_detection.max_value_threshold","drop_detection.price_ranges"]],
-  ["RoUtility Drop Detection", ["routility_drop_detection.enabled","routility_drop_detection.drop_whitelist","routility_drop_detection.max_value_threshold","routility_drop_detection.price_ranges"]],
+  ["Rolimons Drop Detection", ["drop_detection.enabled","drop_detection.max_value_threshold","drop_detection.drop_whitelist","drop_detection.price_ranges"]],
+  ["RoUtility Drop Detection", ["routility_drop_detection.enabled","routility_drop_detection.max_value_threshold","routility_drop_detection.drop_whitelist","routility_drop_detection.price_ranges"]],
   ["Pricing", ["pricing.robux_conversion.enabled","pricing.robux_conversion.usd_per_1000","pricing.basis_inputs.routility_usd.usd_options"]],
   ["Downgrade", ["finders.combo.blacklisted_ids","finders.combo.whitelisted_ids","finders.combo.max_item_value","finders.combo.exclude_bundles","finders.combo.include_unassigned_demand"]],
   ["Upgrade", ["finders.upgrade.robux_tolerance_pct","finders.upgrade.upgrade_targets","finders.upgrade.blacklisted_ids","finders.upgrade.whitelisted_ids","finders.upgrade.include_unassigned_demand","finders.upgrade.exclude_bundles","finders.upgrade.max_target_value","finders.upgrade.prioritize_rap_over_demand","finders.upgrade.max_item_percentage"]],
@@ -3331,11 +3331,11 @@ const SET_LABELS = {
   "rolimons.roli_verification":"Rolimons _RoliVerification",
   "discord.bot_token":"Bot token","discord.channel_id":"Channel ID",
   "drop_detection.enabled":"Enabled",
-  "drop_detection.drop_whitelist":"Allowed IDs",
+  "drop_detection.drop_whitelist":"Exclusions",
   "drop_detection.max_value_threshold":"Max Item Value",
   "drop_detection.price_ranges":"Value range tolerance",
   "routility_drop_detection.enabled":"Enabled",
-  "routility_drop_detection.drop_whitelist":"Allowed IDs",
+  "routility_drop_detection.drop_whitelist":"Exclusions",
   "routility_drop_detection.max_value_threshold":"Max Item Value",
   "routility_drop_detection.price_ranges":"Value range tolerance",
   "pricing.display_value_basis":"Displayed Value Source",
@@ -3378,9 +3378,9 @@ function addRangeRow(owner="drop_detection"){
   host.insertAdjacentHTML("beforeend", rangeRow("", "", owner));
 }
 function rangeRow(range, buf, owner="drop_detection"){
-  return `<div class="setrow rngrow" data-owner="${owner}"><label>Buffer for <input type="text" data-kind="range" value="${esc(range)}"></label>
-    <input class="rbuf" type="text" data-kind="buffer" aria-label="Drop detection buffer" placeholder="buffer" value="${esc(buf)}">
-    <button class="btn btn-danger" aria-label="Remove drop detection range" onclick="this.closest('.rngrow').remove()"><svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>`;
+  return `<div class="setrow rngrow" data-owner="${owner}"><input type="text" data-kind="range" aria-label="Value range" value="${esc(range)}">
+    <input class="rbuf" type="text" data-kind="buffer" aria-label="Tolerance" inputmode="numeric" value="${esc(buf)}">
+    <button class="btn btn-ghost" aria-label="Remove drop detection range" onclick="this.closest('.rngrow').remove()"><svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>`;
 }
 function openSettings(section){
   if(section==="recipients"){
@@ -3399,12 +3399,17 @@ function openSettings(section){
             const m = k.split("-"); return {lo:Number(m[0]), hi:Number(m[1]), buf:v};
           }).sort((a,b)=>a.lo-b.lo)
             .map(r=>rangeRow(`${r.lo}-${r.hi}`, String(r.buf),owner)).join("");
-          return `<div id="rangeRows-${owner}">${rows}</div>
-            <div class="setrow"><button class="btn btn-primary" onclick="addRangeRow('${owner}')">+ Add range</button></div>`;
+          return `<div class="drop-ranges"><div class="drop-head"><span>Value range</span><span>Tolerance</span></div>
+            <div id="rangeRows-${owner}">${rows}</div></div>
+            <div class="drop-add"><button class="btn btn-ghost" onclick="addRangeRow('${owner}')">+ Add range</button></div>`;
         }
         return editor(p, setGet(p));
       }).join("")).join("")}</details>`
     ).join("");
+    for(const host of $("settingsBody").querySelectorAll(".drop-picker")){
+      host.closest("details").classList.add("drop-group");
+      DropExclusions.mount(host, setGet(host.dataset.path) || []);
+    }
     const discord = $("settingsBody").querySelector('[data-path="discord.bot_token"]');
     window.DiscordNotifications?.mount(discord?.closest("details"));
     const sender = $("settingsBody").querySelector('[data-path="filters.last_online_max_days"]').closest("details");
@@ -3423,7 +3428,9 @@ function openSettings(section){
     }else $("settingsOverlay").querySelector("summary,button,input")?.focus();
   }).catch(()=>{ toast("Could not load settings - config unreadable."); });
 }
-function closeSettings(){ window.DiscordNotifications?.close(); $("settingsOverlay").classList.remove("open");$("settingsBody").innerHTML="";state.settingsCfg=null;state.settingsReturnFocus?.focus(); }
+function closeSettings(){
+  for(const host of $("settingsBody").querySelectorAll(".drop-picker")) host.dispose();
+  window.DiscordNotifications?.close(); $("settingsOverlay").classList.remove("open");$("settingsBody").innerHTML="";state.settingsCfg=null;state.settingsReturnFocus?.focus(); }
 // Every overlay dismisses the same way: Escape, backdrop click, or its own
 // close control. warnModal needs a real answer, so Escape means cancel there.
 const MODAL_CLOSERS = {settingsOverlay: closeSettings, saveOverlay: closeSaveModal,
@@ -3474,6 +3481,14 @@ function editor(path, val){
   const dp = esc(String(path));
   if(typeof val === "boolean")
     return `<div class="setrow"><label for="${fid}">${label}</label><input type="checkbox" id="${fid}" data-path="${dp}" data-kind="bool" ${val?"checked":""}></div>`;
+  if(path.endsWith(".drop_whitelist"))
+    return `<div class="setrow drop-field"><label for="${fid}">${label}</label>
+      <div class="drop-picker" data-path="${dp}" data-kind="exclusions">
+        <input type="text" id="${fid}" placeholder="Search catalog" autocomplete="off" maxlength="100"
+          aria-label="Search for items to exclude from drop detection" aria-controls="${fid}_results">
+        <div class="drop-matches" role="group" aria-label="Search results" id="${fid}_results" hidden></div>
+        <div class="drop-selected" aria-label="Excluded items" role="group" aria-live="polite"></div>
+      </div></div>`;
   if(Array.isArray(val))
     return `<div class="setrow"><label for="${fid}">${label}</label><textarea rows="3" id="${fid}" data-path="${dp}" data-kind="array" placeholder="one per line">${esc(val.join("\n"))}</textarea></div>`;
   if(val && typeof val === "object"){
@@ -3529,6 +3544,7 @@ async function saveSettings(){
     if(!el.dataset.path) return;
     let v;
     if(el.dataset.kind==="bool") v = el.checked;
+    else if(el.dataset.kind==="exclusions") v = el.selectedIds();
     else if(el.dataset.kind==="array") v = el.value.split("\n").map(s=>s.trim()).filter(Boolean).map(s=>/^-?\d+$/.test(s)?Number(s):s);
     else {
       const raw = el.value.trim();
