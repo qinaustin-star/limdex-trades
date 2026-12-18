@@ -1,8 +1,11 @@
 """Offline startup cover, recovery, and keyboard-focus checks."""
 from copy import deepcopy
+from io import BytesIO
 from urllib.parse import urlsplit
 from pathlib import Path
 import unittest
+
+from PIL import Image
 
 from playwright.sync_api import sync_playwright
 from tests.offline_badge_ui import app
@@ -175,3 +178,21 @@ class StartupUITests(unittest.TestCase):
             rect=self.page.locator('.startup-dialog').bounding_box()
             self.assertGreaterEqual(rect['x'],0);self.assertLessEqual(rect['x']+rect['width'],width)
             self.page.screenshot(path=str(output/f'restore-{width}-{theme}.png'))
+
+    def test_restore_background_matches_loading_in_both_themes(self):
+        self.open()
+        dialog=self.page.get_by_role('dialog',name='Restore workspace?')
+        self.assertTrue(dialog.is_visible())
+        for theme in ('dark','light'):
+            with self.subTest(theme=theme):
+                self.page.evaluate("""theme=>{
+                  document.documentElement.dataset.theme=theme;
+                  document.documentElement.dataset.booting="";
+                }""",theme)
+                self.page.locator('#startupCover').wait_for(state='visible')
+                loading=Image.open(BytesIO(self.page.screenshot())).convert('RGB').getpixel((10,300))
+                self.page.evaluate("delete document.documentElement.dataset.booting")
+                self.assertTrue(dialog.is_visible())
+                for _ in range(3):
+                    prompt=Image.open(BytesIO(self.page.screenshot())).convert('RGB').getpixel((10,300))
+                    self.assertEqual(prompt,loading)

@@ -2,6 +2,7 @@
 
 ## 0.2.1
 
+- Keep the loading and workspace restore backgrounds consistent.
 - Keep Offer and Request side by side in Add trade down to 768 pixels wide. Smaller windows use compact rows.
 - Mark only the active step in blue and show completed steps with neutral checkmarks.
 - Identify Limdex Trades when reading RoUtility’s public API.
