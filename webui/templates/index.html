@@ -1113,15 +1113,19 @@ function updateBasisIcons(){
 }
 async function rotateDisplayBasis(){
   const button=$("displayBasis");
-  if(button.disabled) return;
-  button.disabled=true;
+  if(button.disabled || button.hasAttribute("aria-busy")) return;
+  button.setAttribute("aria-disabled","true");
+  button.setAttribute("aria-busy","true");
   state.displayValueBasis=state.displayValueBasis==="rolimons_value"?"routility_value":"rolimons_value";
   updateBasisIcon("displayBasis", state.displayValueBasis);
   spinSource("displayBasis");
   refreshDisplayedPricing();
   try{const r=await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pricing:{display_value_basis:state.displayValueBasis}})});if(!r.ok) throw new Error("save failed");}
   catch(e){toast("Display source changed for this session; could not save the preference.");}
-  finally{button.disabled=false;}
+  finally{
+    button.removeAttribute("aria-disabled");
+    button.removeAttribute("aria-busy");
+  }
 }
 function spinSource(id){const icon=$(id)?.querySelector("img");if(icon){icon.classList.remove("spin-source");requestAnimationFrame(()=>icon.classList.add("spin-source"));}}
 function rotateGenerationBasis(kind){

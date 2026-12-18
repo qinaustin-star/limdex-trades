@@ -48,6 +48,34 @@ class ThumbnailStabilityTests(unittest.TestCase):
         self.page.evaluate("()=>{window.byAsset=new Map([...document.querySelectorAll('#downCards [data-asset]')].map(c=>[c.dataset.asset,c.querySelector('.cimg>img')]));state.inv.reverse();renderCards();}")
         self.assertTrue(self.page.evaluate("()=>[...document.querySelectorAll('#downCards [data-asset]')].every(c=>c.querySelector('.cimg>img')===byAsset.get(c.dataset.asset))&&imageLoads===0"))
 
+    def test_display_switch_retains_keyboard_focus_after_save_and_failure(self):
+        page = self.page
+        button = page.locator('#displayBasis')
+        page.evaluate("""() => {
+            const fetch = window.fetch.bind(window);
+            window.writes = 0;
+            window.fetch = async (url, init) => {
+                if (url === "/api/config" && init?.method === "POST") {
+                    if (++window.writes === 1) await new Promise(resolve => window.finishSave = resolve);
+                    else return new Response("", {status: 500});
+                }
+                return fetch(url, init);
+            };
+        }""")
+        button.focus()
+        page.keyboard.press("Enter")
+        self.assertEqual(button.get_attribute("aria-busy"), "true")
+        page.keyboard.press("Enter")
+        self.assertEqual(page.evaluate("window.writes"), 1)
+        page.evaluate("window.finishSave()")
+        page.wait_for_function("!document.querySelector('#displayBasis').hasAttribute('aria-busy')")
+        self.assertTrue(button.evaluate("el=>el===document.activeElement"))
+        page.keyboard.press("Enter")
+        page.wait_for_function("!document.querySelector('#displayBasis').hasAttribute('aria-busy')")
+        self.assertEqual(page.evaluate("window.writes"), 2)
+        self.assertTrue(button.evaluate("el=>el===document.activeElement"))
+        self.assertTrue(button.is_enabled())
+
     def test_downgrade_switch_updates_value_in_place(self):
         with self.client.get('/api/gate') as response:
             inventory=response.get_json()
