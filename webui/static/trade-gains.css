@@ -2,8 +2,8 @@
 .trade-gain{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:24px;max-width:100%;padding:3px 7px;border:1px solid var(--border);border-radius:6px;background:var(--card);color:var(--text);font:11px/16px var(--sans);font-variant-numeric:tabular-nums;white-space:nowrap}
 .trade-gain img{flex:none;width:14px;height:14px;object-fit:contain}
 .trade-gain b{font-weight:600}.trade-gain small{font-size:10px;font-weight:500}
-.trade-gain.gain{background:#2d6848;border:0;padding:4px 8px;color:#fff;box-shadow:none}
-.trade-gain.loss{background:#943b48;border:0;padding:4px 8px;color:#fff;box-shadow:none}
+.trade-gain.gain{background:var(--action-success);border:0;padding:4px 8px;color:var(--on-fill);box-shadow:none}
+.trade-gain.loss{background:var(--action-danger);border:0;padding:4px 8px;color:var(--on-fill);box-shadow:none}
 .trade-gain.unavailable{color:var(--muted)}
 .trade-gain:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .trade-price-source{min-height:30px!important;height:30px;padding:4px 8px;font-size:12px;gap:6px}

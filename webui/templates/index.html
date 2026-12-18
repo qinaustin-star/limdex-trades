@@ -100,7 +100,7 @@
     .step-tab.active { color:var(--text); font-weight:var(--fw-semibold); }
     .step-tab.active .step-dot { background:var(--action-primary); border-color:var(--action-primary); color:var(--on-fill); }
     .step-tab.done { color:var(--muted); }
-    .step-tab.done .step-dot { background:var(--ok); border-color:var(--ok); color:var(--on-fill); }
+    .step-tab.done .step-dot { background:var(--card); color:var(--text); }
     main { padding:20px 24px; width:100%; max-width:1440px; margin:0 auto; flex:1; min-height:0; min-width:0; }
     @media(max-width:1080px){ main { padding-block:14px; } }
     .view { display:none; min-width:0; } .view.active { display:flex; flex-direction:column; height:100%; min-height:0; animation:viewIn var(--dur-base) var(--ease-out); }
@@ -126,15 +126,21 @@
     .btn-danger { background:var(--action-danger); color:var(--on-danger); }
     .btn-ghost { background:transparent; color:var(--muted); border:1px solid var(--border); }
     .btn-ghost:hover:not(:disabled) { color:var(--text); border-color:var(--muted); }
-    #customModal .offreq { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
-    @media (max-width:900px){ #customModal .offreq { grid-template-columns:1fr; } }
+    #customModal .offreq { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
     #customModal .offcell { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:12px; }
     #customModal .offcell h4 { margin:0 0 8px; text-align:center; font-size:14px; }
     #customModal .slots { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
+    @media (max-width:767px) {
+      #customModal .modal { padding:12px; }
+      #customModal .offreq { grid-template-columns:minmax(0,1fr); gap:8px; }
+      #customModal .offcell { padding:8px; }
+      #customModal .slots { grid-template-columns:repeat(4,minmax(0,82px)); gap:4px; justify-content:center; }
+    }
+    @media (max-width:359px) { #customModal .slots { grid-template-columns:repeat(2,minmax(0,80px)); } }
     #customModal .slot { position:relative; min-width:0; background:var(--sunken); border:1px solid var(--border); border-radius:8px; overflow:visible; display:flex; flex-direction:column; cursor:pointer; }
     #customModal .slot-art { position:relative; width:100%; aspect-ratio:1/1; overflow:hidden; display:flex; align-items:center; justify-content:center; }
     #customModal .slot.empty { border-style:dashed; cursor:default; }
-    #customModal .slot.empty span { color:var(--muted); font-size:20px; }
+    #customModal .slot.empty span { color:var(--muted); font-size:var(--fs-sm); }
     #customModal .slot.empty .pp { opacity:0; transition:opacity .12s; }
     #customModal .slot.empty:hover .pp, #customModal .slot.empty:focus-visible .pp { opacity:1; }
     #customModal .slot-art > img { width:100%; height:100%; object-fit:contain; }
@@ -162,7 +168,7 @@
     #customModal .stationrobux { display:flex; justify-content:center; margin-top:8px; }
     #customModal .offcell.active { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
     /* --- reused verbatim from the Rolimons Trade Alerts picker --- */
-    #customModal .catgrid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:10px; padding:2px; }
+    #customModal .catgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(126px,1fr)); gap:10px; padding:2px; }
     #customModal .catgrid .invcard { max-width:170px; }
     #customModal .invcard { background:var(--panel2); border:1px solid var(--line-strong); border-radius:8px; padding:8px; cursor:pointer; text-align:center; position:relative; }
     #customModal .invcard:hover { border-color:var(--accent); }
@@ -180,7 +186,6 @@
     #customModal .qbadge { position:absolute; top:6px; right:6px; font-size:12px; line-height:1; font-family:inherit; color:var(--text); background:transparent; border:0; border-radius:var(--radius-xs); padding:1px 5px; text-shadow:0 1px 2px rgba(0,0,0,.75); }
     #customModal .invname { font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     #customModal .invmeta { font-size:11px; color:var(--dim); }
-    @media(max-width:900px){ #customModal .catgrid { grid-template-columns:repeat(4,1fr); } }
     input[type=text],input[type=number],input[type=password],select {
       background:var(--card); border:1px solid var(--border); color:var(--text);
       font-family:var(--mono); font-size:13px; padding:8px 12px; border-radius:8px; outline:none; }
@@ -255,7 +260,6 @@ tr.row-excluded td { opacity:.4; }
     .review-item-badges .review-item-name { position:absolute; top:0; left:0; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
     .uitem { min-width:0; }
     .uitem .item-badges { padding:2px 0 0; }
-    @media(max-width:560px){ #customModal .slots { grid-template-columns:repeat(2,minmax(0,1fr)); } }
     .cname { font-size:var(--fs-base); font-weight:var(--fw-semibold); color:var(--text); line-height:1.3;
       margin-bottom:var(--space-2); min-height:2.6em; overflow:hidden; overflow-wrap:anywhere;
       display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
@@ -391,8 +395,7 @@ tr.row-excluded td { opacity:.4; }
       transition:background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
     .viewtoggle button:first-child { border-left:none; }
     .viewtoggle button:hover { background:var(--card-hover); color:var(--text); }
-    .viewtoggle button.on { background:var(--selected); color:var(--link-soft);
-      box-shadow:inset 0 -2px 0 var(--accent); }
+    .viewtoggle button.on { background:var(--action-primary); color:var(--on-fill); }
     .chips { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
     /* non-blocking error toast (window.alert is dead in the embedded browser) */
     #toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); z-index:9999;
@@ -718,7 +721,7 @@ tr.row-excluded td { opacity:.4; }
 </dialog>
 
 {% macro data_credit() -%}
-<a class="data-credit" href="https://routility.io/" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Data from RoUtility</a>
+<a class="data-credit" href="https://routility.io/" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" aria-label="Data from RoUtility"><img src="{{ url_for('static', filename='routility.png') }}" alt=""></a>
 {%- endmacro %}
 <main>
   <!-- STEP 1: downgrade -->

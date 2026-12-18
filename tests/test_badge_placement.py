@@ -155,7 +155,7 @@ console.log(customSlotHTML('1','offer',0));
                                 "#customModal .slot-art .item-badge img")].every(i=>i.complete && i.naturalWidth)""")
                             page.evaluate("""() => document.querySelector("#customModal .modal")
                                 .getAnimations().forEach(a=>a.finish())""")
-                            for slot_width in (width, 320, 375, 561, 900, 901, 960, 1090, 1140):
+                            for slot_width in (width, 320, 359, 360, 375, 561, 767, 768, 800, 900, 901, 960, 1090, 1140):
                                 page.set_viewport_size({"width": slot_width, "height": 600})
                                 problems = page.locator("#customModal").evaluate("""modal => {
                                   const errors=[], box=e=>e.getBoundingClientRect();

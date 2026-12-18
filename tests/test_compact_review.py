@@ -103,9 +103,15 @@ class CompactReviewTests(unittest.TestCase):
             self.assertEqual(link.get_attribute("target"), "_blank")
             self.assertEqual(link.get_attribute("rel"), "noopener noreferrer")
             self.assertEqual(link.get_attribute("referrerpolicy"), "no-referrer")
+            self.assertEqual(link.inner_text(), "")
+            self.assertIsNone(link.get_attribute("title"))
+            logo = link.locator("img")
+            self.assertEqual(logo.get_attribute("src"), "/static/routility.png")
+            self.assertTrue(logo.evaluate("async img => {await img.decode(); return img.width === 16 && img.height === 16}"))
             self.assertTrue(link.evaluate("""a => {
               const r = a.getBoundingClientRect();
-              return document.elementFromPoint(r.x + r.width/2, r.y + r.height/2) === a;
+              return r.width >= 24 && r.height >= 24 &&
+                document.elementFromPoint(r.x + r.width/2, r.y + r.height/2) === a;
             }"""))
 
         for step in (1, 2, 3, 4, 1):
@@ -125,6 +131,43 @@ class CompactReviewTests(unittest.TestCase):
               const r=b.getBoundingClientRect();
               return r.top >= 0 && r.bottom <= innerHeight;
             }"""))
+
+    def test_active_step_and_view_share_one_fill_and_completed_steps_are_neutral(self):
+        self.page.evaluate("show(4)")
+        for theme in ("dark", "light"):
+            self.page.evaluate("theme => document.documentElement.dataset.theme = theme", theme)
+            colors = self.page.evaluate("""() => {
+              const fill = selector => getComputedStyle(document.querySelector(selector)).backgroundColor;
+              return {active:fill(".step-tab.active .step-dot"), view:fill(".viewtoggle button.on"),
+                done:fill(".step-tab.done .step-dot"), primary:fill("#cSubmit"), card:fill(".viewtoggle")};
+            }""")
+            self.assertEqual(colors["active"], colors["primary"], theme)
+            self.assertEqual(colors["view"], colors["primary"], theme)
+            self.assertEqual(colors["done"], colors["card"], theme)
+
+    def test_custom_trade_shows_both_sides_at_compact_desktop_sizes(self):
+        page = self.page
+        page.evaluate("addCustomTrade(); customOffer=['101']; customReq=['202']; renderCustomTrade()")
+        for width in (360, 375, 767, 768, 800, 900, 901, 960, 1140, 1440):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": 540})
+                self.assertTrue(page.evaluate("""() => {
+                  const panel = document.querySelector("#customModal .custom-scroll");
+                  const area = panel.getBoundingClientRect();
+                  const left = $("cOfferStation").getBoundingClientRect();
+                  const right = $("cReqStation").getBoundingClientRect();
+                  const together = innerWidth >= 768 ? left.top === right.top && left.right < right.left
+                                                     : left.bottom < right.top;
+                  return together &&
+                    left.top >= area.top && right.bottom <= area.bottom &&
+                    panel.scrollWidth <= panel.clientWidth && $("cSubmit").getBoundingClientRect().bottom <= innerHeight;
+                }"""))
+        page.evaluate("customArm('request', 1)")
+        page.locator("#cSearchGrid .invcard").first.wait_for()
+        for width in (320, 360, 375, 767, 768, 900, 960):
+            page.set_viewport_size({"width": width, "height": 600})
+            self.assertTrue(page.locator("#customModal .custom-scroll").evaluate(
+                "panel => panel.scrollWidth <= panel.clientWidth"), width)
 
     def test_slot_cancel_and_remove_preserve_the_active_side(self):
         self.page.evaluate("addCustomTrade()")

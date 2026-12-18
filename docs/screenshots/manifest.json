@@ -2,10 +2,10 @@
   "capture_date": "2026-12-17",
   "mode": "offline synthetic data",
   "sha256": {
-    "all-copies.png": "187ac341dc45b9c523ab4f61d8a8abb9fe1ea34aa5d211d77fc7621acf6819be",
-    "owned-copies.png": "b082dadd1c9505d47a7d1980744f734f29576b7dd7bf71c454b8d4ca6058febb",
-    "prepared-matches.png": "d02f01941380a0281bb2cc548b5b28a140afcc45b1ae6ca2b2be24faf433d3cd",
-    "filtered-matches.png": "5b78d94692dde6893a350431fef7609544e479760390773e496b081db925fea7",
-    "review.png": "55a786fc01dcb44d87c18d036b2c01e9d2fe54c71cc5e0508a90b3619a9cedc6"
+    "all-copies.png": "dcc20db9d275b81462a38106b22ed246da2563fa9b5ca82367c8414fc8b137a8",
+    "owned-copies.png": "0a05bd658da7d080b2012c982bfcc3a798198c25d7fbb9f3d13f3f8e761cfbf8",
+    "prepared-matches.png": "18c77d40642a25cd977e030d400bb2ced72895bb4c38fa278ceb97a4349a6882",
+    "filtered-matches.png": "d89b59ef4e5d5fd985db7d53ad6a3e82ec0a49ca5646b64af9f6f0ea3a8d6d5a",
+    "review.png": "376a7f23110b77c52e6c71f9087a6a27f162d30fa9a7a4dfcdcaabf5b38c10dc"
   }
 }

@@ -13,9 +13,10 @@
 #customModal .modal>.row{flex:none}
 #customModal .custom-scroll{min-height:0;overflow:auto;overscroll-behavior:contain;padding:4px;margin:-4px}
 #targetModal .modal{max-height:calc(100dvh - 24px);overflow:auto}
-.data-credit{display:inline-flex;align-items:center;min-height:24px;color:var(--muted);font-size:var(--fs-sm);text-underline-offset:3px;white-space:nowrap}
-.data-credit:is(:hover,:focus-visible){color:var(--accent)}
-.data-credit:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
+.data-credit{display:inline-grid;place-items:center;flex:none;width:26px;height:26px;border-radius:5px}
+.data-credit img{width:16px;height:16px;object-fit:contain;pointer-events:none}
+.data-credit:hover{background:var(--card-hover)}
+.data-credit:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 body:has(:is(#customModal,#targetModal).open) main .data-credit,
 .send-title:has(#sendOptions[open]) .source-heading .data-credit{visibility:hidden}
 .send-title{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
