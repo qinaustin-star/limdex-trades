@@ -4,7 +4,7 @@
 
 - Keep Offer and Request side by side in Add trade down to 768 pixels wide. Smaller windows use compact rows.
 - Mark only the active step in blue and show completed steps with neutral checkmarks.
-- Link to RoUtility through its logo alongside item data and rankings, and identify Limdex Trades when reading its public API.
+- Identify Limdex Trades when reading RoUtility’s public API.
 - Press Ctrl+D on a focused Review card to prepare an editable duplicate. Change an item or Robux amount before adding it.
 - Keep existing settings and cleared credentials intact when starting beside an older source installation.
 - Stop safely if settings are unreadable and explain how to recover when startup fails.

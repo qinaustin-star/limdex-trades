@@ -93,40 +93,27 @@ class CompactReviewTests(unittest.TestCase):
     def generate(self):
         self.page.evaluate("async () => {await runUpgrade();show(3);}")
 
-    def test_data_credit_is_single_fixed_link_on_each_workspace_and_pricing_dialog(self):
+    def test_workspace_headings_and_editors_do_not_add_source_links(self):
         page = self.page
-        link = page.get_by_role("link", name="Data from RoUtility", exact=True)
-
-        def check_credit():
-            self.assertEqual(link.count(), 1)
-            self.assertEqual(link.get_attribute("href"), "https://routility.io/")
-            self.assertEqual(link.get_attribute("target"), "_blank")
-            self.assertEqual(link.get_attribute("rel"), "noopener noreferrer")
-            self.assertEqual(link.get_attribute("referrerpolicy"), "no-referrer")
-            self.assertEqual(link.inner_text(), "")
-            self.assertIsNone(link.get_attribute("title"))
-            logo = link.locator("img")
-            self.assertEqual(logo.get_attribute("src"), "/static/routility.png")
-            self.assertTrue(logo.evaluate("async img => {await img.decode(); return img.width === 16 && img.height === 16}"))
-            self.assertTrue(link.evaluate("""a => {
-              const r = a.getBoundingClientRect();
-              return r.width >= 24 && r.height >= 24 &&
-                document.elementFromPoint(r.x + r.width/2, r.y + r.height/2) === a;
-            }"""))
-
         for step in (1, 2, 3, 4, 1):
             page.evaluate("n => show(n)", step)
-            check_credit()
+            self.assertEqual(page.locator(".view.active h2 a, .view.active h2 img").count(), 0)
+            self.assertEqual(page.locator('a[href="https://routility.io/"], .data-credit').count(), 0)
         page.evaluate("""toggleSel('101',document.querySelector('#downCards [data-asset="101"]'))""")
-        check_credit()
-        page.locator("#comboBasis").press("Shift+Tab")
-        self.assertTrue(link.evaluate("a => a === document.activeElement"))
+        page.locator("#t2").press("Shift+Tab")
+        self.assertTrue(page.locator("#comboBasis").evaluate("el => el === document.activeElement"))
+        page.keyboard.press("Tab")
+        self.assertTrue(page.locator("#t2").evaluate("el => el === document.activeElement"))
+        self.assertEqual(page.locator("#targetModal h3 a, #targetModal h3 img").count(), 0)
         page.evaluate("closeTargets(); addCustomTrade()")
         for width in (320, 900):
             page.set_viewport_size({"width": width, "height": 600})
+            self.assertTrue(page.locator("#cName").evaluate("""input => {
+              const box=input.getBoundingClientRect(), row=input.parentElement.getBoundingClientRect();
+              return Math.abs(row.width-box.width) < 1 && input.parentElement.childElementCount === 1;
+            }"""))
             panel = page.locator("#customModal .custom-scroll")
             panel.evaluate("node => node.scrollTop = node.scrollHeight")
-            check_credit()
             self.assertTrue(page.locator("#cSubmit").evaluate("""b => {
               const r=b.getBoundingClientRect();
               return r.top >= 0 && r.bottom <= innerHeight;

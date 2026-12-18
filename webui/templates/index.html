@@ -720,13 +720,10 @@ tr.row-excluded td { opacity:.4; }
   </div>
 </dialog>
 
-{% macro data_credit() -%}
-<a class="data-credit" href="https://routility.io/" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" aria-label="Data from RoUtility"><img src="{{ url_for('static', filename='routility.png') }}" alt=""></a>
-{%- endmacro %}
 <main>
   <!-- STEP 1: downgrade -->
   <section class="view active" id="v1">
-    <div class="source-heading"><h2>Downgrade</h2>{{ data_credit() }}</div>
+    <h2>Downgrade</h2>
     <div class="grid workspace-scroll" id="downCards"></div>
     <div class="row view-footer" style="margin-top:14px">
       <button class="btn btn-ghost source-button" id="displayBasis" type="button" aria-label="Show values from Rolimons" onclick="rotateDisplayBasis()"><img class="source-icon" src="{{ url_for('static', filename='rolimons.svg') }}" alt=""><span>Rolimons Value</span></button>
@@ -741,7 +738,7 @@ tr.row-excluded td { opacity:.4; }
 
   <!-- STEP 2: upgrade -->
   <section class="view" id="v2">
-    <div class="source-heading"><h2>Upgrade</h2>{{ data_credit() }}</div>
+    <h2>Upgrade</h2>
     <div class="row" style="margin-bottom:10px">
       <button class="btn btn-ghost source-button" id="upgradeBasis" onclick="rotateGenerationBasis('upgrade')">Rolimons Value</button>
       <label class="hint" style="margin-bottom:0">Robux you offer
@@ -773,7 +770,7 @@ tr.row-excluded td { opacity:.4; }
 
   <!-- STEP 3: review/edit -->
   <section class="view" id="v3">
-    <div class="source-heading"><h2>Review</h2>{{ data_credit() }}</div>
+    <h2>Review</h2>
     <div class="review-toolbar">
       <input id="reviewSearch" type="text" name="review-search" autocomplete="off" maxlength="200" placeholder="Search trades…" aria-label="Search trades" aria-description="Search all Review trades by name, acronym, or ID"
              oninput="filterReview()">
@@ -807,7 +804,7 @@ tr.row-excluded td { opacity:.4; }
 
   <!-- STEP 4: send -->
   <section class="view" id="v4">
-    <div class="send-title"><div class="source-heading"><h2 class="send-heading">Send <span id="stagedCount" class="queued-count"></span></h2>{{ data_credit() }}</div>
+    <div class="send-title"><h2 class="send-heading">Send <span id="stagedCount" class="queued-count"></span></h2>
       <details id="sendOptions" class="send-options"><summary><svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16M9 4v6M15 14v6"/></svg>Run settings</summary><div class="send-options-content">
     <div class="row run-limits" role="group" aria-label="Run limits">
       <label class="hint" style="margin:0">Max trades / run
@@ -825,7 +822,6 @@ tr.row-excluded td { opacity:.4; }
             <rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>
           </svg>
         </span>
-        {{ data_credit() }}
       </div>
 
       <label class="hint history-cap" style="margin:0">
@@ -920,7 +916,7 @@ tr.row-excluded td { opacity:.4; }
 <!-- combo totals popup - opens when a card is clicked -->
 <div class="modal-back" id="targetModal">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="targetTitle">
-    <div class="source-heading"><h3 id="targetTitle">Combo totals</h3>{{ data_credit() }}</div>
+    <h3 id="targetTitle">Combo totals</h3>
     <div class="row"><button class="btn btn-ghost source-button" id="comboBasis" onclick="rotateGenerationBasis('combo')">Rolimons Value</button><div id="comboProviderIndicators" class="combo-provider-indicators" role="status" aria-live="polite"></div></div>
     <div class="field"><label for="t2">2-item total</label><input type="text" id="t2" oninput="stashComboDraft();renderComboIndicators()" onkeydown="return numOnly(event)" /></div>
     <div class="field"><label for="t3">3-item total</label><input type="text" id="t3" oninput="stashComboDraft();renderComboIndicators()" onkeydown="return numOnly(event)" /></div>
@@ -936,8 +932,7 @@ tr.row-excluded td { opacity:.4; }
 <div class="modal-back" id="customModal">
   <div class="modal" role="dialog" aria-modal="true" aria-label="Custom trade" style="width:min(1100px,96vw)">
     <div class="row" style="margin-bottom:10px">
-      <input type="text" id="cName" aria-label="Trade name" placeholder="Trade name" style="flex:1;min-width:120px" oninput="customLocked=true">
-      {{ data_credit() }}
+      <input type="text" id="cName" aria-label="Trade name" placeholder="Trade name" style="flex:1;min-width:0" oninput="customLocked=true">
     </div>
     <div class="custom-scroll" tabindex="0" role="region" aria-label="Trade items">
     <div class="offreq">
