@@ -24,7 +24,7 @@ from bisect import bisect_left, bisect_right
 from core import state
 from core.naming import up_name, preferred_acronym
 from core.pricing import basis_amount
-from finders.drop_detection import apply_drop_detection, routility_value_tiers
+from finders.drop_detection import apply_drop_detection, has_routility_values
 
 
 def _inventory_combinations(inventory, count):
@@ -236,7 +236,7 @@ class _Finder:
         self.sorted_rolimons_values = sorted(items_list, key=lambda x: x["value"])
         self.sorted_values_only = [x["value"] for x in self.sorted_rolimons_values]
 
-    def apply_drop_detection_to_targets(self, dd_config, status=None, value_tiers=None):
+    def apply_drop_detection_to_targets(self, dd_config, status=None, *, assigned_values_available=True):
         """Source lines 348-390: filters the TARGET pool only."""
         if not dd_config.get("enabled", False):
             self.log("Drop detection is disabled in config. Skipping.")
@@ -245,7 +245,7 @@ class _Finder:
             dd_config=dd_config,
             already_blacklisted=self.blacklisted_ids,
             status=status,
-            value_tiers=value_tiers,
+            assigned_values_available=assigned_values_available,
         )
         removed_ids = set(self.rolimons_items.keys()) - set(filtered.keys())
         # names of what drop detection removed - surfaced by the send-tab export
@@ -750,11 +750,9 @@ def generate_upgrades(client, ucfg, user_id, excluded_ccids=None, verbose=False,
     detector_config = ucfg.get("drop_detection", {})
     if basis == "routility_usd":
         detector_config = {"enabled": False}
-    tiers = None
-    if basis == "routility_value":
-        tiers = routility_value_tiers(routility_items)
-    finder.apply_drop_detection_to_targets(detector_config, status=dd_status,
-                                           value_tiers=tiers)
+    finder.apply_drop_detection_to_targets(
+        detector_config, status=dd_status,
+        assigned_values_available=basis != "routility_value" or has_routility_values(routility_items))
     # what the filters removed this generation - surfaced by the send-tab export
     client.last_gen_drops = getattr(finder, "last_dd_dropped_names", [])
     client.last_gen_bundles = (

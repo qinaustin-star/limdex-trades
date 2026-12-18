@@ -33,7 +33,7 @@ class FaceDropPathTests(unittest.TestCase):
              mock.patch.object(dd, "data_dir", return_value=temp), \
              mock.patch.object(dd, "fetch_best_prices", return_value=prices):
             kept = dd.apply_drop_detection(
-                items, cfg, set(), status, value_tiers=[5000, 10000])
+                items, cfg, set(), status)
         self.assertEqual(kept, {})
         self.assertEqual(status["checked_count"], 2)
 
@@ -58,7 +58,7 @@ class FaceDropPathTests(unittest.TestCase):
             with mock.patch.object(dd, "data_dir", return_value=temp), \
                  mock.patch.object(dd, "fetch_best_prices", return_value=prices):
                 kept = dd.apply_drop_detection(
-                    items, cfg, set(), status, value_tiers=[5000, 10000])
+                    items, cfg, set(), status)
         self.assertEqual(kept, {})
         self.assertEqual(status["checked_count"], 2)
         self.assertEqual(status["missing_best_price_count"], 0)
@@ -76,7 +76,7 @@ class FaceDropPathTests(unittest.TestCase):
         status = {}
         with mock.patch.object(dd, "fetch_best_prices", return_value={504989506044: 400}):
             result = dd.apply_drop_detection(
-                items, cfg, set(), status, value_tiers=[5000, 10000])
+                items, cfg, set(), status)
         self.assertIn(504989506044, result)
         self.assertEqual(status["checked_count"], 0)
 

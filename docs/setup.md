@@ -165,14 +165,15 @@ This diagnostic still writes local files and does not replace OS isolation.
 
 ## Drop-detection tiers
 
-Drop detection includes 41 default tiers from 3,000 through 100,000. A tier
-stays available even when no item currently has that value. RoUtility value
-mode adds any other assigned levels in its catalog. It skips filtering and
-reports incomplete coverage if no assigned values are available. USD mode
-does not use drop detection.
+Rolimon's and RoUtility use the same 41 fixed levels from 3,000 through
+100,000. One-off assigned values and empty levels leave the thresholds
+unchanged. Items above 100,000 are skipped by default. USD mode skips
+drop detection. RoUtility reports incomplete coverage when no assigned
+values are available.
 
-For Rolimon's values, an existing `data/Values.txt` overrides the defaults.
-Use ascending, comma-separated positive integers. If the file is unreadable
-or invalid, Trades reports that filtering failed and returns unfiltered
-candidates. Move the file to a backup location to restore the defaults.
+Choose exceptions in each provider's Drop Detection settings. These
+items bypass the drop check in Upgrade and Downgrade. Other filters
+still apply.
+
+Trades leaves any old `data/Values.txt` untouched and ignores its contents.
 The Windows package keeps `resources/Values.txt` for older updaters only.

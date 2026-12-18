@@ -564,11 +564,8 @@ def _validate_settings_patch(body):
                 raise ValueError("detector threshold must be an integer")
             detector["max_value_threshold"] = int(amount)
         if "drop_whitelist" in detector:
-            ids = detector["drop_whitelist"]
-            if not isinstance(ids, list) or any(
-                    type(i) not in (str, int) or not str(i).isdigit() or int(i) <= 0 for i in ids):
-                raise ValueError("invalid detector whitelist")
-            detector["drop_whitelist"] = [int(i) for i in ids]
+            detector["drop_whitelist"] = core_config.drop_exclusion_ids(
+                detector["drop_whitelist"], strict=True)
         if "price_ranges" in detector:
             ranges = detector["price_ranges"]
             if not isinstance(ranges, dict):
@@ -1068,14 +1065,12 @@ def create_app(*, warm_context=False):
         dd = ({"enabled": False} if basis == "routility_usd" else
               (ctx["cfg"].get("routility_drop_detection") or {}) if basis == "routility_value" else
               (ctx["cfg"].get("drop_detection") or cfg_combo.get("drop_detection") or {}))
-        value_tiers = None
-        if basis == "routility_value":
-            value_tiers = drop_detection.routility_value_tiers((catalog or {}).get("items"))
         dd_args = {"items": pool, "dd_config": dd,
                    "already_blacklisted": set(cfg_combo.get("blacklisted_ids") or []),
                    "status": generation["drop_detection"]}
-        if value_tiers is not None:
-            dd_args["value_tiers"] = value_tiers
+        if basis == "routility_value":
+            dd_args["assigned_values_available"] = drop_detection.has_routility_values(
+                (catalog or {}).get("items"))
             detector_items={item_id:{**row,"value":snapshot["prices"].get(str(item_id),row.get("value"))}
                             for item_id,row in pool.items()}
             dd_args["items"]=detector_items
@@ -1524,7 +1519,6 @@ def create_app(*, warm_context=False):
 
         fc = cfg.get("finders", {}).get("combo", {})
         fu = cfg.get("finders", {}).get("upgrade", {})
-        dd = cfg.get("drop_detection") or {}
 
         def on_off(v):
             return "On" if v else "Off"
@@ -1541,6 +1535,8 @@ def create_app(*, warm_context=False):
             *ccid_rows(state.session_upgrade_ccids),
             "",
             "=== Drop-detection drops (most recent generation) ===",
+            *([f"Last generation: SKIPPED ({dd_skip})"]
+              if (dd_skip := getattr(drop_detection, "last_skip_reason", None)) else []),
             *names_or_none(getattr(client, "last_gen_drops", [])),
             "",
             "=== Bundles excluded by filter (most recent generation) ===",
@@ -1563,14 +1559,17 @@ def create_app(*, warm_context=False):
             f"Whitelisted ids (only upgrade TO): {id_list(fu.get('whitelisted_ids'))}",
             f"Blacklisted ccids: {ccid_names(fu.get('blacklisted_ccids', []))}",
             f"Whitelisted ccids (ignore on-hold): {ccid_names(fu.get('whitelisted_ccids', []))}",
-            "",
-            "=== Drop detection (shared config) ===",
-            f"Enabled: {on_off(dd.get('enabled', False))}",
-            *([f"Last generation: SKIPPED ({dd_skip})"]
-              if (dd_skip := getattr(drop_detection, "last_skip_reason", None)) else []),
-            f"Whitelist (item ids): {id_list(dd.get('drop_whitelist'))}",
-            f"Max value threshold: {dd.get('max_value_threshold', '(unset)')}",
         ]
+        for label, section in (("Rolimons", "drop_detection"), ("RoUtility", "routility_drop_detection")):
+            dd = cfg.get(section) or {}
+            exceptions = dd.get("drop_whitelist")
+            lines.extend([
+                "",
+                f"=== {label} drop detection ===",
+                f"Enabled: {on_off(dd.get('enabled', False))}",
+                f"Excluded from drop checks: {id_list(exceptions) if exceptions else '(none)'}",
+                f"Max value threshold: {dd.get('max_value_threshold', 100000)}",
+            ])
         text = "\n".join(str(x) for x in lines)
         return text
 

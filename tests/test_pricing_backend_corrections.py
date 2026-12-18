@@ -234,7 +234,9 @@ class BackendCorrections(unittest.TestCase):
                             {"price_ranges": {"0-100": -1}},
                             {"price_ranges": {"0-100": "NaN"}},
                             {"price_ranges": {"0-100": "12.50"}},
-                            {"drop_whitelist": [-1]}, [])),
+                            {"drop_whitelist": [-1]}, {"drop_whitelist": [True]},
+                            {"drop_whitelist": ["0"]}, {"drop_whitelist": "1,2"},
+                            {"drop_whitelist": [2**53]}, [])),
         ]
         self.write_config(self.cfg)
         before = deepcopy(self.cfg)
@@ -259,6 +261,20 @@ class BackendCorrections(unittest.TestCase):
         self.assertEqual(detector["price_ranges"]["0-5000"], 12)
         self.assertEqual(detector["price_ranges"]["5001-20000"], 100)
         self.assertEqual(detector["drop_whitelist"], [5])
+
+    def test_detector_exclusions_deduplicate_reload_and_clear_per_provider(self):
+        for section in ("drop_detection", "routility_drop_detection"):
+            ids = ["158380697314856", 5, "5", 158380697314856]
+            expected = [158380697314856, 5]
+            self.assertEqual(self.app.post("/api/config", json={
+                section: {"drop_whitelist": ids}}).status_code, 200)
+            self.assertEqual(self.read_config()[section]["drop_whitelist"], expected)
+            legacy = config._upgrade_loaded({section: {"drop_whitelist": ids}})
+            self.assertEqual(legacy[section]["drop_whitelist"], expected)
+        self.assertEqual(self.app.post("/api/config", json={
+            "drop_detection": {"drop_whitelist": []}}).status_code, 200)
+        self.assertEqual(self.read_config()["drop_detection"]["drop_whitelist"], [])
+        self.assertEqual(self.read_config()["routility_drop_detection"]["drop_whitelist"], expected)
 
     def test_deleting_detector_range_removes_only_named_range(self):
         response = self.app.post("/api/config", json={

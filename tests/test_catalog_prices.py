@@ -93,11 +93,11 @@ class CatalogPriceTests(unittest.TestCase):
         session = mock.MagicMock()
         session.__enter__.return_value = session
         session.get.return_value.text = '<html>No catalog data</html>'
-        items = {123: {'name': 'Example', 'value': 1000, 'rap': 100, 'is_valued': True}}
-        cfg = {'enabled': True, 'price_ranges': {'0-2000': 10}, 'max_value_threshold': 2000}
+        items = {123: {'name': 'Example', 'value': 3500, 'rap': 100, 'is_valued': True}}
+        cfg = {'enabled': True, 'price_ranges': {'0-5000': 10}, 'max_value_threshold': 5000}
         status = {}
         with mock.patch.object(dd, '_best_prices_cache', None), \
              mock.patch.object(catalog_prices.requests, 'Session', return_value=session):
-            self.assertIs(dd.apply_drop_detection(items, cfg, set(), status, value_tiers=[500, 1000]), items)
+            self.assertIs(dd.apply_drop_detection(items, cfg, set(), status), items)
             self.assertIsNone(dd._best_prices_cache)
         self.assertEqual(status['state'], 'failed')

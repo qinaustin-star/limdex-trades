@@ -2,9 +2,9 @@
 
 import os
 import time
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, Optional, Set, Tuple
 
-from core.config import data_dir
+from core.config import data_dir, drop_exclusion_ids
 from core.pricing import basis_amount
 from core.catalog_prices import fetch_catalog_best_prices
 
@@ -23,22 +23,17 @@ DEFAULT_VALUE_TIERS = (
 )
 
 
-def routility_value_tiers(items):
-    """Include newly assigned levels without inferring tiers from RAP or USD."""
-    assigned = set()
+def has_routility_values(items):
+    """Check feed availability without deriving tier levels from assigned prices."""
     for row in (items or {}).values():
-        if not isinstance(row, dict) or row.get("value") is None:
+        if not isinstance(row, dict):
             continue
         try:
-            assigned.add(basis_amount(row["value"], "routility_value"))
+            basis_amount(row.get("value"), "routility_value")
         except ValueError:
             continue
-    # Preserve the incomplete status when the provider has no assigned values.
-    return sorted(assigned.union(DEFAULT_VALUE_TIERS)) if assigned else []
-
-
-def values_file_path() -> str:
-    return os.path.join(data_dir(), "Values.txt")
+        return True
+    return False
 
 
 # Why the last apply_drop_detection run skipped filtering (None = it ran, or
@@ -56,93 +51,13 @@ def last_real_error() -> Optional[str]:
     return None if not reason or reason == "no price_ranges in config" else reason
 
 
-def rolimons_value_tiers():
-    """Use built-in levels unless this profile has its own tier override."""
-    path = values_file_path()
-    try:
-        os.lstat(path)
-    except FileNotFoundError:
-        return list(DEFAULT_VALUE_TIERS), "built-in defaults"
-    return parse_values_file(path), "data/Values.txt"
-
-
-def parse_values_file(values_path: str) -> List[int]:
-    """
-    Parse Values.txt and return a validated, sorted list of integer value tiers.
-
-    Expects a comma-separated list of integers on one line, e.g.:
-        4500, 5000, 6000, 7000, ...
-
-    Raises:
-        FileNotFoundError: If Values.txt is not found at the given path.
-        ValueError:        If the file is empty, contains non-integer values,
-                           values are not in ascending order, or no valid values
-                           are found after parsing.
-    """
-    with open(values_path, "r", encoding="utf-8") as f:
-        raw = f.read().strip()
-
-    if not raw:
-        raise ValueError("[Drop Detection] Values.txt is empty.")
-
-    # Split on commas, strip whitespace from each token
-    tokens = [t.strip() for t in raw.split(",") if t.strip()]
-
-    if not tokens:
-        raise ValueError("[Drop Detection] Values.txt contains no parseable values.")
-
-    # Parse to integers
-    parsed = []
-    for token in tokens:
-        try:
-            parsed.append(int(token))
-        except ValueError:
-            raise ValueError(
-                f"[Drop Detection] Non-integer value found in Values.txt: '{token}'\n"
-                f"  Values.txt must contain only comma-separated integers."
-            )
-
-    # Validate positive
-    for v in parsed:
-        if v <= 0:
-            raise ValueError(
-                f"[Drop Detection] Non-positive value found in Values.txt: {v}\n"
-                f"  All values must be positive integers."
-            )
-
-    # Remove duplicates while preserving order, then sort
-    seen = set()
-    deduped = []
-    for v in parsed:
-        if v not in seen:
-            seen.add(v)
-            deduped.append(v)
-    deduped.sort()
-
-    # Validate ascending order (after dedup the sort enforces it, but we check
-    # the original order to warn if user accidentally had them out of order)
-    for i in range(1, len(parsed)):
-        if parsed[i] < parsed[i - 1]:
-            raise ValueError(
-                f"[Drop Detection] Values.txt values are not in ascending order "
-                f"(found {parsed[i]} after {parsed[i-1]}).\n"
-                f"  Please list values from lowest to highest."
-            )
-
-    return deduped
-
-
-# ---------------------------------------------------------------------------
-# Value Tier Helpers (verbatim)
-# ---------------------------------------------------------------------------
-
-def get_previous_value_tier(item_value: int, value_tiers: List[int]) -> Optional[int]:
+def get_previous_value_tier(item_value: int) -> Optional[int]:
     """
     Return the largest tier that is strictly less than item_value.
     Returns None if item_value is at or below the first tier.
     """
     prev = None
-    for tier in value_tiers:
+    for tier in DEFAULT_VALUE_TIERS:
         if tier < item_value:
             prev = tier
         else:
@@ -281,7 +196,7 @@ def apply_drop_detection(
     already_blacklisted: Set[int],
     status: Optional[dict] = None,
     *,
-    value_tiers: Optional[List[int]] = None,
+    assigned_values_available: bool = True,
 ) -> Dict[int, dict]:
     """
     Apply drop detection to a dict of items and return the filtered dict.
@@ -320,7 +235,7 @@ def apply_drop_detection(
     log("\n[Drop Detection] Running drop detection filter...")
 
     # ---- Load config values ----
-    drop_whitelist: Set[int] = set(dd_config.get("drop_whitelist", []))
+    drop_whitelist = set(drop_exclusion_ids(dd_config.get("drop_whitelist")))
     max_threshold: int = int(dd_config.get("max_value_threshold", 100_000))
     price_ranges: Dict[str, int] = dd_config.get("price_ranges", {})
     log_file_name: str = dd_config.get("log_file", "dropped_items.txt")
@@ -333,25 +248,11 @@ def apply_drop_detection(
         last_skip_reason = status["reason"]
         return items
 
-    if value_tiers is None:
-        try:
-            value_tiers, tier_source = rolimons_value_tiers()
-        except (OSError, ValueError) as error:
-            log(f"[Drop Detection] Unable to read custom tiers: {error}")
-            status["state"] = "failed"
-            status["reason"] = "could not load custom value tiers from data/Values.txt"
-            last_skip_reason = status["reason"]
-            return items
-    else:
-        tier_source = "provider values and built-in tiers"
-        value_tiers = sorted({int(value) for value in value_tiers if int(value) > 0})
-        if not value_tiers:
-            status["state"] = "incomplete"
-            status["reason"] = "no explicit value tiers available"
-            last_skip_reason = status["reason"]
-            return items
-
-    log(f"[Drop Detection] Loaded {len(value_tiers)} value tiers from {tier_source}.")
+    if not assigned_values_available:
+        status["state"] = "incomplete"
+        status["reason"] = "no assigned RoUtility values available"
+        last_skip_reason = status["reason"]
+        return items
 
     # ---- Fetch best prices from the public catalog ----
     log("[Drop Detection] Fetching best prices from Rolimons catalog...")
@@ -423,7 +324,7 @@ def apply_drop_detection(
             continue
 
         # Find the previous value tier
-        prev_tier = get_previous_value_tier(item_value, value_tiers)
+        prev_tier = get_previous_value_tier(item_value)
         if prev_tier is None:
             # Item is at or below the lowest tier - no previous tier, skip check
             skipped_no_tier += 1

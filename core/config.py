@@ -292,6 +292,29 @@ def ensure_ready(force=False):
     return cfg
 
 
+def drop_exclusion_ids(ids, *, strict=False):
+    """Normalize item IDs from old profiles and current settings edits."""
+    if not isinstance(ids, list):
+        if strict:
+            raise ValueError("Drop exclusions must be a list of item IDs")
+        return []
+    normalized = {}
+    for value in ids:
+        if type(value) is int:
+            item_id = value
+        elif isinstance(value, str) and value.isascii() and value.isdigit() and len(value) <= 16:
+            item_id = int(value)
+        else:
+            item_id = 0
+        # The embedded browser must round-trip these IDs as exact integers.
+        if not 0 < item_id <= 2**53 - 1:
+            if strict:
+                raise ValueError("Invalid drop exclusion item ID")
+            continue
+        normalized[item_id] = None
+    return list(normalized)
+
+
 def _upgrade_loaded(cfg):
     """Fill in new default keys + hoist legacy drop_detection blocks."""
     if not isinstance(cfg, dict) or any(
@@ -310,8 +333,11 @@ def _upgrade_loaded(cfg):
     # Range maps are user-owned collections, not defaults to resurrect on reload.
     for section in ("drop_detection", "routility_drop_detection"):
         saved = cfg.get(section, {})
-        if isinstance(saved, dict) and isinstance(saved.get("price_ranges"), dict):
-            upgraded[section]["price_ranges"] = dict(saved["price_ranges"])
+        upgraded[section] = dict(upgraded[section])
+        upgraded[section]["drop_whitelist"] = drop_exclusion_ids(upgraded[section].get("drop_whitelist"))
+        ranges = saved.get("price_ranges", upgraded[section]["price_ranges"])
+        if isinstance(ranges, dict):
+            upgraded[section]["price_ranges"] = dict(ranges)
     return upgraded
 
 

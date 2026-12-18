@@ -487,25 +487,31 @@ class TestComboMarketPool(unittest.TestCase):
             "anchor_asset_id": "101", "basis": "unknown", "targets": {}})
         self.assertEqual(response.status_code, 400)
 
-    def test_routility_drop_detector_receives_routility_value_tiers(self):
-        service=mock.Mock()
-        service.catalog.return_value={"items":{"101":{"value":Decimal("125"),"usd":Decimal("3")},
-            "102":{"value":Decimal("125"),"usd":Decimal("3")}},
-                                      "fetched_at":1,"revision":1,"stale":False}
-        seen={}
-        def detector(items,dd_config,already_blacklisted,status,value_tiers=None):
-            seen["value"]=items[102]["value"];seen["tiers"]=value_tiers
-            return items
-        with mock.patch.object(srv,"_build_context",return_value=_stub_ctx(
-                _DETAILS,{"include_unassigned_demand":True})),\
-                mock.patch.object(srv,"_routility_service",return_value=service),\
-                mock.patch.object(srv.drop_detection,"apply_drop_detection",side_effect=detector):
-            response=self.app.post("/api/combo/generate",json={"anchor_asset_id":"101",
-                "basis":"routility_value","targets":{"2":"300"}})
-        self.assertEqual(response.status_code,200,response.get_json())
-        self.assertEqual(seen["value"],Decimal("125"))
-        self.assertIn(125,seen["tiers"])
-        self.assertEqual(srv.drop_detection.get_previous_value_tier(42000, seen["tiers"]), 40000)
+    def test_combo_skips_exceptions_and_uses_fixed_levels_for_both_sources(self):
+        details = {"101": _row("One off", "", 24500, 25000, 3),
+                   "102": _row("Keep", "", 24500, 26000, 3),
+                   "103": _row("Drop", "", 39000, 42000, 3)}
+        service = mock.Mock()
+        service.catalog.return_value = {
+            "items": {i: {"value": row[3], "rap": row[2]} for i, row in details.items()},
+            "fetched_at": 1, "revision": 1, "stale": False}
+        for basis, section in (("rolimons_value", "drop_detection"),
+                               ("routility_value", "routility_drop_detection")):
+            for exceptions in ([], ["103"]):
+                ctx = _stub_ctx(details)
+                ctx["cfg"][section] = {"enabled": True, "drop_whitelist": exceptions,
+                                      "price_ranges": {"0-100000": 200}}
+                with self.subTest(basis=basis, exceptions=exceptions), tempfile.TemporaryDirectory() as data, \
+                     mock.patch.object(srv, "_build_context", return_value=ctx), \
+                     mock.patch.object(srv, "_routility_service", return_value=service), \
+                     mock.patch.object(srv.drop_detection, "data_dir", return_value=data), \
+                     mock.patch.object(srv.drop_detection, "fetch_best_prices",
+                                       return_value={102: 24500, 103: 39000}):
+                    response = self.app.post("/api/combo/generate", json={
+                        "anchor_asset_id": "101", "basis": basis, "targets": {"2": "68000"}})
+                    self.assertEqual(response.status_code, 200, response.get_json())
+                    self.assertEqual(ctx["client"].last_gen_drops, [] if exceptions else ["Drop"])
+                    self.assertEqual(bool(response.get_json()["results"]), bool(exceptions))
 
     def test_repeated_receive_ids_sum_rap_each_time(self):
         r = self._post(targets={"2": "200"})
@@ -1131,6 +1137,7 @@ class TestExportRoute(unittest.TestCase):
                      "include_on_hold": True},
             dd={"enabled": True, "drop_whitelist": [888]},
             last_gen_drops=["Dropped Item A"], last_gen_bundles=["Face B"])
+        ctx.ctx["cfg"]["routility_drop_detection"] = {"drop_whitelist": ["556"]}
         with mock.patch.object(srv, "_build_context", return_value=ctx.ctx):
             r = self.app.get("/api/export/drops")
         self.assertEqual(r.status_code, 200)
@@ -1142,6 +1149,10 @@ class TestExportRoute(unittest.TestCase):
         self.assertIn("ccid-u - ccid-u", body)         # not in gate cache -> raw fallback
         self.assertIn("Drop-detection drops", body)
         self.assertIn("Dropped Item A", body)
+        rol, rt = body.split("=== RoUtility drop detection ===")
+        self.assertIn("=== Rolimons drop detection ===", rol)
+        self.assertIn("Excluded from drop checks: 888 (888)", rol)
+        self.assertIn("Excluded from drop checks: FacePack B (556)", rt)
         self.assertIn("Bundles excluded by filter", body)
         self.assertIn("Face B", body)
         self.assertIn("(blank = any)", body)           # whitelisted ids empty

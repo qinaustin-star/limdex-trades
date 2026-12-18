@@ -429,11 +429,6 @@ class TestGenerationMetadata(StableTmpTestCase):
              "isOnHold": False},
         ]]
 
-    def _seed_values(self, text="1000, 5000"):
-        with open(os.path.join(self._tmp, "Values.txt"), "w",
-                  encoding="utf-8") as f:
-            f.write(text)
-
     def _enabled_dd_cfg(self, **over):
         d = {"enabled": True, "price_ranges": {"0-200000": 100},
              "max_value_threshold": 100000, "drop_whitelist": [],
@@ -484,15 +479,22 @@ class TestGenerationMetadata(StableTmpTestCase):
         self.assertEqual(res, [])
         self.assertEqual(generation["drop_detection"]["state"], "disabled")
 
-    def test_routility_upgrade_keeps_empty_intermediate_tiers(self):
-        client = self.FakeClient(self._details_payload(), [])
-        items = {"1": {"value": 38000}, "2": {"value": 42000}}
-        with mock.patch.object(uf, "apply_drop_detection", return_value={}) as detector:
-            uf.generate_upgrades(client, self._enabled_dd_cfg(), 7, basis="routility_value",
-                                 pricing_snapshot={"basis": "routility_value", "prices": {}},
-                                 routility_items=items)
-        tiers = detector.call_args.kwargs["value_tiers"]
-        self.assertEqual(dd_mod.get_previous_value_tier(42000, tiers), 40000)
+    def test_upgrade_skips_exceptions_and_uses_fixed_levels_for_both_sources(self):
+        details = self._details_payload()
+        for item_id, value, rap in (("1", 26000, 24500), ("2", 42000, 39000), ("3", 25000, 24500)):
+            details["assets"][item_id][2:4] = [rap, value]
+        values = {i: row[3] for i, row in details["assets"].items()}
+        prices = {int(i): row[2] for i, row in details["assets"].items()}
+        for basis in ("rolimons_value", "routility_value"):
+            for exceptions in ([], ["2"]):
+                with self.subTest(basis=basis, exceptions=exceptions):
+                    client = self.FakeClient(details, [])
+                    with mock.patch.object(dd_mod, "fetch_best_prices", return_value=prices):
+                        uf.generate_upgrades(client, self._enabled_dd_cfg(drop_whitelist=exceptions),
+                                             7, basis=basis, pricing_snapshot={"basis": basis, "prices": values},
+                                             routility_items={i: {"value": v} for i, v in values.items()})
+                    self.assertEqual("Beta" in client.last_gen_drops, not exceptions)
+                    self.assertNotIn("Alpha", client.last_gen_drops)
 
     def test_enabled_full_run_reports_applied_and_counts(self):
         details = self._details_payload()
@@ -538,7 +540,6 @@ class TestGenerationMetadata(StableTmpTestCase):
         self.assertIsNot(g1["drop_detection"], g2["drop_detection"])
 
     def test_rebuilt_client_new_details_ts_same_bestprice_ts(self):
-        self._seed_values()
         details = self._details_payload()
         c1 = self.FakeClient(details, [], ts=111.0)
         c2 = self.FakeClient(details, [], ts=222.0)
