@@ -40,11 +40,12 @@ class TradeGainsTests(unittest.TestCase):
         expect(badge).to_contain_text('−1,000')
         expect(badge).to_contain_text('−3.85%')
         style=badge.evaluate("el=>({border:getComputedStyle(el).borderTopWidth,shadow:getComputedStyle(el).boxShadow,background:getComputedStyle(el).backgroundColor})")
-        self.assertEqual(style,{'border':'0px','shadow':'none','background':'rgb(148, 59, 72)'})
+        self.assertEqual(style,{'border':'0px','shadow':'none','background':'rgb(182, 55, 76)'})
         trade['pricing'].update(offer_display_value='25000',request_display_value='26000')
         self.show_matches()
         expect(badge).to_have_class('trade-gain gain')
         self.assertEqual(badge.evaluate("el=>getComputedStyle(el).borderTopWidth"),'0px')
+        self.assertEqual(badge.evaluate("el=>getComputedStyle(el).backgroundColor"), 'rgb(31, 121, 55)')
 
     def test_provider_cycles_reprice_display_without_editing_prepared_matches(self):
         self.show_matches();original=deepcopy(self.data)
