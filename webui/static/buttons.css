@@ -1,10 +1,14 @@
 /* Shared action fills and icon geometry in both desktop apps. */
+/* Desktop controls use the original Windows blue. Text needs higher contrast on charcoal. */
+:root{--action-primary:#1470c9;--action-hover:#105fae;--action-success:#1f7937;--accent:#4ba6ff;--sent:#58c86f}
+[data-theme="light"]{--accent:#0963b9;--sent:#1f7035}
+input:not([type]):focus,input[type="text"]:focus,textarea:focus{border-color:var(--muted);box-shadow:0 0 0 1px var(--muted)}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;vertical-align:middle}
 .btn>svg,.btn>img,.btn>#themeLbl>svg{display:block;flex-shrink:0;margin:0;vertical-align:initial}
 .btn>#themeLbl{display:flex;align-items:center;justify-content:center}
 .btn.secret-eye{width:36px;height:36px;min-width:36px;min-height:36px;padding:6px;flex:0 0 36px}
 .btn-primary{background:var(--action-primary);border-color:var(--action-primary);color:#fff}
-.btn-ok{background:var(--action-success);border-color:var(--action-success);color:#fff;--hover-fill:#0f6246}
+.btn-ok{background:var(--action-success);border-color:var(--action-success);color:#fff;--hover-fill:#19612d}
 .btn-danger,.btn-warn{background:var(--action-danger);border-color:var(--action-danger);color:#fff;--hover-fill:#a02c40}
 .btn:is(.btn-primary,.btn-ok,.btn-danger,.btn-warn):hover:not(:disabled){background:var(--hover-fill,var(--action-hover));border-color:var(--hover-fill,var(--action-hover))}
 .control-icon{display:block;width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
