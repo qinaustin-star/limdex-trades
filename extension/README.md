@@ -10,9 +10,11 @@ In Market, select the puzzle piece beside Settings. **Connected** means Chrome
 has reported this extension recently. It does not confirm host setup, site access
 or a successful sync. You can leave every service off.
 
-Version 1.2.0 uses Chrome’s alarms permission to send a fixed presence message
+Version 1.2.1 uses Chrome’s alarms permission to send a fixed presence message
 to Market on this PC at `127.0.0.1:5100` at installation, Chrome startup and
-once a minute. The message contains no preferences, sessions or account data.
+once a minute. Opening the popup also sends the signal and restores a missing
+alarm. Reload the unpacked extension at `chrome://extensions` after updating.
+The message contains no preferences, sessions or account data.
 You can use Trades with Market closed. Disable the extension to stop the signal.
 
 ## Set up

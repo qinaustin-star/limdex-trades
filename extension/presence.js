@@ -9,13 +9,23 @@
         signal: AbortSignal.timeout(3000),
       });
     } catch {
-      // Market is optional. Retry only on the regular alarm.
+      // Market is optional. Never initiate a sync or prompt for access.
     }
   }
 
   function start() {
     chrome.alarms.create(alarm, {periodInMinutes: 1});
     return announce();
+  }
+
+  if (typeof document !== 'undefined') {
+    // A popup may open long after browser startup or while the worker sleeps.
+    // Report immediately, without postponing an existing repeating alarm.
+    void announce();
+    chrome.alarms.get(alarm).then(current => {
+      if (current?.periodInMinutes !== 1) chrome.alarms.create(alarm, {periodInMinutes: 1});
+    }).catch(() => {});
+    return;
   }
 
   chrome.runtime.onInstalled.addListener(start);

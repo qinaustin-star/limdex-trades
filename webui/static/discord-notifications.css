@@ -10,6 +10,7 @@
 #settingsOverlay .discord-settings details>summary::after{content:"\25BE";font-size:12px;transform:none}
 #settingsOverlay .discord-settings details[open]>summary::after{transform:rotate(180deg)}
 #settingsOverlay .discord-settings details[open]>summary{margin-bottom:8px}
+#settingsOverlay .discord-settings .discord-legacy[hidden],#settingsOverlay .discord-settings .field[hidden]{display:none}
 .discord-controls{display:grid;min-width:0;gap:8px}
 .discord-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;min-width:0}
 .discord-row .btn{font-size:13px;padding:7px 12px}

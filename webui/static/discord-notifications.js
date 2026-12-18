@@ -22,9 +22,7 @@ window.DiscordNotifications = (() => {
     group.classList.add("discord-settings");
     const legacy = element("details", "discord-legacy");
     legacy.append(element("summary", "", "Advanced bot settings"), ...Array.from(group.children).slice(1));
-    const legacyHint = element("p", "discord-notice", "These fields are inactive after switching to shared channels.");
-    legacyHint.hidden = true;
-    legacy.querySelector("summary").after(legacyHint);
+    legacy.hidden = true;
     const panel = element("div", "discord-connect");
     const body = element("div", "discord-controls");
     const status = element("div", "discord-notice");
@@ -83,6 +81,7 @@ window.DiscordNotifications = (() => {
         return true;
       }catch{
         if(request!==serial) return;
+        legacy.hidden = false;
         body.replaceChildren(button("Retry", ()=>refresh()));
         notice(message || "Could not check Discord settings.", true);
       }
@@ -148,7 +147,11 @@ window.DiscordNotifications = (() => {
 
     function render(state){
       const connected = state.destinations.length>0;
-      legacyHint.hidden = !(state.configured || connected);
+      // Shared channels permanently supersede the bot, even after disconnect.
+      // Keep saved values available to clear without inviting new setup.
+      const migrated = state.configured || connected;
+      legacy.hidden = migrated && !Array.from(legacy.querySelectorAll("input")).some(el=>el.value);
+      legacy.querySelector("summary").textContent = migrated ? "Saved bot settings (inactive)" : "Advanced bot settings";
       if(connected && !state.pending){
         body.replaceChildren(channelRow(state));
         return;

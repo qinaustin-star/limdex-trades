@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Limdex Credential Sync",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Optional local session sync. Choose services, grant site access, and control automatic syncing.",
   "permissions": ["cookies", "storage", "nativeMessaging", "alarms"],
   "optional_host_permissions": [

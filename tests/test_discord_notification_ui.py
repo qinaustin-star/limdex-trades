@@ -209,6 +209,19 @@ class DiscordSettingsTests(unittest.TestCase):
         expect(self.panel.get_by_role("button")).to_have_count(0)
         self.assertFalse(self.posts)
 
+    def test_shared_channels_hide_unused_legacy_setup_and_preserve_saved_fields(self):
+        self.connect()
+        self.reopen()
+        expect(self.panel).to_contain_text("#alerts")
+        legacy = self.group.locator(".discord-legacy")
+        expect(legacy).to_be_hidden()
+        legacy.locator("input[type=password]").evaluate("el=>el.value='fixture'")
+        self.group.locator("summary").first.click()
+        self.group.locator("summary").first.click()
+        expect(legacy.locator("summary")).to_have_text("Saved bot settings (inactive)")
+        expect(legacy.locator("input[type=password]")).to_have_value("fixture")
+        self.assertFalse(self.posts)
+
     def test_build_without_oauth_retains_advanced_settings_and_retries(self):
         self.offline = True
         self.reopen()

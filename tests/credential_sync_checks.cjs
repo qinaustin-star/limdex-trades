@@ -89,6 +89,25 @@ test('the local connection signal never activates sync or sends browser data', a
   assert.equal(h.reads.length + h.messages.length + h.writes.length, 0);
 });
 
+test('popup presence repairs a missing alarm without delaying a scheduled signal', async () => {
+  for (const current of [undefined, {periodInMinutes: 1}]) {
+    const alarms = [], requests = [];
+    const chrome = {alarms: {
+      get: async name => { assert.equal(name, 'limdex-presence'); return current; },
+      create: (name, options) => alarms.push([name, options.periodInMinutes]),
+    }};
+    vm.runInNewContext(fs.readFileSync(path.join(extension, 'presence.js'), 'utf8'), {
+      document: {}, chrome, AbortSignal, fetch: async (url, args) => requests.push([url, args]),
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(alarms, current ? [] : [['limdex-presence', 1]]);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0][0], 'http://127.0.0.1:5100/api/extensions/presence/credentials');
+    assert.equal(requests[0][1].credentials, 'omit');
+    assert.equal(requests[0][1].body, 'limdex-presence-v1');
+  }
+});
+
 test('new installs, startup, cookie events and manual requests read nothing before opt-in', async () => {
   const h = harness();
   await h.events.install({reason: 'install'});
