@@ -1793,7 +1793,7 @@ function maybeDropWarn(dd,generation,prefix="combo",scope=prefix){
     ? "Drop detection is incomplete this generation"
     : "Drop detection didn't run this generation";
   $("ddWarnBody").textContent = what + ": " + (dd.reason || "unknown reason") +
-    ". Some low-value items may not have been filtered out. Review the drop-detection settings and data\\Values.txt value tiers. Generating again does not refresh session-cached prices.";
+    ". Some items may have skipped filtering. Generating again does not refresh session-cached prices.";
   $("ddWarnModal").classList.add("open");
 }
 async function runUpgrade(fromLoad=false,basis=state.upgradeBasis){

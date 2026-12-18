@@ -92,8 +92,8 @@ def prepare(executable, arch):
         (package / 'resources').mkdir(exist_ok=True)
         shutil.copyfile(tiers, package / 'resources/Values.txt')
         instructions += (
-            '\nBefore using drop detection, review resources/Values.txt. Create a data folder\n'
-            'beside the executable and copy the tier file there as data/Values.txt.\n'
+            '\nDrop detection includes built-in tiers. Existing data/Values.txt overrides\n'
+            "still apply to Rolimon's values. Older updaters require resources/Values.txt.\n"
         )
     if not TRADE:
         instructions += (

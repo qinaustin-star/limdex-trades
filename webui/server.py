@@ -1069,13 +1069,8 @@ def create_app(*, warm_context=False):
               (ctx["cfg"].get("routility_drop_detection") or {}) if basis == "routility_value" else
               (ctx["cfg"].get("drop_detection") or cfg_combo.get("drop_detection") or {}))
         value_tiers = None
-        if basis == "routility_value" and catalog:
-            value_tiers = sorted({
-                int(Decimal(str(row["value"]))) for row in catalog["items"].values()
-                if row.get("value") is not None
-                and Decimal(str(row["value"])).is_finite()
-                and Decimal(str(row["value"])) == Decimal(str(row["value"])).to_integral_value()
-            })
+        if basis == "routility_value":
+            value_tiers = drop_detection.routility_value_tiers((catalog or {}).get("items"))
         dd_args = {"items": pool, "dd_config": dd,
                    "already_blacklisted": set(cfg_combo.get("blacklisted_ids") or []),
                    "status": generation["drop_detection"]}

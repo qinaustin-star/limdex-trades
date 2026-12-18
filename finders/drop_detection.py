@@ -1,41 +1,40 @@
-r"""Drop Detection Module (unified single copy).
-
-Ported at parity from Trade Maker\Trade Makers\Upgrade Maker\drop_detection\
-drop_detection.py (the canonical shared copy - the Downgrade Maker duplicate
-is retired by this port).
-
-Detects items that are likely about to drop in value by comparing their RAP
-and best_price against the previous value tier from Values.txt.
-
-The public catalog-price reader is implemented in core.catalog_prices.
-Filtering rules retain their existing behavior.
-
-Storage:
-- Values.txt lives in the app data dir (seeded verbatim from the original
-  drop_detection folder on first use) instead of beside this module.
-- dropped_items log lands in the data dir too.
-"""
+"""Compare RAP and best prices with the preceding value tier."""
 
 import os
-import shutil
 import time
 from typing import Dict, List, Optional, Set, Tuple
 
 from core.config import data_dir
+from core.pricing import basis_amount
 from core.catalog_prices import fetch_catalog_best_prices
 
 # webui injects dual_log so finder output reaches the UI log too (not just
 # app.log); bare `log(...)` calls below resolve here at call time.
 log = print
 
-# Legacy seed locations (checked in order; first existing file wins).
-_VALUES_SEED_CANDIDATES = (
-    os.path.join(
-        os.path.dirname(os.path.abspath(__file__)), "..", "..",
-        "Trade Maker", "Trade Makers", "Upgrade Maker",
-        "drop_detection", "Values.txt",
-    ),
+# An unoccupied tier can disappear from a live catalog. Keep the full ladder
+# available even when no current item has a particular assigned value.
+DEFAULT_VALUE_TIERS = (
+    3000, 3500, 4000, 4500, 5000, 6000, 7000, 8000, 9000, 10000,
+    11000, 12000, 13000, 14000, 15000, 16000, 18000, 20000, 22000, 24000,
+    26000, 28000, 30000, 32000, 35000, 38000, 40000, 42000, 45000, 48000,
+    50000, 55000, 60000, 65000, 70000, 75000, 80000, 85000, 90000, 95000,
+    100000,
 )
+
+
+def routility_value_tiers(items):
+    """Include newly assigned levels without inferring tiers from RAP or USD."""
+    assigned = set()
+    for row in (items or {}).values():
+        if not isinstance(row, dict) or row.get("value") is None:
+            continue
+        try:
+            assigned.add(basis_amount(row["value"], "routility_value"))
+        except ValueError:
+            continue
+    # Preserve the incomplete status when the provider has no assigned values.
+    return sorted(assigned.union(DEFAULT_VALUE_TIERS)) if assigned else []
 
 
 def values_file_path() -> str:
@@ -57,23 +56,15 @@ def last_real_error() -> Optional[str]:
     return None if not reason or reason == "no price_ranges in config" else reason
 
 
-def ensure_values_file() -> str:
-    """Return path to a usable Values.txt, seeding the data dir if needed."""
+def rolimons_value_tiers():
+    """Use built-in levels unless this profile has its own tier override."""
     path = values_file_path()
-    if os.path.exists(path):
-        return path
-    for candidate in _VALUES_SEED_CANDIDATES:
-        candidate = os.path.abspath(candidate)
-        if os.path.exists(candidate):
-            shutil.copyfile(candidate, path)
-            log(f"[Drop Detection] Seeded Values.txt from: {candidate}")
-            return path
-    return path  # Missing everywhere; parse_values_file raises a clear error.
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return list(DEFAULT_VALUE_TIERS), "built-in defaults"
+    return parse_values_file(path), "data/Values.txt"
 
-
-# ---------------------------------------------------------------------------
-# Values.txt Parsing (verbatim)
-# ---------------------------------------------------------------------------
 
 def parse_values_file(values_path: str) -> List[int]:
     """
@@ -88,12 +79,6 @@ def parse_values_file(values_path: str) -> List[int]:
                            values are not in ascending order, or no valid values
                            are found after parsing.
     """
-    if not os.path.exists(values_path):
-        raise FileNotFoundError(
-            f"[Drop Detection] Values.txt not found at: {values_path}\n"
-            f"  Please place Values.txt in the data directory."
-        )
-
     with open(values_path, "r", encoding="utf-8") as f:
         raw = f.read().strip()
 
@@ -349,18 +334,16 @@ def apply_drop_detection(
         return items
 
     if value_tiers is None:
-        # ---- Parse Values.txt (legacy Rolimons path) ----
-        values_path = ensure_values_file()
         try:
-            value_tiers = parse_values_file(values_path)
-        except (FileNotFoundError, ValueError) as e:
-            log(f"[Drop Detection] ERROR: {e}")
-            log("[Drop Detection] Aborting drop detection. No items have been removed.")
+            value_tiers, tier_source = rolimons_value_tiers()
+        except (OSError, ValueError) as error:
+            log(f"[Drop Detection] Unable to read custom tiers: {error}")
             status["state"] = "failed"
-            status["reason"] = f"could not load value tiers ({e})"
+            status["reason"] = "could not load custom value tiers from data/Values.txt"
             last_skip_reason = status["reason"]
             return items
     else:
+        tier_source = "provider values and built-in tiers"
         value_tiers = sorted({int(value) for value in value_tiers if int(value) > 0})
         if not value_tiers:
             status["state"] = "incomplete"
@@ -368,7 +351,7 @@ def apply_drop_detection(
             last_skip_reason = status["reason"]
             return items
 
-    log(f"[Drop Detection] Loaded {len(value_tiers)} value tiers from Values.txt.")
+    log(f"[Drop Detection] Loaded {len(value_tiers)} value tiers from {tier_source}.")
 
     # ---- Fetch best prices from the public catalog ----
     log("[Drop Detection] Fetching best prices from Rolimons catalog...")

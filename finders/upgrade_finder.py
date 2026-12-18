@@ -24,7 +24,7 @@ from bisect import bisect_left, bisect_right
 from core import state
 from core.naming import up_name, preferred_acronym
 from core.pricing import basis_amount
-from finders.drop_detection import apply_drop_detection
+from finders.drop_detection import apply_drop_detection, routility_value_tiers
 
 
 def _inventory_combinations(inventory, count):
@@ -752,10 +752,7 @@ def generate_upgrades(client, ucfg, user_id, excluded_ccids=None, verbose=False,
         detector_config = {"enabled": False}
     tiers = None
     if basis == "routility_value":
-        tiers = sorted({int(Decimal(str(row["value"]))) for row in (routility_items or {}).values()
-                        if row.get("value") is not None
-                        and Decimal(str(row["value"])).is_finite()
-                        and Decimal(str(row["value"])) == Decimal(str(row["value"])).to_integral_value()})
+        tiers = routility_value_tiers(routility_items)
     finder.apply_drop_detection_to_targets(detector_config, status=dd_status,
                                            value_tiers=tiers)
     # what the filters removed this generation - surfaced by the send-tab export

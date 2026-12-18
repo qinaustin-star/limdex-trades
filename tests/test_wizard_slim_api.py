@@ -505,6 +505,7 @@ class TestComboMarketPool(unittest.TestCase):
         self.assertEqual(response.status_code,200,response.get_json())
         self.assertEqual(seen["value"],Decimal("125"))
         self.assertIn(125,seen["tiers"])
+        self.assertEqual(srv.drop_detection.get_previous_value_tier(42000, seen["tiers"]), 40000)
 
     def test_repeated_receive_ids_sum_rap_each_time(self):
         r = self._post(targets={"2": "200"})
@@ -1182,6 +1183,19 @@ class TestGenerationMetadataApi(unittest.TestCase):
     def _post_combo(app):
         return app.post("/api/combo/generate",
                         json={"anchor_asset_id": "102", "targets": {"2": "350"}})
+
+    def test_combo_uses_builtin_tiers_on_first_run(self):
+        dd = {"enabled": True, "price_ranges": {"0-100000": 200}}
+        details = {**_DETAILS, "101": _row("Alpha", "ALP", 39000, 42000, demand=3)}
+        ctx = self._ctx(details, dd=dd)
+        with tempfile.TemporaryDirectory() as data, \
+             mock.patch.object(srv.drop_detection, "data_dir", return_value=data), \
+             mock.patch.object(srv.drop_detection, "fetch_best_prices", return_value={101: 39000}), \
+             mock.patch.object(srv, "_build_context", return_value=ctx):
+            body = self._post_combo(self.app).get_json()
+            self.assertFalse(os.path.exists(os.path.join(data, "Values.txt")))
+        self.assertEqual(body["generation"]["drop_detection"]["state"], "applied")
+        self.assertEqual(body["generation"]["drop_detection"]["checked_count"], 1)
 
     def test_combo_disabled_metadata_and_stale_global_ignored(self):
         srv.drop_detection.last_skip_reason = "best-price fetch failed"

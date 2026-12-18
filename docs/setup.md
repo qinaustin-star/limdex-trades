@@ -34,8 +34,6 @@ environment. Native desktop behavior has not been validated on macOS/Linux.
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.lock.txt
-New-Item -ItemType Directory -Force data | Out-Null
-Copy-Item resources/Values.txt data/Values.txt
 python main.py
 ```
 
@@ -165,14 +163,16 @@ settings. Run `.\UnifiedApp.exe --offline-check`. This skips provider warmup and
 restricts the app's network calls to loopback. Use only blank settings.
 This diagnostic still writes local files and does not replace OS isolation.
 
-## Drop-detection tier file
+## Drop-detection tiers
 
-The checked-in `resources/Values.txt` is a starting tier table, not a live feed.
-Review it before use. For a source installation, copy it to `data/Values.txt`
-as shown above. For an executable installation, place it in that installation's
-runtime `data/` folder beside the executable. Builds do not seed this file.
+Drop detection includes 41 default tiers from 3,000 through 100,000. A tier
+stays available even when no item currently has that value. RoUtility value
+mode adds any other assigned levels in its catalog. It skips filtering and
+reports incomplete coverage if no assigned values are available. USD mode
+does not use drop detection.
 
-Without a usable tier table, the legacy detector skips filtering and returns
-unfiltered candidates; enabling the checkbox alone does not establish that the
-filter ran. Inspect generation diagnostics and keep the table up to date.
-Existing configurations and exclusions are never supplied by this repository.
+For Rolimon's values, an existing `data/Values.txt` overrides the defaults.
+Use ascending, comma-separated positive integers. If the file is unreadable
+or invalid, Trades reports that filtering failed and returns unfiltered
+candidates. Move the file to a backup location to restore the defaults.
+The Windows package keeps `resources/Values.txt` for older updaters only.

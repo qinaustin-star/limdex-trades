@@ -1,6 +1,7 @@
 """Tests for finders.drop_detection (pure logic + apply flow with fakes)."""
 
 import os
+from pathlib import Path
 import shutil
 import tempfile
 import unittest
@@ -256,13 +257,37 @@ class TestApplyDropDetectionStatus(StableTmpTestCase):
             out = dd.apply_drop_detection({1: self._item(1)}, self._cfg(), set())
         self.assertIn(1, out)
 
-    def test_missing_values_file_failed_failopen(self):
+    def test_builtin_tiers_match_previous_defaults_without_seeding_files(self):
+        legacy = Path(__file__).resolve().parents[1] / "resources" / "Values.txt"
+        self.assertEqual(tuple(dd.parse_values_file(legacy)), dd.DEFAULT_VALUE_TIERS)
+        self.assertEqual(len(dd.DEFAULT_VALUE_TIERS), 41)
+        status = {}
+        items = {1: self._item(1, value=42000, rap=39000)}
+        cfg = self._cfg(price_ranges={"0-100000": 200})
+        with mock.patch.object(dd, "fetch_best_prices", return_value={1: 39000}), \
+                mock.patch.object(dd, "parse_values_file", side_effect=AssertionError):
+            out = dd.apply_drop_detection(items, cfg, set(), status=status)
+        self.assertEqual(out, {})
+        self.assertEqual(status["state"], "applied")
+        self.assertFalse(os.path.lexists(dd.values_file_path()))
+
+    def test_custom_tiers_are_respected_and_unchanged(self):
+        self._seed_values("38000, 42000")
+        items = {1: self._item(1, value=42000, rap=39000)}
+        cfg = self._cfg(price_ranges={"0-100000": 200})
+        with mock.patch.object(dd, "fetch_best_prices", return_value={1: 39000}):
+            self.assertEqual(dd.apply_drop_detection(items, cfg, set()), items)
+        self.assertEqual(Path(dd.values_file_path()).read_bytes(), b"38000, 42000")
+
+    def test_unreadable_override_reports_failure_instead_of_using_defaults(self):
+        os.mkdir(dd.values_file_path())
         status = {}
         items = {1: self._item(1)}
-        out = dd.apply_drop_detection(items, self._cfg(), set(), status=status)
+        with mock.patch.object(dd, "fetch_best_prices", side_effect=AssertionError):
+            out = dd.apply_drop_detection(items, self._cfg(), set(), status=status)
         self.assertIs(out, items)
         self.assertEqual(status["state"], "failed")
-        self.assertIn("value tiers", status["reason"])
+        self.assertIn("data/Values.txt", status["reason"])
 
     def test_invalid_values_file_failed_failopen(self):
         self._seed_values("garbage, stuff")
@@ -380,7 +405,8 @@ class TestApplyDropDetectionStatus(StableTmpTestCase):
     def test_statuses_independent_across_calls(self):
         s1, s2, s3 = {}, {}, {}
         items = {1: self._item(1)}
-        dd.apply_drop_detection(items, self._cfg(), set(), status=s1)
+        with mock.patch.object(dd, "fetch_best_prices", return_value=None):
+            dd.apply_drop_detection(items, self._cfg(), set(), status=s1)
         self.assertEqual(s1["state"], "failed")
         dd.apply_drop_detection(items, self._cfg(enabled=False), set(), status=s2)
         self.assertEqual(s2["state"], "disabled")

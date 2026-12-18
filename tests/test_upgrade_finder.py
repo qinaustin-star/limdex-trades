@@ -484,9 +484,20 @@ class TestGenerationMetadata(StableTmpTestCase):
         self.assertEqual(res, [])
         self.assertEqual(generation["drop_detection"]["state"], "disabled")
 
+    def test_routility_upgrade_keeps_empty_intermediate_tiers(self):
+        client = self.FakeClient(self._details_payload(), [])
+        items = {"1": {"value": 38000}, "2": {"value": 42000}}
+        with mock.patch.object(uf, "apply_drop_detection", return_value={}) as detector:
+            uf.generate_upgrades(client, self._enabled_dd_cfg(), 7, basis="routility_value",
+                                 pricing_snapshot={"basis": "routility_value", "prices": {}},
+                                 routility_items=items)
+        tiers = detector.call_args.kwargs["value_tiers"]
+        self.assertEqual(dd_mod.get_previous_value_tier(42000, tiers), 40000)
+
     def test_enabled_full_run_reports_applied_and_counts(self):
-        self._seed_values()
-        client = self.FakeClient(self._details_payload(), self._pages(), ts=333.0)
+        details = self._details_payload()
+        details["assets"]["6"][2] = 28000  # RAP at the preceding tier so the valid upgrade survives.
+        client = self.FakeClient(details, self._pages(), ts=333.0)
         priced = {i: 999999 for i in _pool()}
         generation = {}
         with mock.patch.object(dd_mod, "fetch_best_prices", return_value=priced):
@@ -519,7 +530,8 @@ class TestGenerationMetadata(StableTmpTestCase):
     def test_generations_are_independent(self):
         client = self.FakeClient(self._details_payload(), [])
         g1, g2 = {}, {}
-        uf.generate_upgrades(client, self._enabled_dd_cfg(), 7, generation=g1)
+        with mock.patch.object(dd_mod, "fetch_best_prices", return_value=None):
+            uf.generate_upgrades(client, self._enabled_dd_cfg(), 7, generation=g1)
         uf.generate_upgrades(client, _cfg(), 7, generation=g2)
         self.assertEqual(g1["drop_detection"]["state"], "failed")
         self.assertEqual(g2["drop_detection"]["state"], "disabled")
