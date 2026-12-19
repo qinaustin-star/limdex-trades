@@ -103,6 +103,9 @@ class SwapTests(unittest.TestCase):
         self.prepare()
         self.check_upgrade()
 
+    def test_rejects_different_executable_after_exit(self):
+        self.invoke(False, setup="$installedDigest = '0' * 64")
+
     def test_rejects_modified_runtime(self):
         (self.staged / "_internal/runtime.dll").write_bytes(b"tampered")
         self.invoke(False)

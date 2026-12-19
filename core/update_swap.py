@@ -47,7 +47,11 @@ function Assert-Roots {
 }
 
 function Assert-Installation {
-    Assert-PlainPath ([IO.Path]::Combine($root, $exe)) $false
+    $installed = [IO.Path]::Combine($root, $exe)
+    Assert-PlainPath $installed $false
+    if ($installedDigest -and (Get-FileDigest $installed) -ne $installedDigest) {
+        throw 'The installed executable changed during restart.'
+    }
     $runtime = [IO.Path]::Combine($root, '_internal')
     Assert-PlainPath $runtime $true
     # Inspect program files only. Settings and unrelated folders stay put.
@@ -195,12 +199,14 @@ function Invoke-Swap {
 }
 
 $sha = [Security.Cryptography.SHA256]::Create()
+$installedDigest = $null
 $ready = $false
 try {
     $owner = [Diagnostics.Process]::GetProcessById([int]$env:LIMDEX_SWAP_PID)
     $null = $owner.Handle
     Assert-Roots
     Assert-Installation
+    $installedDigest = Get-FileDigest ([IO.Path]::Combine($root, $exe))
     Assert-Payload $stage
     [Console]::WriteLine('READY')
     $ready = $true

@@ -29,7 +29,7 @@ class UpdateUiTests(unittest.TestCase):
         self.page.evaluate("""state => {
           window.commands = [];
           window.release = {state, current: '0.2.0',
-            version: state === 'available' ? '0.2.1' : '',
+            version: ['available', 'manual'].includes(state) ? '0.2.1' : '',
             notes: '<img src=x onerror=alert(1)>\\nFix title bar controls.'};
           window.pywebview = {api: {
             get_update: async () => ({...release}),
@@ -50,6 +50,17 @@ class UpdateUiTests(unittest.TestCase):
           }};
           dispatchEvent(new Event('pywebviewready'));
         }""", state)
+
+    def test_manual_update_shows_notes_only(self):
+        self.bridge("manual")
+        self.arrow.click()
+        expect(self.page.locator("#updateMessage")).to_contain_text("signed Windows package")
+        expect(self.page.locator("#updateNotes")).to_contain_text("Fix title bar controls.")
+        expect(self.action).to_be_hidden()
+        self.action.evaluate("button => button.click()")
+        self.assertEqual(self.page.evaluate("commands"), [])
+        self.page.keyboard.press("Escape")
+        expect(self.dialog).to_be_hidden()
 
     def test_no_bridge_idle_and_manual_check_recovery(self):
         expect(self.arrow).to_be_hidden()

@@ -17,6 +17,16 @@ def stable(tag="v2.10.3"):
                      "e" * 40 + " " + base64.b64encode(bytes(64)).decode() + " -->")
 
 
+def image(x64=True, certificate=(0, 0)):
+    directory = 112 if x64 else 96
+    size = directory + 16 * 8
+    pe = bytearray(88 + size)
+    u.struct.pack_into("<2s58xI4sH14xH2xH", pe, 0, b"MZ", 64, b"PE", 0x8664 if x64 else 0x14C,
+                       size, 0x20B if x64 else 0x10B)
+    u.struct.pack_into("<I32xII", pe, 88 + directory - 4, 16, *certificate)
+    return pe
+
+
 class UpdateTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -26,6 +36,9 @@ class UpdateTests(unittest.TestCase):
         self.window.get_current_url.return_value = "http://127.0.0.1:5100/"
         self.busy = Mock(return_value=False)
         self.app = u.Updater(self.busy, self.window, 5100, enabled=True)
+        self.app._root = self.tempdir
+        self.exe = self.tempdir / u.EXECUTABLE
+        self.exe.write_bytes(image())
         self.release = u.Release("2.10.3", "e"*40, "Review the new controls.")
 
     def test_ignores_old_equal_ambiguous_and_prerelease(self):
@@ -35,6 +48,53 @@ class UpdateTests(unittest.TestCase):
                      stable("v1.2.3 & dir"), dict(stable(), prerelease=True), dict(stable(), draft=True)):
             with self.assertRaises(u.UpdateError):
                 u.parse_release(item)
+
+    def test_embedded_certificate_and_unknown_headers_require_manual_updates(self):
+        for x64 in (True, False):
+            self.exe.write_bytes(image(x64))
+            self.assertTrue(u._unsigned_executable(self.exe))
+            for data in (image(x64, (400, 64)), image(x64, (0, 64)), image(x64, (400, 0)),
+                         image(x64)[:-1], b"MZ", bytes(400)):
+                self.exe.write_bytes(data)
+                self.assertFalse(u._unsigned_executable(self.exe))
+        self.exe.unlink()
+        self.assertFalse(u._unsigned_executable(self.exe))
+
+    def test_manual_updates_retain_release_notes_without_build_or_restart(self):
+        self.exe.write_bytes(image(certificate=(512, 80)))
+        with patch.object(u, "latest", return_value=self.release), patch.object(u.threading, "Thread") as thread:
+            self.app._discover()
+            self.assertEqual(self.app.status()["notes"], self.release.notes)
+            self.assertEqual(self.app.status()["state"], "manual")
+            self.app.start()
+            self.app.restart()
+            thread.assert_not_called()
+            self.window.destroy.assert_not_called()
+
+    def test_recheck_before_build_and_handoff(self):
+        with patch.object(u, "latest", return_value=self.release), patch.object(u.threading, "Thread") as thread:
+            self.app._discover()
+            self.exe.unlink()
+            self.assertEqual(self.app.start()["state"], "manual")
+            thread.assert_not_called()
+        with patch.object(u, "prepare", return_value=(self.tempdir / "stage", "a"*64)):
+            self.app._build()
+        with patch("core.update_swap.launch_swap") as swap:
+            self.assertEqual(self.app.restart()["state"], "manual")
+            swap.assert_not_called()
+            self.window.destroy.assert_not_called()
+
+    def test_pinned_build_stays_on_the_verified_revision(self):
+        with patch.dict(u.os.environ, LIMDEX_PINNED_BUILD="1"), patch.object(u.threading, "Thread") as thread:
+            pinned = u.Updater(self.busy, self.window, 5100, enabled=True)
+            pinned.open()
+            self.assertEqual(pinned.check()["state"], "idle")
+            thread.assert_not_called()
+
+    def test_renamed_binary_cannot_update_a_neighbor(self):
+        with patch.object(u.sys, "frozen", True, create=True), patch.object(u, "latest", return_value=self.release):
+            self.app._discover()
+            self.assertEqual(self.app.status()["state"], "manual")
 
     def test_no_unsigned_release(self):
         for body in ("", "<b>Release</b>", "Text\n\n<!-- limdex-update-v1 ../../source -->", stable()["body"]):

@@ -22,12 +22,12 @@
     if (result.state !== 'ready' || result.version !== snapshot.version) restartError = '';
     snapshot = result;
     const {state, current, version: next, error} = result;
-    const pending = Boolean(next) && ['available', 'building', 'ready', 'error'].includes(state);
+    const pending = Boolean(next) && ['available', 'manual', 'building', 'ready', 'error'].includes(state);
     const ready = state === 'ready';
     const busy = state === 'building' || state === 'checking';
     const heading = {
       checking: 'Checking for updates…', current: 'Up to date',
-      available: 'Update available', building: 'Building update…',
+      available: 'Update available', manual: 'Update available', building: 'Building update…',
       ready: 'Update ready', error: pending ? 'Update failed' : 'Couldn’t check for updates'
     }[state] || 'Updates';
 
@@ -43,6 +43,7 @@
     text(notes, pending ? result.notes || '' : '');
     notes.hidden = !notes.textContent;
     const hint = {
+      manual: 'Download the signed Windows package from Limdex to update.',
       available: 'Requires Git and Python 3.12.',
       building: 'You can keep working.',
       ready: 'Save your work before restarting.'
@@ -124,6 +125,7 @@
     if (arrow.hidden && snapshot.state !== 'checking') run('check_update');
   });
   action.addEventListener('click', () => {
+    if (action.hidden) return;
     if (snapshot.state === 'ready') run('restart_update');
     else if (!arrow.hidden) run('start_update');
     else run('check_update');

@@ -250,6 +250,38 @@ def prepare(root, release):
             raise
 
 
+def _unsigned_executable(path):
+    """Permit local rebuilds only for a known PE layout with an empty certificate table.
+
+    This checks for embedded signature data, not the publisher or its trust.
+    Unknown or unreadable files must take the manual update path.
+    """
+    try:
+        with path.open("rb") as stream:
+            dos = stream.read(64)
+            if dos[:2] != b"MZ":
+                return False
+            offset, = struct.unpack_from("<I", dos, 60)
+            if offset < 64:
+                return False
+            stream.seek(offset)
+            header = stream.read(24)
+            if header[:4] != b"PE\0\0":
+                return False
+            machine, size = struct.unpack_from("<H14xH", header, 4)
+            optional = stream.read(size)
+            magic, = struct.unpack_from("<H", optional)
+            # IMAGE_OPTIONAL_HEADER32 / 64 followed by 16 data directories.
+            directory = {(0x14C, 0x10B): 96, (0x8664, 0x20B): 112}.get((machine, magic))
+            if not directory or len(optional) != size or size != directory + 16 * 8:
+                return False
+            count, = struct.unpack_from("<I", optional, directory - 4)
+            certificate = struct.unpack_from("<II", optional, directory + 4 * 8)
+            return count == 16 and certificate == (0, 0)
+    except (OSError, struct.error, OverflowError):
+        return False
+
+
 class Updater:
     """Expose status and three parameterless actions to the local desktop UI."""
 
@@ -263,7 +295,8 @@ class Updater:
         self._release = self._staged = None
         self._state, self._error = "idle", ""
         self._handoff = False
-        self._enabled = enabled
+        # A pinned review launcher verifies an immutable package on every start.
+        self._enabled = enabled and os.environ.get("LIMDEX_PINNED_BUILD") != "1"
 
     def open(self):
         if self._enabled:
@@ -313,11 +346,21 @@ class Updater:
         with self._lock:
             self._release, self._error = release, message
             self._state = "error" if message else "available" if release else "current"
+            if release:
+                self._allow_rebuild()
+
+    def _allow_rebuild(self):
+        # The builder produces unsigned binaries, even for signed release notes.
+        program = self._root / EXECUTABLE
+        if (not getattr(sys, "frozen", False) or Path(sys.executable) == program) and _unsigned_executable(program):
+            return True
+        self._state, self._error = "manual", ""
+        return False
 
     def start(self):
         if self._local():
             with self._lock:
-                if self._release and self._state in ("available", "error"):
+                if self._release and self._state in ("available", "error") and self._allow_rebuild():
                     self._state, self._error = "building", ""
                     # Let cancellation close child processes and clean temporary files before exit.
                     threading.Thread(target=self._build, daemon=False).start()
@@ -346,6 +389,8 @@ class Updater:
             return self.status()
         with self._lock:
             if self._state != "ready" or self._handoff or not self._staged:
+                return self.status()
+            if not self._allow_rebuild():
                 return self.status()
             worker = None
             try:
