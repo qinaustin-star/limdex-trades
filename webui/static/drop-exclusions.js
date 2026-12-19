@@ -253,7 +253,17 @@ window.SettingsItemPicker = (() => {
         (options[next] || input).focus();
       } else if (e.key === "Enter" && e.target === input && !e.isComposing) {
         e.preventDefault();
-        if (options.length) options[0].click();
+        // Enter on a result button still selects it. A typed ID is exact.
+        const query = input.value.trim();
+        if (/^\d+$/.test(query)) {
+          if (!validId(query)) {
+            document.getElementById("settingsStatus").textContent = "Invalid item ID.";
+            return;
+          }
+          if (selected.has(query)) { dismiss(); input.value = ""; return; }
+          selected.add(query);
+          changed();
+        } else if (query && options.length) options[0].click();
         else if (matches.hidden) search();
       }
     });

@@ -111,9 +111,37 @@ class DropPickerTests(unittest.TestCase):
         search.fill("158380697314856")
         expect(self.second.locator(".drop-match")).to_have_text("ID 158380697314856")
         search.press("Enter")
+        for query in ("99", "158380697314856"):
+            search.fill(query)
+            search.press("Enter")
+            expect(search).to_have_value("")
+        search.fill("9007199254740993")
+        search.press("Enter")
+        expect(self.page.locator("#settingsStatus")).to_have_text("Invalid item ID.")
+        search.press("Escape")
         self.settings.get_by_role("button", name="Save changes").click()
         expect(self.page.locator("#settingsStatus")).to_have_text("Saved.")
         self.assertEqual(self.posts, [{"routility_drop_detection":{"drop_whitelist":[99,158380697314856]}}])
+
+    def test_numeric_enter_is_exact_unless_a_result_is_chosen(self):
+        search = self.first.locator(".drop-picker input")
+        result = self.first.locator(".drop-match").first
+        expect(self.first.locator(".drop-chip")).to_have_text("Blue Crown")
+        for query in ("101", "15838", "15838"):
+            search.fill(query)
+            # 101 is already selected but also an acronym for a different item.
+            expect(result).to_contain_text("Long" if query == "101" else "Happy Face")
+            search.press("Enter")
+            expect(search).to_have_value("")
+        search.fill("101")
+        search.press("ArrowDown")
+        expect(result).to_be_focused()
+        self.page.keyboard.press("Enter")
+        search.fill("15838")
+        result.click()
+        self.settings.get_by_role("button", name="Save changes").click()
+        expect(self.page.locator("#settingsStatus")).to_have_text("Saved.")
+        self.assertEqual(self.posts, [{"drop_detection": {"drop_whitelist": [101, 15838, 202, 158380697314856]}}])
 
     def test_all_finders_share_one_index_and_persist_independent_lists(self):
         expect(self.first.locator(".drop-chip")).to_have_text("Blue Crown")
